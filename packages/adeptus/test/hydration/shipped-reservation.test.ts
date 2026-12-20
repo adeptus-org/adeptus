@@ -1,7 +1,8 @@
-import { Deferred, Effect, Fiber, Layer, Option, Schema, SchemaGetter, Stream } from "effect"
+import { Deferred, Effect, Fiber, HashMap, Layer, Option, Schema, SchemaGetter, Stream } from "effect"
 import { assert, expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
+import * as Cache from "../../src/cache"
 import * as Navigation from "../../src/navigation"
 import { isRouteQuery } from "../../src/core/query/RouteQuery"
 import * as Shipped from "../../src/core/router/firstscreen/Shipped"
@@ -353,4 +354,91 @@ it.effect("a render entry naming a different query cannot satisfy the reservatio
     expect(yield* shipped.bindShipped(key, asked, "page", () => true)).toEqual({ _tag: "Missing" })
     expect((yield* Store.Store).peek(key)).toEqual(Option.none())
   }).pipe(Effect.provide(layerMemory)),
+)
+
+const shared = Store.ports(Cache.atomic(Cache.atomicMemory))
+
+it.effect("a suspended SSR decoder cannot publish into another session with the same empty version", () =>
+  Effect.gen(function* () {
+    const store = yield* Store.fromPorts
+    const { key, read, arrive, decoding, release, shipped } = yield* reservation
+    yield* arrive
+    const reading = yield* Effect.forkChild(read)
+    yield* Deferred.await(decoding)
+    yield* store.rotate("another account")
+    yield* Deferred.succeed(release, undefined)
+    expect(yield* Fiber.join(reading)).toEqual({ _tag: "Missing" })
+    expect(yield* store.version(key)).toBe("")
+    expect(Option.isNone(store.peek(key))).toBe(true)
+    expect(shipped.hasReservations()).toBe(false)
+  }).pipe(Effect.provide(shared)),
+)
+
+it.effect("a delayed SSR answer yields to a second session's commit", () =>
+  Effect.gen(function* () {
+    const db = yield* Cache.AtomicStorage
+    const open = () => Layer.build(Store.ports(Cache.atomic(Layer.succeed(Cache.AtomicStorage, db))))
+    const local = yield* open()
+    const remote = yield* Effect.provide(Store.fromPorts, yield* open())
+    const { key, read, arrive, decoding, release } = yield* Effect.provide(reservation, local)
+    yield* arrive
+    const reading = yield* Effect.forkChild(read)
+    yield* Deferred.await(decoding)
+    yield* remote.adopt(key, "remote", { schema: Schema.String, lifetime: { freshFor: 60000, usableFor: null } })
+    const version = yield* remote.version(key)
+    yield* Deferred.succeed(release, undefined)
+    expect(yield* Fiber.join(reading)).toEqual({ _tag: "Missing" })
+    expect(yield* remote.version(key)).toBe(version)
+  }).pipe(Effect.provide(Cache.atomicMemory)),
+)
+
+for (const mode of ["conflict", "refusal", "none"] as const) {
+  it.effect(`a late SSR frame distinguishes a rejected publication from one-shot delivery (${mode})`, () =>
+    Effect.gen(function* () {
+      const db = yield* Cache.AtomicStorage
+      const adapter = Layer.succeed(Cache.AtomicStorage, {
+        ...db,
+        commit: (batch) => {
+          if (!HashMap.size(batch.writes)) return db.commit(batch)
+          if (mode === "conflict") return Effect.succeed(false)
+          return Effect.fail(
+            new Cache.CacheStorageError({ key: Store.DataKey.make("detail"), operation: "set", cause: "quota" }),
+          )
+        },
+      })
+      const ports = yield* Layer.build(Store.ports(mode === "none" ? Cache.none : Cache.atomic(adapter)))
+      const { key, read, arrive, release } = yield* Effect.provide(reservation, ports)
+      yield* arrive
+      yield* Deferred.succeed(release, undefined)
+      const decision = yield* read
+      expect(decision._tag).toBe(mode === "none" ? "Delivered" : "Missing")
+      const store = yield* Effect.provide(Store.fromPorts, ports)
+      expect(Option.isNone(store.peek(key))).toBe(true)
+    }).pipe(Effect.provide(Cache.atomicMemory)),
+  )
+}
+
+it.effect("the inline SSR decision stays with the session that began decoding", () =>
+  Effect.gen(function* () {
+    const store = yield* Store.fromPorts
+    const { key, query, decoding, release, shipped } = yield* reservation
+    const asked = Route.query(query, {})
+    assert(isRouteQuery(asked))
+    const frame = {
+      entry: {
+        key,
+        query: query.definition.name,
+        lifetime: { freshFor: 60000, usableFor: null },
+        result: { _tag: "Success", value: "inline" },
+      },
+      receivedAt: Option.none(),
+    } as const
+    const taking = yield* Effect.forkChild(shipped.accept(key, asked, frame, "inline"))
+    yield* Deferred.await(decoding)
+    yield* store.rotate("other")
+    yield* Deferred.succeed(release, undefined)
+    expect(Option.isNone(yield* Fiber.join(taking))).toBe(true)
+    expect(yield* store.version(key)).toBe("")
+    expect(shipped.first.wasShipped(key, asked)).toBe(false)
+  }).pipe(Effect.provide(shared)),
 )

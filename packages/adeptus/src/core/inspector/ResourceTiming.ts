@@ -1,5 +1,7 @@
-import { Boolean as Bool, Context, Effect, Exit, Match, Option, Tracer } from "effect"
+import { Boolean as Bool, Context, Effect, Exit, Match, MutableRef, Option, Tracer } from "effect"
+import { recordedMillis } from "../effect/Elapsed"
 import type { Clock, Fiber } from "effect"
+import { LoadAttempt } from "../store/LoadAttempt"
 import * as FetchStatus from "./FetchStatus"
 import type { NavigationId } from "../Ids"
 import type { ReadDetails, ResourceReadRecorded } from "../journal/Event"
@@ -34,12 +36,9 @@ export const resourceTiming =
       detail: Detail,
       timing: Option.Option<{ readonly fiber: Fiber.Fiber<unknown, unknown>; readonly start: bigint }>,
     ) => {
-      const fiber = Option.getOrUndefined(Option.map(timing, (sample) => sample.fiber))
+      const sample = Option.getOrUndefined(timing)
+      const fiber = sample?.fiber
       const span = fiber && Option.getOrUndefined(Context.getOption(fiber.context, Tracer.ParentSpan))
-      const elapsed = Option.match(timing, {
-        onNone: () => 0n,
-        onSome: ({ start }) => clock.monotonicTimeNanosUnsafe() - start,
-      })
       journal.record({
         _tag: "ResourceReadRecorded",
         seq: 0,
@@ -47,7 +46,7 @@ export const resourceTiming =
         route: read.owner.route.id,
         resource: name,
         query: read.asked.source.definition.name,
-        millis: Math.max(0, Math.round(Number(elapsed) / 100_000) / 10),
+        millis: sample ? recordedMillis(sample.start, clock.monotonicTimeNanosUnsafe()) : 0,
         ...(navigation !== undefined && { navigation }),
         ...(fiber && { fiberId: fiber.id }),
         ...(span && { traceId: span.traceId, spanId: span.spanId }),
@@ -59,15 +58,16 @@ export const resourceTiming =
       const navigation = navigationOf(early)
       return Effect.withFiber((reader) => {
         const started = clock.monotonicTimeNanosUnsafe()
-        let produced = false
+        const produced = MutableRef.make(false)
         return readKey(
           {
             ...entry,
-            load: (signal, force) =>
+            load: (signal) =>
               Effect.withFiber((producer) => {
-                produced = true
+                const attempt = Context.get(producer.context, LoadAttempt)
+                MutableRef.set(produced, true)
                 const at = clock.monotonicTimeNanosUnsafe()
-                return FetchStatus.capture(entry.load(signal, force), (exit, details) =>
+                return FetchStatus.capture(entry.load(signal), (exit, details) =>
                   Effect.sync(() => {
                     const freshness = Option.getOrUndefined(entry.freshness())
                     record(
@@ -77,7 +77,7 @@ export const resourceTiming =
                       {
                         source: "network",
                         outcome: outcomeOf(exit),
-                        forced: force,
+                        forced: attempt?.force ?? forced,
                         ...details,
                         ...(freshness && { storable: freshness.keep }),
                       },
@@ -90,24 +90,21 @@ export const resourceTiming =
           forced,
         ).pipe(
           Effect.onExit((exit) =>
-            Bool.match(produced, {
-              onTrue: () => Effect.void,
-              onFalse: () =>
-                Effect.sync(() => {
-                  const answer = Option.getOrUndefined(Exit.getSuccess(exit))
-                  record(
-                    name,
-                    entry,
-                    navigation,
-                    {
-                      source: sharedSource[answer?.source ?? "network"],
-                      outcome: outcomeOf(exit),
-                      forced,
-                      ...(answer && { storable: answer.storable, stale: answer.lifetime.freshFor <= 0 }),
-                    },
-                    Option.some({ fiber: reader, start: started }),
-                  )
-                }),
+            Effect.sync(() => {
+              if (MutableRef.get(produced)) return
+              const answer = Option.getOrUndefined(Exit.getSuccess(exit))
+              record(
+                name,
+                entry,
+                navigation,
+                {
+                  source: sharedSource[answer?.source ?? "network"],
+                  outcome: outcomeOf(exit),
+                  forced,
+                  ...(answer && { storable: answer.storable, stale: answer.lifetime.freshFor <= 0 }),
+                },
+                Option.some({ fiber: reader, start: started }),
+              )
             }),
           ),
         )
@@ -123,7 +120,7 @@ export const resourceTiming =
           )
         return Effect.tap(wait, (arrival) =>
           Match.value(arrival).pipe(
-            Match.tag("Missing", "Expired", () => Effect.void),
+            Match.tag("Missing", "Scheduled", () => Effect.void),
             Match.tag("Failed", () => heard("failure")),
             Match.tag("Once", () =>
               Effect.sync(() =>

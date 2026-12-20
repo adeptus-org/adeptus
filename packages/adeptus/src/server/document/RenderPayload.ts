@@ -57,8 +57,10 @@ export const SPENT: Store.Lifetime = Store.spent
 /** Whether a query's schemas hold a `Schema.Redacted`: one that does never leaves the
  * server, and the client loads it. */
 export const secret = (query: DataContract) => {
-  const { args, error, success } = query.source.definition
-  return [args, success, error].some(holdsRedacted)
+  const { error, success } = query.source.definition
+  return (
+    holdsRedacted(success) || holdsRedacted(error) || ("tags" in query && holdsRedacted(query.source.definition.args))
+  )
 }
 
 /** Says once, for each handler, which queries hold a `Schema.Redacted`. */

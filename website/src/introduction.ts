@@ -1,3 +1,4 @@
+import { version } from "./version"
 import type { Article } from "./article-model"
 import source from "../../packages/create-adeptus/templates/src/app.ts?raw"
 import test from "../../packages/create-adeptus/templates/src/app.test.ts?raw"
@@ -9,13 +10,13 @@ export const introduction: ReadonlyArray<Article> = [
     project: "trail-notes",
     title: "Quick start",
     summary:
-      "Create a two-page trail guide with server rendering, typed links, browser navigation and a navigation test. All the application code lives in one file.",
+      "Create a two-page trail guide with server rendering, typed links, browser navigation and a navigation test. Both pages live in `src/app.ts`.",
     group: "Getting started",
     sections: [
       {
         id: "set-up",
         title: "Create a project",
-        body: "Use Node.js 22.18 or later 22.x, 24.11 or later 24.x, or 26 and later, with npm. Odd-numbered releases such as Node.js 25 are outside the supported range and npm reports `EBADENGINE`. Run the generator in a terminal. It creates the folder, and `npm install` fetches `@adeptus/core`, Effect and Vite from npm. If you already have a Vite project, skip to [manual installation](/docs/quick-start#install-existing).",
+        body: "Use npm and Node.js `^22.18.0 || ^24.11.0 || >=26.15.1`. The Cloudflare template requires `^22.23.0 || ^24.22.0 || ^26.15.1`. Run the generator in a terminal. It creates the folder, and `npm install` fetches `@adeptus/core`, Effect and Vite from npm. If you already have a Vite project, skip to [manual installation](/docs/quick-start#install-existing).",
         file: "Terminal",
         code: `npm create adeptus@latest trail-notes -- --template app
 cd trail-notes
@@ -26,7 +27,7 @@ npm run dev`,
         id: "templates",
         subsection: true,
         title: "Choose a template",
-        body: "Omit `--template` to choose interactively. Every template has the same `src/app.ts` and the scripts `dev`, `typecheck`, `test`, `build` and `preview`. The guides on this site start from `app`. The equivalent direct command is `npx create-adeptus@latest trail-notes --template app`.",
+        body: "Omit `--template` to choose interactively. Every template starts with the same two pages. The static template also exports `pagePaths` for prerendering. All four include the scripts `dev`, `typecheck`, `test`, `build` and `preview`. The guides on this site start from `app`. The equivalent direct command is `npx create-adeptus@latest trail-notes --template app`.",
         table: {
           headers: ["Template", "What `npm run build` produces"],
           rows: [
@@ -36,12 +37,15 @@ npm run dev`,
             ],
             [
               "`static`",
-              "A home page, one HTML page per trail and a `404.html` in `dist/`. JavaScript is optional. See [static hosts](/docs/deployment#static-hosts).",
+              "A home page, one HTML page per trail and a `404.html` in `dist/`. The generated pages ship without JavaScript by default. See [static hosts](/docs/deployment#static-hosts).",
             ],
-            ["`spa`", "A browser-only app in `dist/`. Point the host's navigation fallback at `index.html`."],
+            [
+              "`spa`",
+              "A browser-only app in `dist/` with DevTools and MCP in development. Point the host's navigation fallback at `index.html`.",
+            ],
             [
               "`cloudflare`",
-              "A Worker with static assets, deployed with the Cloudflare CLI (`npm run deploy`). See [Cloudflare Workers](/docs/deploy-targets#cloudflare).",
+              "A Worker with static assets and a local DevTools bridge in development, deployed with the Cloudflare CLI (`npm run deploy`). See [Cloudflare Workers](/docs/deploy-targets#cloudflare).",
             ],
           ],
         },
@@ -56,7 +60,7 @@ npm run dev`,
       {
         id: "define-a-route",
         title: "Follow a URL through the app",
-        body: "`Page.define` keeps the URL, loader, and view together. The home page calls `page.href(trail, { name })` to build a typed link for each trail. At `/trails/Calima`, the `trail` page decodes `params.name` and loads the heading. The view and the document title both read that string from `page.data`.\n\n`ssr: true` lets the server run this loader. `dataSchema` describes the public result sent to the browser so it can reuse the data during hydration. Keep private fields out of that result. The headings carry `data-router-focus`, so keyboard and screen reader users land on the new heading after each navigation. `App.define` assembles the two pages into the app the plugin loads.",
+        body: "`Page.define` keeps the URL, loader, and view together. The home page calls `page.href(trail, { name })` to build a typed link for each trail. At `/trails/Calima`, the `trail` page decodes `params.name` and loads the heading. The view and the document title both read that string from `page.data`.\n\n`ssr: true` lets the server run this loader. `load.success` describes the public result sent to the browser so it can reuse the data during hydration. Keep private fields out of that result. The headings carry `data-router-focus`, so keyboard and screen reader users land on the new heading after each navigation. `App.define` assembles the two pages into the app the plugin loads.",
         callout: {
           kind: "tip",
           body: 'Add `"La Cumbre"` to `trails` and save. The list grows, and the new link points to `/trails/La%20Cumbre`: `page.href` encodes the name for you.',
@@ -68,7 +72,7 @@ npm run dev`,
         id: "add-an-outlet",
         subsection: true,
         title: "Use the Vite defaults",
-        body: "The generated `vite.config.ts` registers `adeptus()`. The plugin reads the `app` export in `src/app.ts`, generates the HTML shell and both entry modules, includes `src/style.css`, and builds the server and browser together. `devtools: true` adds the DevTools panel and its MCP endpoint during development only. The [plugin reference](/docs/vite-plugin) lists every option.",
+        body: "The app starter registers `adeptus({ devtools: true })` in `vite.config.ts`. The plugin reads the `app` export in `src/app.ts`, generates the HTML shell and both entry modules, includes `src/style.css`, and builds the server and browser together. `devtools: true` adds the DevTools panel and its MCP endpoint during development only. The [plugin reference](/docs/vite-plugin) lists every option.",
         file: "vite.config.ts",
         code: `import { defineConfig } from "vite-plus"
 import { adeptus } from "@adeptus/core/vite"
@@ -96,7 +100,7 @@ export default defineConfig({
             ["`src/server.test.ts`", "A Vitest test that renders a page on the server, in process."],
             [
               "`src/app.server.ts`",
-              "Server-only services: `appLayer`, built once for the server, and `services`, built for each request. See [the server entry](/docs/directory-structure#server-entry).",
+              "Server-only services: `appLayer`, built once per server entry, and `services`, built for each request. See [the server entry](/docs/directory-structure#server-entry).",
             ],
             ["`src/style.css`", "A global stylesheet, included by the generated document."],
             [
@@ -128,10 +132,11 @@ npm start`,
       {
         id: "install-existing",
         title: "Manual installation",
-        body: "In an existing Vite 8 project with ESM enabled, install the framework and Effect, copy `src/app.ts` from above, and add `adeptus()` to the plugins in `vite.config.ts`. Use the generated shell for a new app. If your project has an `index.html`, [configure the outlet and script](/docs/server-rendering#mark-the-document). The second command is optional: `@adeptus/ui` brings headless controls, and `@adeptus/devtools` the inspector, which needs `@adeptus/ui` as a peer. Install the Adeptus packages at the same exact version.",
+        body: "In an existing Vite 8 project with ESM enabled, install the framework and Effect, copy `src/app.ts` from above, and add `adeptus()` to the plugins in `vite.config.ts`. Use the generated shell for a new app. If your project has an `index.html`, [configure the outlet and script](/docs/server-rendering#mark-the-document). The second command adds UI controls. The optional inspector requires that package too. Install the inspector with the third command and enable it with `devtools: true`. Install the Adeptus packages at the same exact version.",
         file: "Terminal",
-        code: `npm install @adeptus/core effect@^4.2
-npm install -D @adeptus/ui @adeptus/devtools`,
+        code: `npm install --save-exact @adeptus/core@${version} effect@~4.2.0
+npm install --save-exact @adeptus/ui@${version}
+npm install -D --save-exact @adeptus/devtools@${version}`,
       },
       {
         id: "dependencies",
@@ -142,7 +147,7 @@ npm install -D @adeptus/ui @adeptus/devtools`,
         code: `import { Layer } from "effect"
 
 // Server-only services. This module never reaches the browser.
-// Built once for the server and released on shutdown: pools, clients, the app Logger.
+// Built once per server entry. In Vite dev, old and new entries can overlap.
 export const appLayer = Layer.empty
 // Built for each request over appLayer: a Layer, or a function from the current
 // Request to a Layer (a session, a client for the current user).
@@ -159,10 +164,10 @@ export const services = Layer.empty`,
       {
         id: "offline",
         subsection: true,
-        title: "Install without the npm registry",
-        body: "To try a build of this site's version without fetching the framework from npm, download [core](/downloads/adeptus-core-0.2.0.tgz), [UI](/downloads/adeptus-ui-0.2.0.tgz) and [DevTools](/downloads/adeptus-devtools-0.2.0.tgz) into one folder and pass the core archive to the generator. It copies the three archives into the project. Effect, Vite and TypeScript still come from npm or a populated npm cache.",
+        title: "Install the framework from archives",
+        body: `To try a build of this site's version without fetching the framework from npm, download [core](/downloads/adeptus-core-${version}.tgz), [UI](/downloads/adeptus-ui-${version}.tgz) and [DevTools](/downloads/adeptus-devtools-${version}.tgz) into one folder and pass the core archive to the generator. It copies the three archives into the project. The generator, Effect, Vite and TypeScript still require npm access or a populated npm cache.`,
         file: "Terminal",
-        code: `npm create adeptus@latest trail-notes -- --template app --core ./adeptus-core-0.2.0.tgz`,
+        code: `npm create adeptus@${version} trail-notes -- --template app --core ./adeptus-core-${version}.tgz`,
       },
       {
         id: "next-steps",
@@ -224,7 +229,7 @@ const title: Effect.Effect<string, never, never> =
           rows: [
             [
               "A page or route `load`, `query` fetcher and `resources`",
-              "On the server for the first document when the data has a public schema (`ssr: true` with `dataSchema`, or a `Route.query`). **In the browser for every later navigation**, and for the whole branch when a level has no public schema.",
+              "On the server for the first document when the data has a public schema (`ssr: true` with `load.success`, or a `Route.query`). **In the browser for every later navigation**, and for the whole branch when a level has no public schema.",
             ],
             ["`guard`", "On the server for documents and form posts, and in the browser before each navigation."],
             [
@@ -268,7 +273,7 @@ const title: Effect.Effect<string, never, never> =
         id: "from-react-router",
         subsection: true,
         title: "Coming from React Router",
-        body: "If you're used to [route modules](https://reactrouter.com/start/framework/route-module), the mental model will feel familiar: move the data read into the page's `load` or `query`, read its result via `page.data`, and give each mutation a named intent bound through `ServerActions`. One difference matters: a React Router `loader` always runs on the server, and the browser fetches its result. An Adeptus `load` runs **in the browser** on client navigations, like a `clientLoader`. Keep server-only reads in a `Query.Service` exposed with `Query.endpoint`. Instead of revalidating everything after a write, you declare which queries go stale in [Actions and forms](/docs/actions).",
+        body: "If you're used to [route modules](https://reactrouter.com/start/framework/route-module), the mental model will feel familiar: move the data read into the page's `load` or `query`, read its result via `page.data`, and give each mutation a named intent bound through `ServerActions`. In React Router Framework Mode, a `loader` can run on the server or at build time. An Adeptus `load` runs in the browser on client navigations, like a `clientLoader`. Opt into server rendering for the initial request with `ssr: true` and a result schema. Keep server-only reads in a `Query.Service` exposed with `Query.endpoint`. You can narrow the default refresh after a write by declaring which queries go stale in [Actions and forms](/docs/actions).",
       },
       {
         id: "from-tanstack",

@@ -10,7 +10,7 @@ import { Owners } from "./Owners"
 import { ScreenState } from "../screen/Screens"
 import { layoutsOf } from "../screen/State"
 import { pageOf } from "../screen/Parts"
-import { sameAddress } from "../screen/Matches"
+import { sameAddress, type MountedAddress } from "../screen/Matches"
 import type { MountedProvider } from "../../route/BranchSpec"
 import type { Found } from "../screen/State"
 import { ProviderKey, Providers, type Lease } from "./Providers"
@@ -40,7 +40,7 @@ export interface Branches<Services> {
   ) => Effect.Effect<BranchOutcome<Services>>
   /** Guards and provides an action's branch, borrowing the displayed levels it shares. */
   readonly openAction: (
-    branch: ReadonlyArray<Found>,
+    branch: ReadonlyArray<MountedAddress>,
     url: URL,
     attempt: Scope.Scope,
   ) => Effect.Effect<BranchOutcome<Services>>
@@ -83,7 +83,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <Services>(
 
   /** Actions can borrow only a displayed instance. Off-screen submissions
    * have a private scope even if another action has the same address. */
-  const displayed = (at: Found, parents: ReadonlyArray<Lease>) => {
+  const displayed = (at: MountedAddress, parents: ReadonlyArray<Lease>) => {
     const screen = now().screen
     const parts = [...layoutsOf(screen), ...Option.toArray(pageOf(screen))]
     return Arr.findFirst(parts, (part) =>
@@ -101,7 +101,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <Services>(
     )
   }
 
-  const provide = (parent: Level, at: Found, provider: MountedProvider, owner: Scope.Scope) =>
+  const provide = (parent: Level, at: MountedAddress, provider: MountedProvider, owner: Scope.Scope) =>
     Effect.gen(function* (): Effect.fn.Return<Level, Stopped, Scope.Scope> {
       const key = new ProviderKey(owner, at, (scope) =>
         Effect.gen(function* () {
@@ -118,7 +118,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <Services>(
       return { context, leases: [...parent.leases, lease] }
     })
 
-  const forNavigation = (parent: Level, at: Found, provider: MountedProvider) =>
+  const forNavigation = (parent: Level, at: MountedAddress, provider: MountedProvider) =>
     provide(
       parent,
       at,
@@ -129,7 +129,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <Services>(
       }),
     )
 
-  const forAction = (parent: Level, at: Found, provider: MountedProvider) =>
+  const forAction = (parent: Level, at: MountedAddress, provider: MountedProvider) =>
     Option.match(displayed(at, parent.leases), {
       onSome: ({ lease, level }) =>
         Effect.gen(function* () {
@@ -144,14 +144,14 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <Services>(
    * rendered on the server already authorized and acquired each level once. */
   const open = Effect.fn("Route.openBranch", { captureStackTrace: false })(function* (
     install: typeof forNavigation,
-    branch: ReadonlyArray<Found>,
+    branch: ReadonlyArray<MountedAddress>,
     url: URL,
     attempt: Scope.Scope,
     initial: boolean,
   ) {
     const href = address(url)
     const first = Option.filter(initialLevels, () => initial)
-    const step = (parent: Level, at: Found) => {
+    const step = (parent: Level, at: MountedAddress) => {
       const provided = Option.flatMap(first, (given) => Option.fromUndefinedOr(given.get(at.route)))
       const next = Option.match(provided, {
         onSome: (context) =>
@@ -196,7 +196,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <Services>(
 
   const openBranch = (branch: ReadonlyArray<Found>, url: URL, attempt: Scope.Scope, initial: boolean) =>
     open(forNavigation, branch, url, attempt, initial)
-  const openAction = (branch: ReadonlyArray<Found>, url: URL, attempt: Scope.Scope) =>
+  const openAction = (branch: ReadonlyArray<MountedAddress>, url: URL, attempt: Scope.Scope) =>
     open(forAction, branch, url, attempt, false)
 
   const closing = (scope: Option.Option<Scope.Closeable>, exit: Exit.Exit<unknown, unknown>) =>

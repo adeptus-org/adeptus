@@ -1,16 +1,16 @@
 import { Clock, Effect, MutableRef, Option, PubSub, Schedule } from "effect"
-import type { Scope } from "effect"
+import { Scope } from "effect"
 import type { CacheShape } from "./CachePort"
 import { generation, IDLE_MILLIS } from "./CacheNoneSession"
-import { carryOperation } from "../journal/OperationEnvelope"
+import { publishExpiry } from "./Invalidation"
 import type { ExpiryBatch } from "./CacheContract"
 
 /**
  * The cache that keeps nothing. Every read loads (the loads in flight still share one
  * load per key). Local retention (`keep: false`) is independent of whether
  * the response allows the receiving cache or history to reuse it (`storable`).
- * It holds no value, so it has no version (`""`),
- * adopts nothing, and `set` and `update` change nothing.
+ * It keeps only the logical revision and observations, never the value.
+ * `set` and `update` change nothing.
  *
  * What it remembers is only what keeps reads correct and expiries reaching the screen,
  * and only while somebody uses it:
@@ -24,6 +24,7 @@ import type { ExpiryBatch } from "./CacheContract"
  * has not been used for a while.
  */
 export const make: Effect.Effect<CacheShape, never, Scope.Scope> = /*#__PURE__*/ Effect.gen(function* () {
+  const scope = yield* Scope.Scope
   const clock = yield* Clock.Clock
   const now = () => clock.currentTimeMillisUnsafe()
   const changed = yield* PubSub.unbounded<string>()
@@ -31,13 +32,16 @@ export const make: Effect.Effect<CacheShape, never, Scope.Scope> = /*#__PURE__*/
   const identity = MutableRef.make("")
   const consumers = new Set<(key: string) => boolean>()
   const retained = (key: string) => [...consumers].some((holds) => holds(key))
-  const open = () => generation(now, retained)
+  const open = () => {
+    const owner = generation(now, retained, () => scope.state._tag !== "Closed" && MutableRef.get(state) === owner)
+    return owner
+  }
   const state = MutableRef.make(open())
   const current = () => MutableRef.get(state)
   const expire = (names: ReadonlyArray<string>) =>
     Effect.suspend(() => {
       const { hits, keys } = current().expire(names)
-      return Effect.as(PubSub.publish(batches, carryOperation<ExpiryBatch>({ keys, cause: "explicit" })), hits)
+      return Effect.as(publishExpiry(batches, keys, "explicit"), hits)
     })
 
   yield* Effect.forkScoped(
@@ -54,9 +58,15 @@ export const make: Effect.Effect<CacheShape, never, Scope.Scope> = /*#__PURE__*/
     knows: () => false,
     holds: () => Effect.succeed(false),
     snapshot: () => Option.none(),
-    version: () => Effect.succeed(""),
+    version: (key) => Effect.sync(() => current().version(key)),
+    dependentsOf: (names) => Effect.sync(() => current().dependentsOf(names)),
     adopt: (...args) => Effect.suspend(() => current().adopt(...args)),
-    revoke: (...args) => Effect.suspend(() => current().revoke(...args)),
+    reserve: (...args) => Effect.suspend(() => current().reserve(...args)),
+    mutations: {
+      set: () => Effect.succeed(false),
+      update: () => Effect.succeed(false),
+      expire: (names) => Effect.asSome(expire(names)),
+    },
     set: () => Effect.void,
     update: () => Effect.void,
     invalidate: (key) => Effect.asVoid(expire([key])),

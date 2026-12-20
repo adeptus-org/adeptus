@@ -3,7 +3,7 @@
  * (`field`), and a submit button that restores the form's defaults once it saved
  * (`resetOnSuccess`).
  *
- * @since 0.1.0
+ * @since 0.1.3
  * @category Forms
  */
 
@@ -33,7 +33,7 @@ const watch = (form: HTMLFormElement, input: FormFields, lifetime: AbortSignal) 
 /** Opt one submit button into restoring native defaults on success. A form
  * keeps its values by default. Controlled editors own their state in on.reset.
  *
- * @since 0.1.0
+ * @since 0.1.3
  * @category Forms
  */
 export const resetOnSuccess = ref<HTMLButtonElement | HTMLInputElement>()((button, tools, lifetime) =>

@@ -41,7 +41,7 @@ export const lifecycle: Article = {
       id: "next-link",
       subsection: true,
       title: "Follow the next link",
-      body: "Keep the **Document** filter open in DevTools and click [Navigation](/docs/navigation) in the sidebar. In browsers with the Navigation API, the URL and content swap immediately with zero new document requests: the running router matches `navigation`, reads the article from the bundled map, and updates `#view` in place.\n\nNow hit Reload. A fresh document request appears for `/docs/navigation`, which is also why every link keeps working even with JavaScript disabled. If your content lives in a database instead of a local map, [Effect HTTP](/docs/http) shows how client navigations fetch it over the network.",
+      body: "Keep the **Document** filter open in DevTools and click [Navigation](/docs/navigation) in the sidebar. Once the router has started in a browser with the Navigation API, it loads the guide and updates `#view` without requesting another HTML document. Switch to **All** to see any requests for the guide's JavaScript chunk.\n\nReload the page to see the document request for `/docs/navigation`. Each guide has its own HTML file, so links also work with JavaScript disabled. For content stored in a database, [Effect HTTP](/docs/http) shows how to fetch it during client navigation.",
     },
     {
       id: "missing-article",

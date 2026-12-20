@@ -1,11 +1,67 @@
 // Run after npm run build:docs. All navigation and downloads stay on the local preview.
 import assert from "node:assert/strict"
-import { readFile, readdir } from "node:fs/promises"
+import { execFileSync } from "node:child_process"
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { Journal } from "@adeptus/core"
 import { chromium, webkit } from "playwright"
-import { preview } from "vite-plus"
+import { preview, runnerImport } from "vite-plus"
 
 const root = fileURLToPath(new URL("../../website/", import.meta.url))
+
+// Check the rendered copy against the packages and starter a reader installs.
+async function checkReleaseDocs() {
+  const read = (path) => readFile(root + path, "utf8")
+  const { version } = JSON.parse(await read("package.json"))
+  const quickStart = await read("dist/docs/quick-start.md")
+  const expected = []
+  for (const pkg of ["core", "ui", "devtools"]) {
+    const name = "@adeptus/" + pkg
+    const manifest = JSON.parse(await readFile(new URL(import.meta.resolve(name + "/package.json")), "utf8"))
+    assert.equal(manifest.version, version, name)
+    for (const [path, entry] of Object.entries(manifest.exports)) {
+      if (path !== "./internal" && entry.types) expected.push(name + path.slice(1))
+    }
+    const archive = `adeptus-${pkg}-${version}.tgz`
+    assert.ok(quickStart.includes("/downloads/" + archive), archive)
+  }
+  const index = JSON.parse(await read("src/generated/api/index.json"))
+  const modules = index.filter((item) => item.module !== "journal-events")
+  assert.deepEqual(modules.map((item) => item.specifier).sort(), expected.sort())
+  assert.ok((await read("dist/llms.txt")).includes("Documentation for version " + version))
+  assert.ok((await read("dist/docs/comparison.md")).includes("Adeptus " + version), "Comparison version")
+
+  async function listedNames(guide, section, column) {
+    const { sections } = JSON.parse(await read("src/generated/guides/page/" + guide + ".json"))
+    const { rows } = sections.find(({ id }) => id === section).table
+    return rows.flatMap((row) => Array.from(row[column].matchAll(/`([^`]+)`/g), ([, name]) => name)).sort()
+  }
+  const controls = expected.filter((name) => name.startsWith("@adeptus/ui/") && name !== "@adeptus/ui/primitive")
+  assert.deepEqual(
+    await listedNames("ui", "available-primitives", 1),
+    controls.map((name) => name.slice("@adeptus/ui/".length)),
+  )
+  const { module } = await runnerImport(root + "../packages/adeptus-devtools/src/McpTools.ts", { configFile: false })
+  assert.deepEqual(await listedNames("agents", "tools", 0), module.toolLabels.map((tool) => tool.name).sort())
+
+  const directory = await read("dist/docs/directory-structure.md")
+  const starter = await mkdtemp(join(tmpdir(), "adeptus-docs-"))
+  try {
+    const generator = root + "../packages/create-adeptus/"
+    assert.equal(JSON.parse(await readFile(generator + "package.json", "utf8")).version, version)
+    execFileSync(process.execPath, [generator + "index.mjs", starter, "--template", "app"])
+    for (const file of await readdir(join(starter, "src"))) {
+      assert.ok(directory.includes(file), "Missing starter file in directory guide: " + file)
+    }
+  } finally {
+    await rm(starter, { recursive: true, force: true })
+  }
+}
+
+await checkReleaseDocs()
+
 const entries = await readdir(root + "dist/docs", { withFileTypes: true })
 const api = (await readdir(root + "dist/api", { recursive: true, withFileTypes: true }))
   .filter((entry) => entry.isFile() && entry.name === "index.html")
@@ -17,6 +73,12 @@ const routes = [
   ...api.map((path) => path.replace(/\/$/, "") || "/api"),
 ]
 const missing = "/docs/no-such-guide"
+const sitemap = await readFile(root + "dist/sitemap.xml", "utf8")
+const locations = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1])
+const origin = new URL(process.env.DOCS_ORIGIN ?? locations[0]).origin
+const absolute = (route) => new URL(route, origin).href
+assert.deepEqual(locations.sort(), routes.map(absolute).sort(), "The sitemap must list each public document once")
+assert.ok((await readFile(root + "dist/robots.txt", "utf8")).includes("Sitemap: " + absolute("/sitemap.xml")))
 
 async function readDocuments(browser, baseURL, javaScriptEnabled) {
   const page = await browser.newPage({ baseURL, javaScriptEnabled })
@@ -28,6 +90,15 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
     assert.equal(response.status(), route === missing ? 404 : 200, route)
     if (javaScriptEnabled) await page.locator("html[data-enhanced]").waitFor({ timeout: 8000 })
     const documentInfo = await page.evaluate(() => ({
+      title: document.title,
+      canonicals: Array.from(document.querySelectorAll('link[rel="canonical"]'), (link) => link.href),
+      socialUrl: document.querySelector('meta[property="og:url"]')?.content,
+      socialTitle: document.querySelector('meta[property="og:title"]')?.content,
+      image: document.querySelector('meta[property="og:image"]')?.content,
+      imageAlt: document.querySelector('meta[property="og:image:alt"]')?.content,
+      twitterImage: document.querySelector('meta[name="twitter:image"]')?.content,
+      twitterAlt: document.querySelector('meta[name="twitter:image:alt"]')?.content,
+      card: document.querySelector('meta[name="twitter:card"]')?.content,
       headings: Array.from(document.querySelectorAll("h1"), (el) => el.textContent.trim()),
       ids: Array.from(document.querySelectorAll("[id]"), (el) => el.id),
       urls: Array.from(
@@ -36,9 +107,109 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
       ),
     }))
     const { ids, headings } = documentInfo
+    assert.deepEqual(documentInfo.canonicals, route === missing ? [] : [absolute(route)], route)
+    if (route !== missing) {
+      assert.equal(documentInfo.socialUrl, absolute(route))
+      assert.equal(documentInfo.socialTitle, documentInfo.title)
+      const image = new URL(documentInfo.image)
+      assert.equal(image.origin + image.pathname, absolute("/social.jpg"))
+      assert.match(image.search, /^\?v=[a-f0-9]{12}$/)
+      assert.equal(documentInfo.twitterImage, documentInfo.image)
+      assert.equal(documentInfo.twitterAlt, documentInfo.imageAlt)
+      assert.equal(documentInfo.card, "summary_large_image")
+    }
     assert.equal(headings.length, 1, route + " must have one heading")
     assert.ok(headings[0], route + " needs a heading")
     assert.equal(new Set(ids).size, ids.length, route + " has duplicate IDs")
+    if (route === "/") {
+      const copy = await page.locator(".hero-copy p").textContent()
+      assert.equal(documentInfo.imageAlt, "Adeptus · " + headings[0])
+      assert.equal(await page.locator('meta[property="og:description"]').getAttribute("content"), copy)
+      assert.equal(await page.locator('meta[name="twitter:description"]').getAttribute("content"), copy)
+      assert.deepEqual(await page.locator(".home-content > section > h2, .runtime-copy > h2").allTextContents(), [
+        "How Adeptus works",
+        "A built-in cache that tracks dependencies",
+        "Trace a click through the app",
+        "Get started",
+        "How does Adeptus compare?",
+      ])
+      assert.deepEqual(
+        await page
+          .getByRole("list", { name: "Design principles" })
+          .locator("a")
+          .evaluateAll((links) => links.map((link) => link.pathname)),
+        ["/docs/routes", "/docs/services", "/docs/navigation"],
+      )
+      assert.equal(await page.getByRole("link", { name: "Compare frameworks" }).getAttribute("href"), "#compare")
+      assert.deepEqual(await page.locator("#query-dependencies dd").allTextContents(), [
+        "Refresh now",
+        "Refresh on next visit",
+        "Keep cached",
+      ])
+      const tables = page.locator("#compare table")
+      const frameworks = ["Adeptus", "Next.js", "Remix 3", "TanStack Start"]
+      assert.equal(await tables.count(), 4)
+      assert.equal(await tables.getByText("React Server Components").count(), 0)
+      for (const [i, title] of [
+        "Routing and rendering",
+        "Data and storage",
+        "DevTools and AI",
+        "Agent tools",
+      ].entries()) {
+        const products =
+          title !== "Agent tools"
+            ? frameworks
+            : ["Adeptus MCP", "Next.js MCP", "Chrome DevTools MCP", "TanStack WebMCP"]
+        assert.deepEqual(await tables.nth(i).locator('th[scope="col"]:visible').allTextContents(), [title, ...products])
+      }
+      const feature = (name) =>
+        tables.locator("tbody tr").filter({ has: page.getByRole("rowheader", { name, exact: true }) })
+      assert.match(await feature("Runtime MCP endpoint").locator("td").first().textContent(), /__adeptus\/mcp/)
+      assert.match(await feature("Runtime MCP endpoint").locator("td").nth(1).textContent(), /_next\/mcp/)
+      assert.match(await feature("Browser WebMCP").locator("td").first().textContent(), /Four read-only tools/)
+      assert.match(await feature("Custom DevTools panels").locator("td").last().textContent(), /Plugin API/)
+      assert.match(await feature("Browser navigation").locator("td").nth(2).textContent(), /Built in Navigation API/)
+      assert.match(await feature("In-memory navigation").locator("td").last().textContent(), /Built in Memory history/)
+      assert.deepEqual(
+        await feature("Persist reads in Web Storage")
+          .locator(".support-mark")
+          .evaluateAll((marks) => marks.map((mark) => mark.dataset.kind)),
+        ["built", "custom", "custom", "extra"],
+      )
+      assert.match(
+        await feature("Export a router recording to Vitest").locator("td").first().textContent(),
+        /In-memory replay/,
+      )
+      assert.equal(await page.locator("#compare .learn").getAttribute("href"), "/docs/comparison#scope")
+      assert.equal(await page.locator(".section-eyebrow, .hero-label").count(), 0)
+    }
+    if (route === "/docs") {
+      const links = page.locator("#why-adeptus li strong > a")
+      assert.equal(await links.count(), 6)
+      assert.equal(await links.first().getAttribute("href"), "/docs/screen-first")
+    }
+    if (route === "/docs/screen-first") {
+      assert.ok(
+        await page
+          .locator("article strong code")
+          .filter({ hasText: /^query$/ })
+          .count(),
+      )
+    }
+    if (route === "/docs/http") {
+      assert.equal(
+        await page.getByRole("link", { name: "Status codes", exact: true }).getAttribute("href"),
+        "/docs/server-rendering#status-codes",
+      )
+    }
+    if (route === "/api/core/index") {
+      const example = page.locator('[id="Query.tag"] pre code').filter({ hasText: "// Simple tag:" })
+      assert.match(await example.textContent(), /Query\.tag\("projects"\)\n\n\/\/ Parameterized tag/)
+    }
+    if (route === "/api/core/journal-events") {
+      const events = Journal.RouterEvent.members.map((event) => "Journal." + event.fields._tag.schema.literal)
+      assert.deepEqual(new Set(ids.filter((id) => id.startsWith("Journal."))), new Set(events), route)
+    }
     if (route === missing) assert.match(headings[0], /page not found/i)
     documents.set(route, documentInfo)
     for (const width of [320, 768, 1440]) {
@@ -47,6 +218,54 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
         await document.fonts.ready
         return document.documentElement.scrollWidth - document.documentElement.clientWidth
       })
+      if (route === "/" && width === 320) {
+        assert.ok(await page.locator("#agent-prompt pre code").isVisible())
+        assert.equal(await page.locator(".hero .button-primary").getAttribute("href"), "#agent-prompt")
+        assert.ok(
+          await page
+            .locator("#agent-prompt pre")
+            .evaluate((node) => node.scrollHeight > node.clientHeight && node.scrollWidth === node.clientWidth),
+        )
+        const groups = page.locator("#compare .matrix")
+        const frameworks = groups.first()
+        const agents = groups.last()
+        for (const [index, name] of ["Next.js", "Remix 3", "TanStack Start"].entries()) {
+          await frameworks.locator("select").selectOption(String(index))
+          assert.deepEqual(await frameworks.locator("thead th:visible").allTextContents(), [
+            "Routing and rendering",
+            "Adeptus",
+            name,
+            "Data and storage",
+            "Adeptus",
+            name,
+            "DevTools and AI",
+            "Adeptus",
+            name,
+          ])
+        }
+        await agents.locator("select").selectOption({ label: "Chrome DevTools MCP" })
+        assert.deepEqual(await agents.locator("thead th:visible").allTextContents(), [
+          "Agent tools",
+          "Adeptus MCP",
+          "Chrome DevTools MCP",
+        ])
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+      }
+      if (route === "/" && width === 1440) {
+        assert.equal(await page.locator("#compare thead th:visible").count(), 20)
+      }
+      if (route === "/" && width === 768) {
+        const wrapped = await page.locator(".top-nav a").evaluateAll((links) =>
+          links
+            .filter((link) => {
+              const range = document.createRange()
+              range.selectNodeContents(link)
+              return range.getClientRects().length > 1
+            })
+            .map((link) => link.textContent),
+        )
+        assert.deepEqual(wrapped, [], "Tablet navigation labels should fit on one line")
+      }
       if (!javaScriptEnabled) {
         assert.equal(await page.locator(".enhanced:visible").count(), 0, `${route} exposes JS controls at ${width}px`)
       }
@@ -115,6 +334,8 @@ async function checkNavigation(browser, baseURL, documents) {
     await page.waitForURL(new URL(target, baseURL).href)
     const title = documents.get(target.split("#")[0]).headings[0]
     await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor()
+    assert.equal(await page.locator('link[rel="canonical"]').getAttribute("href"), absolute(target.split("#")[0]))
+    assert.equal(await page.locator('meta[property="og:title"]').getAttribute("content"), await page.title())
   }
   const search = async (query, target) => {
     await page.keyboard.press("Control+k")
@@ -127,13 +348,17 @@ async function checkNavigation(browser, baseURL, documents) {
 
   await page.goto("/")
   await page.locator("html[data-enhanced]").waitFor()
-  const result = page.locator("#trail-result")
-  await page.locator("#trail-url").fill("/trails/Rio?view=map")
-  assert.match(await result.textContent(), /name = Rio.*view = map/)
-  await page.getByRole("button", { name: "Invalid", exact: true }).click()
-  assert.match(await result.textContent(), /^Invalid/)
-  await page.getByRole("button", { name: "No match", exact: true }).click()
-  assert.match(await result.textContent(), /^NotFound/)
+  assert.equal(await page.locator("h1").textContent(), "A full-stack framework built for agents.")
+  assert.equal(await page.locator("#trail-url").count(), 0)
+  assert.equal(await page.locator(".navigation-demo").count(), 0)
+  assert.equal(
+    await page.getByRole("link", { name: "Quick start", exact: true }).first().getAttribute("href"),
+    "/docs/quick-start",
+  )
+  await page.getByRole("link", { name: "See the MCP trace" }).click()
+  await page.waitForURL("**/#runtime-mcp")
+  await page.getByText("Inspect the MCP trace", { exact: true }).click()
+  assert.match(await page.locator("#runtime-mcp pre").innerText(), /bottleneck.millis[\s\S]*simulatedMillis/)
   const documentRequests = []
   page.on("request", (request) => {
     if (request.isNavigationRequest()) documentRequests.push(request.url())
@@ -155,6 +380,29 @@ async function checkNavigation(browser, baseURL, documents) {
   await page.goForward()
   await ready(section)
   assert.deepEqual(documentRequests, [], "Search and history should keep the current document")
+  await page.goto("/docs/testing#interrupt-navigation")
+  await page.locator("html[data-enhanced]").waitFor()
+  const demo = page.locator(".navigation-demo")
+  const choose = async (name) => demo.getByRole("button", { name, exact: true }).click()
+  assert.ok(await demo.getByRole("radio", { name: "When ready" }).isChecked())
+  for (const [mode, timing, history, previous] of [
+    ["When ready", "Open C now", "A → C", "A"],
+    ["Immediate", "Open C now", "A → B → C", "B"],
+    ["Immediate", "Wait for B, then open C", "A → B → C", "B"],
+    ["When ready", "Wait for B, then open C", "A → B → C", "B"],
+  ]) {
+    await demo.getByRole("radio", { name: mode }).check()
+    const state = mode === "Immediate" ? "current" : "pending"
+    await demo.locator(`[data-page="B"][data-state="${state}"]`).filter({ hasText: "Loading" }).waitFor()
+    assert.equal(await demo.locator("code").textContent(), mode === "Immediate" ? "A → B" : "A")
+    await choose(timing)
+    await demo.locator('[data-page="C"][data-state="current"]').waitFor()
+    assert.equal(await demo.locator("code").textContent(), history)
+    await choose("Back")
+    await demo.locator(`[data-page="${previous}"][data-state="current"]`).waitFor()
+    assert.equal(page.url(), new URL("/docs/testing#interrupt-navigation", baseURL).href)
+    await choose("Try again")
+  }
   assert.deepEqual(errors, [])
 }
 
@@ -172,8 +420,56 @@ async function checkReader(browser, baseURL) {
       },
     })
   })
+  await page.goto("/")
+  await page.locator("html[data-enhanced]").waitFor()
+  const prompt = page.locator("#agent-prompt pre code")
+  const start = page.getByRole("link", { name: "Start with an agent" })
+  const copyPrompt = page.locator("#agent-prompt button[data-copy]")
+  assert.ok(await prompt.isVisible())
+  assert.equal(await page.locator(".hero + .home-content > section:first-child").getAttribute("id"), "why-ai")
+  assert.equal(await page.locator("#agent-prompt + #compare").count(), 1)
+  const sizes = () =>
+    page
+      .locator(".hero, .hero-art, #agent-prompt, #why-ai")
+      .evaluateAll((nodes) => nodes.map((node) => [node.offsetTop, node.offsetWidth, node.offsetHeight]))
+  await page.evaluate(() => document.fonts.ready)
+  const before = await sizes()
+  await start.click()
+  await page.waitForURL("**/#agent-prompt")
+  await page.waitForFunction(() => {
+    const title = document.querySelector("#prompt-title").getBoundingClientRect()
+    return title.top >= 0 && title.bottom <= innerHeight
+  })
+  await copyPrompt.click()
+  assert.deepEqual(await sizes(), before)
+  const copied = await page.evaluate(() => window.copied)
+  assert.match(copied, /npm create --yes adeptus@latest my-app -- --template app.*npm install/s)
+  assert.match(copied, /AGENTS.md.*typed route.*npm run typecheck.*npm test.*Adeptus MCP/s)
+  await page.getByRole("button", { name: "Copy install command" }).click()
+  assert.equal(await page.evaluate(() => window.copied), "npm create adeptus@latest")
+  assert.equal(await prompt.textContent(), copied)
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => {
+      throw new Error("Clipboard disabled")
+    }
+  })
+  await copyPrompt.click()
+  await prompt.waitFor({ state: "visible" })
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), copied)
+  assert.equal(
+    await page.getByRole("link", { name: "GitHub" }).getAttribute("href"),
+    "https://github.com/adeptus-org/adeptus",
+  )
+  const image = await page.evaluate(async () => {
+    const card = new Image()
+    card.src = new URL(document.querySelector('meta[property="og:image"]').content).pathname
+    await card.decode()
+    return [card.naturalWidth, card.naturalHeight]
+  })
+  assert.deepEqual(image, [1200, 630])
   await page.goto("/docs/")
   await page.locator("html[data-enhanced]").waitFor()
+  assert.equal(await page.locator('link[rel="canonical"]').getAttribute("href"), absolute("/docs"))
   assert.equal(await page.locator("h1").textContent(), "Introduction")
   // A control's spoken name starts with the words people see on it, so voice users can say them.
   const mismatched = await page.evaluate(() =>
@@ -198,6 +494,14 @@ async function checkReader(browser, baseURL) {
   await page.locator('.toc a[aria-current="location"][href="#match-a-url"]').waitFor()
   await page.getByRole("button", { name: "Notes", exact: true }).click()
   assert.match(await page.locator("#trail-result").textContent(), /name = Tatacoa.*view = notes/)
+
+  const result = page.locator("#trail-result")
+  await page.locator("#trail-url").fill("/trails/Rio?view=map")
+  assert.match(await result.textContent(), /name = Rio.*view = map/)
+  await page.getByRole("button", { name: "Invalid", exact: true }).click()
+  assert.match(await result.textContent(), /^Invalid/)
+  await page.getByRole("button", { name: "No match", exact: true }).click()
+  assert.match(await result.textContent(), /^NotFound/)
 
   const nav = page.locator(".sidebar")
   await nav.locator("summary", { hasText: "Architecture" }).click()

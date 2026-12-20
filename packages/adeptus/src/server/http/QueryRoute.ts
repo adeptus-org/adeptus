@@ -5,6 +5,7 @@ import { read } from "../../core/query/Read"
 import type { Source } from "../../core/query/Query"
 import type { Endpoint } from "../../core/query/QueryEndpoint"
 import type { Ports } from "../../core/store/Store"
+import { stage } from "../ActionTiming"
 import { withRequest } from "../Request"
 import { queryFailure, querySuccess } from "./QueryResponse"
 
@@ -33,25 +34,31 @@ function queryResponse<Args, A, E, Acquire, Run>(query: Source<Args, A, E, Acqui
 
   const serve = Effect.fnUntraced(function* (request: Request, args: Args) {
     const fetch = yield* query.fetcher
-    return yield* read(query.definition, args, fetch, { force: false, signal: request.signal }).pipe(
+    return yield* stage("handler", read(query.definition, args, fetch, { force: false, signal: request.signal })).pipe(
       Effect.matchEffect({
         onFailure: (error) =>
-          Effect.gen(function* () {
-            const checked = yield* checkError(error)
-            const status = Option.getOrElse(declaredStatus(query.error, checked), () => UNANNOTATED_STATUS)
-            return queryFailure(yield* encodeError(checked), status)
-          }),
+          stage(
+            "encode",
+            Effect.gen(function* () {
+              const checked = yield* checkError(error)
+              const status = Option.getOrElse(declaredStatus(query.error, checked), () => UNANNOTATED_STATUS)
+              return queryFailure(yield* encodeError(checked), status)
+            }),
+          ),
         onSuccess: (result) =>
-          Effect.gen(function* () {
-            const body = yield* encodeValue(result.data)
-            return yield* querySuccess(body, result, request.headers.get("if-none-match"))
-          }),
+          stage(
+            "encode",
+            Effect.gen(function* () {
+              const body = yield* encodeValue(result.data)
+              return yield* querySuccess(body, result, request.headers.get("if-none-match"))
+            }),
+          ),
       }),
     )
   })
 
   return (request: Request) =>
-    Effect.matchEffect(params, {
+    Effect.matchEffect(stage("validation", params), {
       onFailure: () => Effect.succeed(problem(400, "Invalid query arguments")),
       onSuccess: ({ args }) => serve(request, args),
     })
@@ -77,7 +84,7 @@ const guarded =
   (request: Request): Effect.Effect<A, E, R | AR> =>
     authorize === undefined
       ? respond(request)
-      : authorize(request).pipe(
+      : stage("guard", authorize(request)).pipe(
           Effect.matchEffect({ onFailure: () => Effect.succeed(refused()), onSuccess: () => respond(request) }),
         )
 

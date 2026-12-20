@@ -1,4 +1,4 @@
-import { Boolean as Bool, Clock, Context, Effect, Match, Option, Predicate } from "effect"
+import { Boolean as Bool, Clock, Context, Duration, Effect, Match, MutableRef, Option, Predicate } from "effect"
 import type { RegionOverrideMode } from "../core/inspector/Inspector"
 import { Inspection as InspectionReference } from "../renderer/template/MountInspection"
 import type { MountHooks, MountInspector, MountObserver } from "../renderer/template/MountInspection"
@@ -170,30 +170,32 @@ const makeTables = (clock: Clock.Clock) => {
   const regions = handles<Omit<RegionHandle, "id" | "element">>("reg")
   const screens = handles<Omit<ScreenHandle, "id" | "element">, HTMLElement>("scr")
 
-  let patches = 0
-  let listenerChanges = 0
-  let refChanges = 0
+  const patches = MutableRef.make(0)
+  const listenerChanges = MutableRef.make(0)
+  const refChanges = MutableRef.make(0)
   const redrawTrackers = new WeakMap<Element, RedrawTracker>()
 
+  const monotonicMillis = () => Duration.toMillis(Duration.nanos(clock.monotonicTimeNanosUnsafe()))
   /** Records a live redraw for a mounted `Page.component` element (dev-only). */
   const recordComponentRedraw = (element: Element): void => {
-    const now = clock.currentTimeMillisUnsafe()
+    const now = monotonicMillis()
+    const lastAt = clock.currentTimeMillisUnsafe()
     const existing = redrawTrackers.get(element)
     if (existing) {
       existing.total += 1
-      existing.lastAt = now
+      existing.lastAt = lastAt
       existing.recent.push(now)
       const cutoff = now - 1000
       while ((existing.recent[0] ?? Infinity) < cutoff) existing.recent.shift()
       return
     }
-    redrawTrackers.set(element, { total: 1, lastAt: now, recent: [now] })
+    redrawTrackers.set(element, { total: 1, lastAt, recent: [now] })
   }
 
   const getComponentRedrawStats = (element: Element): RedrawStats => {
     const tracker = redrawTrackers.get(element)
     if (!tracker) return { total: 0, perSecond: 0, lastAt: 0 }
-    const cutoff = clock.currentTimeMillisUnsafe() - 1000
+    const cutoff = monotonicMillis() - 1000
     while ((tracker.recent[0] ?? Infinity) < cutoff) tracker.recent.shift()
     return { total: tracker.total, perSecond: tracker.recent.length, lastAt: tracker.lastAt }
   }
@@ -265,16 +267,20 @@ const makeTables = (clock: Clock.Clock) => {
       for (const cmp of components.mounted()) redrawTrackers.delete(cmp.element)
     },
     recordPatch: () => {
-      patches++
+      MutableRef.increment(patches)
     },
-    patchCount: () => patches,
+    patchCount: () => MutableRef.get(patches),
     recordListenerChange: () => {
-      listenerChanges++
+      MutableRef.increment(listenerChanges)
     },
     recordRefChange: () => {
-      refChanges++
+      MutableRef.increment(refChanges)
     },
-    workCounts: () => ({ patches, listenerChanges, refChanges }),
+    workCounts: () => ({
+      patches: MutableRef.get(patches),
+      listenerChanges: MutableRef.get(listenerChanges),
+      refChanges: MutableRef.get(refChanges),
+    }),
     recordComponentRedraw,
     getComponentRedrawStats,
     inspectElement,

@@ -93,8 +93,7 @@ export const detail = Page.define({
       invalidates: ({ params }) => [Route.query(MarketDetail, params), Route.query(MarketTrades, params)],
     }),
   }),
-  // Typed by what it reads: inferring it from the page would hide the callback actions' data.
-  head: (page: { readonly data: MarketDetails }) => title(page.data.market.id),
+  head: (page) => (page._tag === "Ready" ? title(page.data.market.id) : {}),
   view: (page, ui): Page.TemplateRoot<RouterStatus> =>
     detailView(ui, page.data, {
       catalog: page.href(catalog),
@@ -113,7 +112,7 @@ export const live = Page.define({
   load: ({ params }) => Effect.succeed(params.id),
   commit: "immediate",
   provides: LiveFeed.layer,
-  head: (page) => title(`${page.data} live`),
+  head: (page) => (page._tag === "Ready" ? title(`${page.data} live`) : {}),
   view: (page, ui): Page.TemplateRoot<LiveFeed, LiveFeed> =>
     liveView(ui, page.data, {
       catalog: page.href(catalog),

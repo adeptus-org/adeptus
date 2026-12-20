@@ -120,6 +120,9 @@ const renderer = <P extends Primitive, T>(
         const drawn = draw()
         return waiting ? settle(instance, drawn) : drawn
       }
+      // Reading the SDK API wakes a sleeping popup and registers its open → mounted
+      // derivation. Without a trigger there may be no part to commit the first open.
+      if ("open" in next && next.open === true) Reflect.get(instance, "api")
       return Option.match(Option.fromUndefinedOr(instance.preview(next)), {
         onNone: drawAll,
         onSome: (state) => instance.view(state, drawAll),

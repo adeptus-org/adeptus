@@ -1,16 +1,15 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import { FormAction, Query, Route } from "../../src"
-import type { ReadServicesOfTree, ServicesOfTree } from "../../src"
+import type { LoadError, ReadServicesOfTree, ServicesOfTree } from "../../src"
 import { App, Page, start, type RoutesOfApp } from "../../src/web"
 import { expectTypeOf } from "vitest"
 
 const trail = Page.define({
   path: "/trails/:name",
   params: { name: Schema.String },
-  load: ({ params }) => Effect.succeed(params.name),
+  load: { success: Schema.String, run: ({ params }) => Effect.succeed(params.name) },
   ssr: true,
-  dataSchema: Schema.String,
-  head: (page) => ({ title: page.data }),
+  head: (page) => ({ title: page._tag === "Ready" ? page.data : page.error.message }),
   view: (page, { el }) => {
     expectTypeOf(page.data).toEqualTypeOf<string>()
     return el("h1", {}, page.data)
@@ -50,8 +49,13 @@ declare const conditionalSearch: { readonly search?: { readonly name: typeof Sch
 Page.define({ path: "/bad", ...conditionalSearch, view: (page, ui) => ui.el("p", {}, page.search.name) })
 // @ts-expect-error SSR needs a public contract
 Page.define({ path: "/bad", load: () => Effect.succeed(1), ssr: true, view: homeView })
-// @ts-expect-error the public contract must encode the loader result
-Page.define({ path: "/bad", load: () => Effect.succeed(1), ssr: true, dataSchema: Schema.String, view: homeView })
+Page.define({
+  path: "/bad",
+  // @ts-expect-error the public contract must encode the loader result
+  load: { success: Schema.String, run: () => Effect.succeed(1) },
+  ssr: true,
+  view: homeView,
+})
 function homeView(_: unknown, ui: Page.TemplateUI) {
   return ui.el("h1", {}, "Home")
 }
@@ -93,6 +97,21 @@ const city = Page.define({
   head: (page) => {
     expectTypeOf(page.params.id).toEqualTypeOf<number>()
     expectTypeOf(page.search.lang).toEqualTypeOf<string>()
+    expectTypeOf(page.url).toEqualTypeOf<URL>()
+    expectTypeOf(page.href).toEqualTypeOf<string>()
+    expectTypeOf(page.under.href).toEqualTypeOf<string>()
+    // @ts-expect-error a head must narrow the page before reading its data
+    void page.data
+    // @ts-expect-error a head must narrow the page before reading its error
+    void page.error
+    if (page._tag === "Failed") {
+      expectTypeOf(page.error).toEqualTypeOf<LoadError<string>>()
+      // @ts-expect-error a failed load has no data
+      void page.data
+      return { title: page.error.message }
+    }
+    // @ts-expect-error a ready page has no error
+    void page.error
     return { title: page.data.toUpperCase() }
   },
   resources: ({ params }) => ({ activity: Route.query(Activity, params) }),

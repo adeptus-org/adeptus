@@ -5,14 +5,16 @@ description: Use when testing an Adeptus app (navigation, loaders, failures, sup
 
 # Verify an Adeptus app
 
-Read `node_modules/@adeptus/core/AGENTS.md` first. It matches the installed version.
+If the task adds UI state, read [section 4 of the core skill](../adeptus-core/SKILL.md#4-draw-and-interact) first.
+
+Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resolve('@adeptus/core/package.json')"` from the application directory to find it, including in hoisted workspaces.
 
 ## Deterministic tests
 
 `Testing.router(app, { url, services })` from `@adeptus/core/testing` runs the router without a document: a history in memory at `url` (`/` by default), a store that keeps nothing, an anonymous session and nothing drawing the screens. `services` is a Layer of what the pages read. It returns once the first screen is decided, and the router closes with the test's scope. Fork navigations, move the `TestClock` and read `router.state`.
 
 ```ts
-import { Context, Effect, Exit, Fiber, Layer, Schema } from "effect"
+import { Cause, Context, Effect, Exit, Fiber, Layer, Option, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Testing } from "@adeptus/core/testing"
 import { App, Page } from "@adeptus/core/web"
@@ -50,7 +52,15 @@ it.effect("a failed load stays at its origin", () =>
     const router = yield* Testing.router(app, { services: trails })
     const task = yield* Effect.forkChild(router.navigate("/trails/Dapa"))
     yield* TestClock.adjust("1 second")
-    expect(Exit.isFailure(yield* Fiber.await(task))).toBe(true)
+    const outcome = Exit.match(yield* Fiber.await(task), {
+      onSuccess: () => "opened",
+      onFailure: (cause) =>
+        Option.match(Cause.findErrorOption(cause), {
+          onSome: (error) => error._tag,
+          onNone: () => Cause.pretty(cause),
+        }),
+    })
+    expect(outcome).toBe("LoadFailed")
     const state = yield* router.state
     expect(state.screen.href).toBe("/")
     expect(state.origin?.phase).toBe("failed")
@@ -86,6 +96,26 @@ import { ServerActions } from "@adeptus/core/server"
 import { Testing } from "@adeptus/core/testing"
 import { App, Page } from "@adeptus/core/web"
 import { expect, it } from "@effect/vitest"
+import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
+
+const Fields = Page.component(
+  {
+    state: () => ({
+      field: Input.local({ id: "edit-title" }),
+      submit: Button.local({ id: "save-title", type: "submit" }),
+    }),
+  },
+  (intent: { name: "intent"; value: "rename" }, _, ui) => {
+    const { field, submit } = ui.state.value
+    return ui.el(
+      "div",
+      {},
+      field.render({}, () => Input.Root(ui, field, { attrs: { name: "title", "aria-label": "Title" } })),
+      submit.render({}, () => Button.Root(ui, submit, { attrs: intent }, "Rename")),
+    )
+  },
+)
 
 class Titles extends Context.Service<
   Titles,
@@ -104,18 +134,10 @@ const rename = FormAction.define({
 })
 const editor = Page.define({
   path: "/edit",
-  load: () => Effect.flatMap(Titles, (service) => service.current),
+  load: { success: Schema.String, run: () => Effect.flatMap(Titles, (service) => service.current) },
   ssr: true,
-  dataSchema: Schema.String,
   actions: { rename },
-  view: (page, { el }) =>
-    el(
-      "form",
-      { method: "post" },
-      el("h1", {}, page.data),
-      el("input", { name: "title", "aria-label": "Title" }),
-      el("button", page.intent("rename"), "Rename"),
-    ),
+  view: (page, ui) => ui.el("form", { method: "post" }, ui.el("h1", {}, page.data), Fields(ui, page.intent("rename"))),
 })
 const app = App.define({ pages: [editor] })
 const actions = ServerActions.forPage(editor, {
@@ -141,6 +163,20 @@ it.effect("a saved title is in the next document", () =>
 ```
 
 Read each body, or cancel it: a streamed document keeps its request open until then.
+
+## Verify the requested website
+
+Start with the visitor's main task. Check the rendered content, responsive layout, keyboard access, links and direct URLs in a production preview. Exercise empty, pending and failure states when the brief requires data. Verify forms against the intended backend or label a simulated result. A package-only installation can run browser checks without the optional DevTools bridge.
+
+## Interactive pages and persistent layouts
+
+Apply only the checks relevant to the interactions the app implements.
+
+- Inspect the source for simulated navigation clicks, observers that infer route changes and strings assembled into internal URLs. Check the intent of each match. Native controls, external URLs and measurement observers can be legitimate.
+- Follow a real anchor, then a keyboard shortcut. Wait for the target URL and selected view before Back. Reload the deep link and verify the same selection. Check that Escape closes the topmost dialog before it leaves the page.
+- Use the browser clock for native timers and TestClock for Effect time. Start playback, change steps, pause, advance past the deadline, then leave the layout and repeat. Assert that each deadline advances at most one step and a disposed page never navigates.
+- Test at a portrait viewport and with a pointer. A drag ending on a link must not activate it. Verify that a real click still opens it.
+- Run the built app separately from the dev server. The development MCP bridge can observe a tab, but a successful command alone cannot verify rendered content or production bootstrap.
 
 ## Browser tests with Playwright
 

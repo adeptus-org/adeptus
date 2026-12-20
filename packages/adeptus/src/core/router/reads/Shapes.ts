@@ -1,10 +1,9 @@
 import { Data } from "effect"
 import type { Effect, Option } from "effect"
-import type * as Query from "../../query/Query"
-import type * as Freshness from "../../cache/Freshness"
+import type { LoadPlan } from "../../loads/Plan"
 import type { DataKey, RouteId } from "../../Ids"
 import type { LoadDefect } from "../../errors"
-import type { CacheRead, Codec, Lifetime } from "../../store/Store"
+import type { CacheRead, Lifetime } from "../../store/Store"
 import type { Found, LoadErrorData, Source } from "../screen/State"
 
 // The shapes of a read: what a key is read with, and what a level was drawn with.
@@ -19,26 +18,10 @@ export type Revalidation = Data.TaggedEnum<{
 }>
 export const Revalidation = /*#__PURE__*/ Data.taggedEnum<Revalidation>()
 
-/** A query carries both schemas. A loader can share its value schema, but
- * only its own route can interpret an unchecked failure. */
-export type ReadContract = Data.TaggedEnum<{
-  Query: { readonly definition: Query.Metadata }
-  Loader: { readonly schema: Option.Option<Codec> }
-}>
-export const ReadContract = /*#__PURE__*/ Data.taggedEnum<ReadContract>()
-
-/** What a key is read with: its load, its timing, its schema and its tags. */
-export interface KeyRead {
+/** A prepared load attached to the branch that lends it its services. */
+export interface KeyRead extends LoadPlan {
   readonly owner: Found
-  readonly key: DataKey
   readonly keyError: Option.Option<LoadDefect>
-  readonly staleMillis: number
-  /** The load, with an abort signal for it, and whether the read forces it past what
-   * any cache holds (an HTTP cache too: `cache: "no-cache"`). */
-  readonly load: (signal: AbortSignal, force: boolean) => Effect.Effect<unknown, unknown, unknown>
-  readonly contract: ReadContract
-  readonly freshness: () => Option.Option<Freshness.Freshness>
-  readonly tags: (data: unknown) => ReadonlyArray<string>
 }
 
 /** The read a level of a Ready screen was drawn with: its key, its value, and whether

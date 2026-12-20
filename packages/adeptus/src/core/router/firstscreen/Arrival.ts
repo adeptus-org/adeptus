@@ -12,7 +12,7 @@ export const Arrival = /*#__PURE__*/ Schema.Union([
   /*#__PURE__*/ Schema.TaggedStruct("Adopted", {
     staleOnArrival: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Literal(true)),
   }),
-  /*#__PURE__*/ Schema.TaggedStruct("Expired", {}),
+  /*#__PURE__*/ Schema.TaggedStruct("Scheduled", {}),
   /*#__PURE__*/ Schema.TaggedStruct("Delivered", {
     value: Schema.Unknown,
     lifetime: Lifetime,
@@ -29,7 +29,7 @@ export const staleByDesign = ({ lifetime, becameStale }: Pick<InitialDatum, "lif
   !becameStale && lifetime?.freshFor === 0 && lifetime.usableFor === null
 export const firstRead = (entry: LateEntry["entry"]): { readonly staleOnArrival?: true } =>
   Bool.match(staleByDesign(entry), { onTrue: () => ({ staleOnArrival: true }), onFalse: () => ({}) })
-export const expiredRead = { _tag: "Expired" } as const
+export const scheduledRead = { _tag: "Scheduled" } as const
 
 export interface Received {
   readonly entry: LateEntry["entry"]

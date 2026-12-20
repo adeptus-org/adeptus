@@ -10,10 +10,9 @@ const focusHere = { tabindex: "-1", "data-router-focus": "" }
 const trail = Page.define({
   path: "/trails/:name",
   params: { name: Schema.String },
-  load: ({ params }) => Effect.succeed("Notes for " + params.name),
+  load: { success: Schema.String, run: ({ params }) => Effect.succeed("Notes for " + params.name) },
   ssr: true,
-  dataSchema: Schema.String,
-  head: (page) => ({ title: page.data }),
+  head: (page) => (page._tag === "Ready" ? { title: page.data } : {}),
   view: (page, { el }) => el("article", {}, el("h1", focusHere, page.data), el("a", { href: "/" }, "All trails")),
 })
 

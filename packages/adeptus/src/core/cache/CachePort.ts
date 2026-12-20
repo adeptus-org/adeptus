@@ -5,9 +5,10 @@
  * `Cache` adds the default layer. */
 import { Context } from "effect"
 import type { Effect, Option, PubSub, Scope } from "effect"
+import type { CacheStorageError } from "./CacheStorage"
 import type { CacheKey } from "./CacheKey"
 import type { Freshness } from "./Freshness"
-import type { Lookup } from "./CacheLookup"
+import type { Lookup, VersionedRead } from "./CacheLookup"
 import type { Codec, ExpiryBatch, Lifetime, ReadOptions, SnapshotStamp } from "./CacheContract"
 
 /** What one load brought, as its cache took it: its answer, at the version it was
@@ -16,18 +17,7 @@ import type { Codec, ExpiryBatch, Lifetime, ReadOptions, SnapshotStamp } from ".
  * @since 0.2.0
  * @category Cache
  */
-export interface Landed {
-  /** Observed inputs of this exact read, when known beyond its direct dependencies. */
-  readonly inputs?: ReadonlyArray<string>
-  readonly data: unknown
-  readonly keep: boolean
-  readonly storable: boolean
-  readonly version: string
-  readonly lifetime: Lifetime
-  /** When `lifetime` was told, by this machine's clock. */
-  readonly at: number
-  readonly builtFrom: ReadonlyArray<string>
-}
+export type Landed = Omit<VersionedRead, "source">
 
 /** What a load brought back to its cache: the answer, when its load began (the clock
  * `begin` gave), how many times it began again, what it read and what its response
@@ -44,6 +34,10 @@ export interface Landing {
   /** Exact local provenance captured by a composed query, including indirect
    * inputs. A one-shot adapter can return it as the landed answer's `inputs`. */
   readonly inputs?: ReadonlyArray<string> | undefined
+  /** Keys and tags observed through a recovered failure, without a value revision.
+   * @since 0.3.0
+   */
+  readonly recovered?: ReadonlyArray<string> | undefined
   readonly said: Option.Option<Freshness>
 }
 
@@ -54,12 +48,16 @@ export interface Landing {
  * @category Cache
  */
 export interface CacheSession {
+  /** Synchronous local admission check after a reader suspended preparing its view.
+   * @since 0.3.0
+   */
+  readonly isCurrent?: (key: string, version: string) => boolean
   /** What the cache answers without loading, after claiming the reader's contract.
    * `loading`: whether a load of the key is in flight. */
   readonly lookup: (key: string, options: ReadOptions, loading: boolean) => Effect.Effect<Lookup, unknown>
   /** Marks the load about to begin. Its producer can still be running after its
    * last reader leaves. The returned tick is carried through to commit. */
-  readonly begin: (key: string, producing: () => boolean) => Effect.Effect<number>
+  readonly begin: (key: string) => Effect.Effect<number, never, Scope.Scope>
   /** Whether the load in flight began after the key was last written: a forced read joins it. */
   readonly joinable: (key: string) => boolean
   /** Takes what a load brought, under the key's lock: the answer to give, or None to
@@ -115,42 +113,79 @@ export interface CacheReads {
  * @category Cache
  */
 export interface CacheWrites {
+  /** Checked forms of the same mutations. Set and update report acceptance.
+   * Expiry returns Some(matches) even when the accepted batch matched no local
+   * entries. None indicates rejection. Atomic backend failures use the error
+   * channel. Text stores acknowledge local changes only.
+   * @since 0.4.0
+   */
+  readonly mutations: {
+    readonly set: <A>(key: CacheKey<A>, data: NoInfer<A>) => Effect.Effect<boolean, CacheStorageError>
+    readonly update: <A>(key: CacheKey<A>, change: (data: A) => NoInfer<A>) => Effect.Effect<boolean, CacheStorageError>
+    readonly expire: (
+      names: ReadonlyArray<string>,
+    ) => Effect.Effect<Option.Option<ReadonlyArray<string>>, CacheStorageError>
+  }
   readonly set: <A>(key: CacheKey<A>, data: NoInfer<A>) => Effect.Effect<void>
   readonly update: <A>(key: CacheKey<A>, change: (data: A) => NoInfer<A>) => Effect.Effect<void>
   readonly invalidate: (key: string) => Effect.Effect<void>
+  /** Return the directly matched keys. Subscribers receive the names and
+   * every affected key, including transitive dependents, in one batch. */
   readonly expire: (names: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
   readonly rotate: (identity: string) => Effect.Effect<boolean>
 }
 
-/** What a history entry and a server's render bring to it: stamps of a committed
- * value, and answers the network gave elsewhere.
- *
+/** The data and expiry policy of one shipped value.
+ * @since 0.4.0
+ * @category Cache
+ */
+export interface Shipment {
+  readonly lifetime: Lifetime
+  readonly receivedAt?: number | undefined
+  readonly schema?: Codec | undefined
+  readonly tags?: ReadonlyArray<string> | undefined
+  readonly builtFrom?: ReadonlyArray<string> | undefined
+}
+
+/** Inputs known before a codec or a network operation can suspend.
+ * @since 0.4.0
+ * @category Cache
+ */
+export interface Observations {
+  readonly tags?: ReadonlyArray<string> | undefined
+  readonly keys?: ReadonlyArray<string> | undefined
+  /** Watch every member of each family. An ordinary family tag only observes explicit family expiry. */
+  readonly queries?: ReadonlyArray<string> | undefined
+}
+
+/** One attempt on one key. Only its first terminal operation may publish.
+ * The final check includes all reserved keys, tags and query families even
+ * when omitted at adoption or revocation. Delivery without retention also
+ * checks the input revisions. Closing the scope or rotating the session
+ * withdraws permission. A target that depends on itself or its own query
+ * family cannot publish. An ordinary invalidation tag is not a dependency.
+ * @since 0.4.0
+ * @category Cache
+ */
+export interface Reservation {
+  readonly version: string
+  readonly check: Effect.Effect<boolean, CacheStorageError>
+  readonly adopt: (
+    data: unknown,
+    options: Shipment,
+  ) => Effect.Effect<"Stored" | "Delivered" | "Rejected", CacheStorageError>
+  readonly revoke: (observed?: Observations) => Effect.Effect<boolean, CacheStorageError>
+}
+
+/** Reserve before asynchronous work. Immediate adoption opens its own scope
+ * and reports whether the cache kept the value.
  * @since 0.2.0
  * @category Cache
  */
 export interface CacheHydration {
   readonly snapshot: (key: string, data: unknown) => Option.Option<SnapshotStamp>
-  readonly adopt: (
-    key: string,
-    data: unknown,
-    options: {
-      readonly lifetime: Lifetime
-      readonly receivedAt?: number | undefined
-      readonly schema?: Codec | undefined
-      readonly tags?: ReadonlyArray<string>
-      readonly ifVersion?: string
-      readonly builtFrom?: ReadonlyArray<string> | undefined
-    },
-  ) => Effect.Effect<boolean>
-  readonly revoke: (
-    key: string,
-    ifVersion: string,
-    observed?: {
-      readonly tags?: ReadonlyArray<string>
-      readonly keys?: ReadonlyArray<string>
-      readonly queries?: ReadonlyArray<string>
-    },
-  ) => Effect.Effect<boolean>
+  readonly reserve: (key: string, known?: Observations) => Effect.Effect<Reservation, CacheStorageError, Scope.Scope>
+  readonly adopt: (key: string, data: unknown, options: Shipment) => Effect.Effect<boolean>
 }
 
 /**

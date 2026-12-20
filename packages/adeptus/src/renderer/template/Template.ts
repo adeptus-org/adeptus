@@ -210,8 +210,9 @@ const draws = {
     return condition ? nodeOf(draw()) : nothing
   },
 
-  /** A resource's region: each of its states drawn by its branch, the value and the
-   * error typed by the route. It needs what any of its branches needs. */
+  /** Draws the current branch inside a `<div data-router-region>`. The third
+   * argument sets attributes on that wrapper, the flex or grid item when the
+   * parent uses either layout. It needs what any of its branches needs. */
   stream<A, E, NL = never, NR = never, NE = never, CL = never, CR = never, CE = never, CA = never>(
     resource: ResourceRef<A, E>,
     branches: Branches<NoInfer<A>, NoInfer<E>, NL, NR, NE, CL, CR, CE>,
@@ -258,6 +259,10 @@ export const uiIn = (services: Context.Context<never>): TemplateUI =>
  * `Scope` once placed in the browser DOM, and re-runs only when the element changes or
  * its explicit `capture` changes (compared field-by-field with `Equal.equals`).
  *
+ * `Page.ref<Element>()` calls `mount(element, tools, signal)`. To receive a
+ * fourth argument, use `Page.ref<Element, Capture>()` and pass the capture
+ * when binding the ref. The callback receives `(element, capture, tools, signal)`.
+ *
  * Services yielded inside `mount` flow into the view's `ClientNeeds` channel:
  * `WebRouter.layer` requires them (minus what layouts above the route provide), while
  * `ServerRouter.handler` never asks for them because refs never run during SSR.
@@ -278,7 +283,9 @@ export const uiIn = (services: Context.Context<never>): TemplateUI =>
  * ```
  */
 export function ref<E extends RefTarget = AnyElement>(): <R = never>(
-  mount: (element: E, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>,
+  mount: ((element: E, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>) & {
+    readonly "For four arguments use Page.ref<Element, Capture>()"?: never
+  },
 ) => () => RefBinding<E, Exclude<R, Scope.Scope>>
 export function ref<E extends RefTarget, Capture>(): <R = never>(
   mount: (element: E, capture: Capture, tools: ViewTools, signal: AbortSignal) => Effect.Effect<unknown, never, R>,
@@ -380,8 +387,7 @@ const templates = viewFamily<TemplateRoot<unknown, unknown>>(TemplateFamily)
  * const trail = Route.define({
  *   id: "trail",
  *   params: Schema.Struct({ name: Schema.String }),
- *   dataSchema: Schema.String,
- *   load: ({ params }) => Effect.succeed("Notes for " + params.name),
+ *   load: { success: Schema.String, run: ({ params }) => Effect.succeed("Notes for " + params.name) },
  * })
  *
  * export const trailView = Page.template(trail, (page, ui) =>

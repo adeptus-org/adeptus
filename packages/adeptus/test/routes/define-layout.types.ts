@@ -17,9 +17,8 @@ const member = Page.define({
   path: "/teams/:team/:member",
   params: { ...params, member: Schema.NumberFromString },
   search: { tab: Schema.String },
-  load: ({ params }) => Effect.map(Workspace, (name) => name + params.member),
+  load: { success: Schema.String, run: ({ params }) => Effect.map(Workspace, (name) => name + params.member) },
   ssr: true,
-  dataSchema: Schema.String,
   view: (page, ui) => title(ui, { text: page.data }),
 })
 const team = App.layout({
@@ -27,10 +26,9 @@ const team = App.layout({
   params,
   search: { lang: Schema.String },
   provides: ({ params }) => Layer.succeed(Workspace, params.team),
-  load: ({ params }) => Effect.succeed(params.team),
+  load: { success: Schema.String, run: ({ params }) => Effect.succeed(params.team) },
   ssr: true,
-  dataSchema: Schema.String,
-  head: (page) => ({ title: page.data }),
+  head: (page) => ({ title: page._tag === "Ready" ? page.data : page.error.message }),
   view: (page, ui) => {
     expectTypeOf(page.params.team).toEqualTypeOf<string>()
     expectTypeOf(page.search.lang).toEqualTypeOf<string>()
@@ -50,6 +48,10 @@ const app = App.define({
   ],
 })
 app.href(home)
+// @ts-expect-error A route with no params or search takes only the page.
+app.href(home, {})
+// @ts-expect-error A four-argument mount must declare a capture type.
+Page.ref<HTMLElement>()((_element, _capture, _tools, _signal) => Effect.void)
 app.href(index, { team: "red" }, { search: { lang: "en" } })
 app.href(member, { team: "red", member: 2 }, { search: { tab: "recent", lang: "en" } })
 // @ts-expect-error a layout's required search fields travel with the link
@@ -71,9 +73,8 @@ expectTypeOf<ReadServicesOfTree<typeof standalone.tree>>().toEqualTypeOf<Theme>(
 const themed = Page.define({
   path: "/themed",
   provides: Layer.succeed(Theme, "dark"),
-  load: () => Effect.map(Theme, (value) => value.toUpperCase()),
+  load: { success: Schema.String, run: () => Effect.map(Theme, (value) => value.toUpperCase()) },
   ssr: true,
-  dataSchema: Schema.String,
   view: (page, ui) => title(ui, { text: page.data }),
 })
 const plain = App.define({ pages: [themed] })

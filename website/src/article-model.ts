@@ -48,7 +48,7 @@ export const Article = Schema.Struct({
       callout: Schema.optional(Callout),
       table: Schema.optional(ReferenceTable),
       list: Schema.optional(Schema.Array(Schema.String)),
-      demo: Schema.optional(Schema.Literal("route")),
+      demo: Schema.optional(Schema.Literals(["route", "history"])),
       code: Schema.optional(Schema.String),
       file: Schema.optional(Schema.String),
       /** Whether `scripts/check-docs-snippets.mjs` compiles `code`. A whole TypeScript

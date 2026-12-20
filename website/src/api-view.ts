@@ -51,7 +51,16 @@ function grouped(symbols: ReadonlyArray<ApiSymbol>) {
 }
 
 function paragraphs(el: El, text: string): Array<Child> {
-  return text.split(/\n\s*\n/).map((paragraph) => el("p", {}, ...inline(el, paragraph.replace(/\s*\n\s*/g, " "))))
+  // Extract fenced examples before folding the prose. Blank lines inside a
+  // snippet separate statements, not paragraphs.
+  return text.split(/^```\w*\n([\s\S]*?)\n```[ \t]*$/m).flatMap((block, index) => {
+    if (index % 2 === 1) return [codeBlock(el, "TypeScript", block)]
+    return block
+      .trim()
+      .split(/\n\s*\n/)
+      .filter(Boolean)
+      .map((paragraph) => el("p", {}, ...inline(el, paragraph.replace(/\s*\n\s*/g, " "))))
+  })
 }
 
 function details(el: El, symbol: ApiSymbol): Array<Child> {
@@ -160,7 +169,7 @@ export function apiIndexPage(el: El, index: ApiIndex) {
         { class: "lead" },
         ...inline(
           el,
-          "Every export of each package entry point, generated from the published type declarations with their documentation. For a map of what to import for which task, read [where imports live](/docs/api-reference).",
+          "Browse public TypeScript exports by package and entry point. The reference comes from the installed declarations. For a map of what to import for which task, read [where imports live](/docs/api-reference).",
         ),
       ),
     ],

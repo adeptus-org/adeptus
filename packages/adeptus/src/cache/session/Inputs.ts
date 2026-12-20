@@ -1,3 +1,5 @@
+import type { State } from "./State"
+import type { Ref } from "effect"
 import { Context } from "effect"
 import type { Clock, PubSub } from "effect"
 import type { ExpiryBatch } from "../../core/cache/CacheContract"
@@ -22,6 +24,7 @@ export class SessionInputs
   extends /*#__PURE__*/ Context.Service<
     SessionInputs,
     {
+      readonly state: Ref.Ref<State>
       readonly clock: Clock.Clock
       /** What the consumers of the cache still show: what keeps an entry. */
       readonly consumers: ReadonlySet<(key: string) => boolean>

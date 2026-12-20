@@ -45,7 +45,7 @@ function fixture() {
       if (failure) return yield* failure
       return label
     })
-  const home = Route.define({ id: "home", load: () => slow("home"), staleTime: "1 minute" })
+  const home = Route.define({ id: "home", load: { staleTime: "1 minute", run: () => slow("home") } })
   const item = Route.define({
     id: "item",
     params: Schema.Struct({ n: Schema.FiniteFromString }),
@@ -316,7 +316,7 @@ describe("Router over the memory backend", () => {
         state: {
           adeptus: {
             data: { href: "/items/20", key: itemKey(20), version: "", value: "kept 20" },
-            resources: { details: { version: "", value: "kept details" } },
+            resources: { details: { key: DetailsOf.keyOf({ n: 20 }), version: "", value: "kept details" } },
           },
         },
       },
@@ -376,7 +376,7 @@ describe("Router over the memory backend", () => {
         activation: "reload",
         // Version 1 of the key was written after the entry kept its copy: no version is asked.
         before: Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
-          Effect.orDie(store.set(`adeptus:version:${itemKey(31)}`, "1.abc")),
+          Effect.orDie(store.set(`adeptus-v3:0::version:${itemKey(31)}`, "1.abc")),
         ),
         state: { adeptus: { data: { href: "/items/31", key: itemKey(31), value: "kept 31" } } },
       },

@@ -51,7 +51,12 @@ export const catalogPage = (page: { readonly data: Catalog; readonly url: URL },
 /** The title of a collection or a category, by the facet its slug names. */
 export const catalogHead =
   (kind: "collections" | "categories") =>
-  (page: { readonly data: Catalog; readonly params: { readonly slug: string } }) => {
+  (
+    page:
+      | { readonly _tag: "Ready"; readonly data: Catalog; readonly params: { readonly slug: string } }
+      | { readonly _tag: "Failed" },
+  ) => {
+    if (page._tag === "Failed") return {}
     const facet = page.data[kind].find((f) => f.slug === page.params.slug)
     return { title: pageTitle(facet?.name ?? (kind === "collections" ? "Collection not found" : "Category not found")) }
   }

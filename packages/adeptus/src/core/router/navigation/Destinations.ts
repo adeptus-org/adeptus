@@ -1,4 +1,5 @@
 import { Array as Arr, Boolean as Bool, Cause, Context, Effect, Match as Matching, Option, Result, Scope } from "effect"
+import { intentOf } from "../../route/Actions"
 import { fromPorts } from "../../store/Store"
 import { ScreenState } from "../screen/Screens"
 import { NavigationOperations } from "./Operations"
@@ -77,6 +78,17 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const opened = (to: Destination, keys: Set<string>): Effect.Effect<Decision> =>
     Effect.gen(function* () {
       const { request, url, found, layouts, first, reloads } = to
+      // A POST can be checked at both submit and navigate. Only the unclaimed
+      // navigation reaches the loader, so report a missing action intent here once.
+      if (
+        Option.isSome(request.formData) &&
+        Option.isNone(intentOf(request.formData.value)) &&
+        [found, ...layouts].some(({ route }) => Object.keys(route.actionsOf).length > 0)
+      ) {
+        yield* Effect.logWarning(
+          "Adeptus received a POST without an intent on a route with actions. No action ran. Pass page.intent(name) to the submit button and use form.requestSubmit(button) for programmatic submission.",
+        )
+      }
       // Back, Forward, a reload and the first screen of a document can draw what the
       // entry kept, and load it again behind it.
       const restored = yield* Bool.match(request.deferred, {
@@ -101,9 +113,11 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
           keys,
           received: to.expiries.receive,
           afterAction,
+          revalidateInputs: request.info.revalidateInputs === true,
           pageForce,
           layoutForce: (layout) => afterAction || availability.forced(layout, url, activation),
           restored,
+          entryState: request.deferred ? undefined : request.entryState,
         })
       // An immediate commit moves the URL now, unless the cache already has the
       // data. Back, Forward and reload always wait.

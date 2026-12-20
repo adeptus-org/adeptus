@@ -1,9 +1,9 @@
 # create-adeptus
 
-Create an Adeptus project with Node.js and npm. The `app`, `static` and `spa` templates support Node.js `^22.18.0 || ^24.11.0 || >=26.0.0`, the range of Vite+ and Vitest. The `cloudflare` template follows the Cloudflare CLI: `^22.23.0 || ^24.22.0 || ^26.12.0`. Odd-numbered Node releases such as 25 are outside these ranges, so npm reports `EBADENGINE`. With nvm, run `nvm install 24`.
+Create an Adeptus project with Node.js and npm. The `app`, `static` and `spa` templates support Node.js `^22.18.0 || ^24.11.0 || >=26.15.1`. The `cloudflare` template requires `^22.23.0 || ^24.22.0 || ^26.15.1`. Odd-numbered Node releases such as 25 are outside these ranges, so npm reports `EBADENGINE`. With nvm, run `nvm install 24`.
 
 ```sh
-npm create adeptus@0.2.0 my-app -- --template app
+npm create adeptus@0.6.0 my-app -- --template app
 cd my-app
 npm install
 npm run dev
@@ -18,17 +18,17 @@ The npm package is `create-adeptus`. The equivalent direct command is `npx creat
 | `spa`        | A browser app in `dist`. Point the host's navigation fallback at `index.html`.                               |
 | `cloudflare` | A Worker and static assets. Check the Worker name in `cloudflare.config.ts` before running `npm run deploy`. |
 
-Each template includes `npm run typecheck`, `npm test`, `npm run build` and `npm run preview`. For an offline copy of the framework, pass `--core /path/to/adeptus-core-0.2.0.tgz` with `adeptus-ui-0.2.0.tgz` and `adeptus-devtools-0.2.0.tgz` in the same folder. The generator copies the archives into the project. Installing the remaining dependencies requires access to npm or a populated npm cache.
+Each template includes `npm run typecheck`, `npm test`, `npm run build` and `npm run preview`. For an offline copy of the framework, pass `--core /path/to/adeptus-core-0.6.0.tgz` with `adeptus-ui-0.6.0.tgz` and `adeptus-devtools-0.6.0.tgz` in the same folder. The generator copies the archives into the project. Installing the remaining dependencies requires access to npm or a populated npm cache.
 
 ## Work with coding agents
 
-Every project includes an `AGENTS.md` and a `CLAUDE.md` that imports it. They list the commands and point agents to the guide and skills shipped in `node_modules/@adeptus/core`. Run `npx skills sync -y` to link the skills into `.agents/skills/` and `.claude/skills/`.
+Every project includes an `AGENTS.md` and a `CLAUDE.md` that imports it. They list the commands and point agents to the guide and skills shipped in `node_modules/@adeptus/core`. The generated project runs `adeptus init --optional` during npm prepare to link the installed Adeptus skills into `.agents/skills/` and `.claude/skills/`. If install scripts were disabled or linking failed, run `npx adeptus init` once in the project.
 
-The `app`, `spa` and `cloudflare` templates install `@adeptus/devtools` and `@adeptus/ui` as development dependencies and enable `adeptus({ devtools: true })`. `npm run dev` then serves the DevTools panel and an MCP endpoint at `/__adeptus/mcp`, registered in `.mcp.json` for the default port 5173. Production builds leave both out.
+The `app`, `spa` and `cloudflare` templates install `@adeptus/ui` in `dependencies` and `@adeptus/devtools` in `devDependencies`. They enable `adeptus({ devtools: true })`. `npm run dev` then serves the DevTools panel and an MCP endpoint at `/__adeptus/mcp`, registered in `.mcp.json` for the default port 5173. Production builds leave both out.
 
 ## Add server actions
 
-In an `app` or `cloudflare` project, put each form contract in the page's `actions` object. Export `ServerActions.forPage(page, handlers)` as the default from a file such as `src/profile.actions.server.ts`. Vite discovers these files under `src/`. In `src/app.server.ts`, export `appLayer` for services built once for the server and released on shutdown (a database pool, an HTTP client), and `services`, a Layer or a function of the `Request` returning one, for services built for each request over them.
+In an `app` or `cloudflare` project, put each form contract in the page's `actions` object. Export `ServerActions.forPage(page, handlers)` as the default from a file such as `src/profile.actions.server.ts`. Vite discovers these files under `src/`. In `src/app.server.ts`, export `appLayer` for services built once per server entry (a database pool, an HTTP client), and `services`, a Layer or a function of the `Request` returning one, for services built for each request over them.
 
 Run `npm run typecheck` before deploying. It regenerates the server imports and checks the services required by your handlers. Keep `src/.adeptus/` out of version control. A custom `src/entry.server.ts` takes precedence and can import `{ actions }` from `"./.adeptus/actions.server"`.
 

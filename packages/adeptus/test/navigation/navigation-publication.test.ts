@@ -13,15 +13,13 @@ it.effect("ends the screen's work when distinct sequences of layout keys contain
   Effect.gen(function* () {
     const outer = Route.define({
       id: "outer",
-      key: ({ url }) => (url.search === "?old" ? "a\nb" : "a"),
-      load: () => Effect.succeed("outer"),
+      load: { key: ({ url }) => (url.search === "?old" ? "a\nb" : "a"), run: () => Effect.succeed("outer") },
     })
     const inner = Route.define({
       id: "inner",
-      key: ({ url }) => (url.search === "?old" ? "c" : "b\nc"),
-      load: () => Effect.succeed("inner"),
+      load: { key: ({ url }) => (url.search === "?old" ? "c" : "b\nc"), run: () => Effect.succeed("inner") },
     })
-    const page = Route.define({ id: "page", key: () => "page", load: () => Effect.succeed("page") })
+    const page = Route.define({ id: "page", load: { key: () => "page", run: () => Effect.succeed("page") } })
     const routes = Route.tree([
       { path: "/outer", layout: outer, children: [{ path: "inner", layout: inner, index: page }] },
     ])

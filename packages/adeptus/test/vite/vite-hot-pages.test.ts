@@ -22,9 +22,8 @@ import { Counter } from "./counter"
 export const note = Page.define({
   path: "/notes/:id",
   params: { id: Schema.String },
-  load: ({ params }) => Effect.succeed(${JSON.stringify(word)} + " " + params.id),
+  load: { success: Schema.String, run: ({ params }) => Effect.succeed(${JSON.stringify(word)} + " " + params.id) },
   ssr: true,
-  dataSchema: Schema.String,
   view: (page, ui) => ui.el("article", {},
     ui.el("h1", {}, ${JSON.stringify(heading)} + " " + page.data),
     ui.el("input", { name: "q" }),

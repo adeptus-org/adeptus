@@ -165,6 +165,97 @@ describe("DevTools Advisor (Screen 18)", () => {
     expect(analyzeSession(events, null)).toEqual([])
   })
 
+  it("distinguishes a post-commit refresh from a load that merely finished after commit", () => {
+    const commit: Journal.RouterEvent = {
+      _tag: "NavigationEnded",
+      seq: 2,
+      at: 33,
+      navigation: NavigationId.make(1),
+      outcome: "committed",
+    }
+    const read = { route: "layout:/", key: Store.DataKey.make("query:Workspace:{}"), operationId: "read" }
+    const start: Journal.RouterEvent = { ...read, _tag: "LoaderStarted", seq: 3, at: 34 }
+    const end: Journal.RouterEvent = { ...read, _tag: "LoaderEnded", seq: 4, at: 293, millis: 221, outcome: "success" }
+    expect(analyzeSession([commit, start, end], null)[0]).toMatchObject({
+      severity: "suggestion",
+      detail: expect.stringContaining("after commit"),
+      targetSeq: 4,
+    })
+    const next: Journal.RouterEvent = {
+      _tag: "NavigationStarted",
+      seq: 3,
+      at: 34,
+      navigation: NavigationId.make(2),
+      href: "/next",
+      kind: "push",
+      by: "user",
+    }
+    const cases: ReadonlyArray<ReadonlyArray<Journal.RouterEvent>> = [
+      [commit, end],
+      [{ ...start, seq: 1, at: 10 }, commit, end],
+      [{ ...commit, origin: "server" }, start, end],
+      [commit, { ...start, operationId: "other" }, end],
+      [commit, next, { ...start, seq: 4 }, { ...end, seq: 5 }],
+    ]
+    for (const events of cases) expect(analyzeSession(events, null)[0]?.severity).toBe("problem")
+  })
+
+  it("keeps a layout refresh in the background when a second navigation commits from cache", () => {
+    const read = { route: "layout:/", key: Store.DataKey.make("query:Workspace:{}"), operationId: "refresh" }
+    const commit: Journal.RouterEvent = {
+      _tag: "NavigationEnded",
+      seq: 20,
+      at: 0,
+      navigation: NavigationId.make(1),
+      outcome: "committed",
+    }
+    const start: Journal.RouterEvent = { ...read, _tag: "LoaderStarted", seq: 21, at: 1 }
+    const next: Journal.RouterEvent = {
+      _tag: "NavigationStarted",
+      seq: 22,
+      at: 61,
+      navigation: NavigationId.make(2),
+      operationId: "next",
+      href: "/b",
+      kind: "push",
+      by: "user",
+    }
+    const hit: Journal.RouterEvent = {
+      ...read,
+      _tag: "CacheHit",
+      seq: 23,
+      at: 62,
+      operationId: "hit",
+      parentIds: ["next"],
+      stale: true,
+    }
+    const done: Journal.RouterEvent = { ...commit, seq: 29, at: 65, navigation: next.navigation, operationId: "next" }
+    const joined: Journal.RouterEvent = {
+      ...read,
+      _tag: "LoadJoined",
+      seq: 30,
+      at: 66,
+      operationId: "join",
+      parentIds: ["second-read", "refresh"],
+    }
+    const end: Journal.RouterEvent = { ...read, _tag: "LoaderEnded", seq: 31, at: 251, millis: 250, outcome: "success" }
+    const finding = (...during: Journal.RouterEvent[]) => analyzeSession([commit, start, next, ...during, end], null)[0]
+    expect(finding(hit, done, joined)).toMatchObject({
+      severity: "suggestion",
+      detail: expect.stringContaining("after commit"),
+      targetSeq: 31,
+    })
+    expect(finding(hit)?.severity).toBe("problem")
+    expect(finding(hit, { ...joined, seq: 24, at: 63 }, done)?.severity).toBe("problem")
+    expect(finding({ ...hit, key: Store.DataKey.make("query:Other:{}") }, done)?.severity).toBe("problem")
+    expect(finding({ ...hit, parentIds: ["prefetch"] }, done)?.severity).toBe("problem")
+    expect(finding({ ...hit, origin: "server" }, done)?.severity).toBe("problem")
+    expect(finding(hit, { ...done, outcome: "cancelled" })?.severity).toBe("problem")
+    expect(finding(hit, { ...done, operationId: "other" })?.severity).toBe("problem")
+    expect(finding(hit, { ...done, navigation: NavigationId.make(3) })?.severity).toBe("problem")
+    expect(analyzeSession([commit, start, hit, done, end], null)[0]?.severity).toBe("problem")
+  })
+
   it("retains the recorded delay after a rule is cleared and never applies new rules retroactively", () => {
     const events: ReadonlyArray<Journal.RouterEvent> = [
       {

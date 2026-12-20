@@ -2,6 +2,7 @@
 // once, for the new arguments, not again for the refresh that follows the save.
 import { Effect, Layer, Option, Schema } from "effect"
 import type { Scope } from "effect"
+import { TestClock } from "effect/testing"
 import { expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
 import { Store } from "../../src/advanced"
@@ -16,8 +17,8 @@ const platform = Layer.mergeAll(
 )
 const run = <A>(body: Effect.Effect<A, unknown, Scope.Scope | Layer.Success<typeof platform>>) =>
   body.pipe(Effect.provide(platform))
-// Lets the fibers that publish the refresh behind the screen run.
-const settle = Effect.sleep("30 millis")
+// Drain the refresh fibers before checking both the screen and the exact load count.
+const settle = TestClock.adjust("1 millis")
 
 const pageTag = Query.tag("p")
 
@@ -35,9 +36,7 @@ const fixture = (nextPage: number, named: Option.Option<ReadonlyArray<Query.Quer
   })
   const page = Route.define({
     id: "p",
-    key: () => "p",
-    tags: () => [pageTag],
-    load: () => Effect.sync(() => server.page),
+    load: { key: () => "p", tags: () => [pageTag], run: () => Effect.sync(() => server.page) },
     resources: ({ data }) => ({ detail: Route.query(detail, { id: data }) }),
     actions: ({ action }) => {
       const run = () =>
@@ -58,10 +57,10 @@ const fixture = (nextPage: number, named: Option.Option<ReadonlyArray<Query.Quer
   return { server, ids, page }
 }
 
-it.live("a save loads the resource once, with its new arguments", () =>
+it.effect.each([true, false])("a save loads the resource once, with its new arguments (targeted %s)", (targeted) =>
   run(
     Effect.gen(function* () {
-      const { ids, page } = fixture(2)
+      const { ids, page } = fixture(2, targeted ? Option.some([pageTag]) : Option.none())
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
       yield* router.firstScreen
       yield* settle
@@ -73,7 +72,7 @@ it.live("a save loads the resource once, with its new arguments", () =>
   ),
 )
 
-it.live("one whose arguments stay is loaded again by the refresh of an action that names nothing", () =>
+it.effect("one whose arguments stay is loaded again by the refresh of an action that names nothing", () =>
   run(
     Effect.gen(function* () {
       const { ids, page } = fixture(1, Option.none())
@@ -88,7 +87,7 @@ it.live("one whose arguments stay is loaded again by the refresh of an action th
   ),
 )
 
-it.live("one whose arguments stay is not loaded again when the action names only the page", () =>
+it.effect("one whose arguments stay is not loaded again when the action names only the page", () =>
   run(
     Effect.gen(function* () {
       const { ids, page } = fixture(1)

@@ -1,15 +1,18 @@
 import { Context, Effect, Layer, Option } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { InvalidDeclaration } from "../core/errors"
+import { queryHeader } from "../core/journal/ActionTiming"
 import { bindQuery, type Bindable } from "../core/query/QueryEndpoint"
 import type { AnyRoute, AsLayout } from "../core/route/Route"
 import type { Definition } from "../dom/Definition"
 import type { Binding } from "./Actions"
+import { timed } from "./ActionTiming"
 import { KeptDocuments } from "./document/KeptDocuments"
 import { DocumentShell, type Shell } from "./document/Shell"
 import type { HandlerOptions } from "./HandlerOptions"
 import { type Authorize, queryHandler } from "./http/QueryRoute"
-import { type Built, requestHandlers } from "./ServerRouter"
+import type { Built } from "./RequestContext"
+import { requestHandlers } from "./ServerRouter"
 
 /** The shell a refused native form's page is drawn in: by default the request's
  * `DocumentShell`, if it has one. A host that reads its shell only when it is needed
@@ -86,7 +89,12 @@ export const appHandlers = <
     if (reads.has(endpoint.path))
       throw new InvalidDeclaration({ api: "Query.endpoint", reason: "duplicate-binding", subject: endpoint.path })
     const read = endpoint[bindQuery]((source) => queryHandler(source, options.authorizeQuery))
-    reads.set(endpoint.path, (request) => handlers.direct(request, read(request)))
+    reads.set(endpoint.path, (request) => {
+      const response = handlers.direct(request, read(request))
+      return options.queryTimings && request.method === "GET" && request.headers.get(queryHeader) === "1"
+        ? timed(response, queryHeader)
+        : response
+    })
     paths.push(endpoint.path)
   }
   return {
@@ -115,7 +123,7 @@ export const appHandlers = <
  * does not build. A request's own services are built in a child of the MemoMap the
  * routes are built in: a Layer the application built is reused.
  *
- * @since 0.1.0
+ * @since 0.2.0
  * @category Server
  */
 export const routes = <

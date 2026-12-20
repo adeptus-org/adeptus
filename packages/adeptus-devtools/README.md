@@ -4,13 +4,20 @@ This package owns the docked inspector, pop-out, picker, redraw overlay, browser
 
 ## Add the panel
 
-Install `@adeptus/devtools` and its peer `@adeptus/ui` as development dependencies, at the same version as `@adeptus/core`. Its other peers are `effect@^4.2` and, for the Vite bridge, Vite 8. The `app` and `spa` starters of `create-adeptus` already install both and enable the panel.
+On a private loopback Vite server, `adeptus({ devtools: { queries: true } })` adds timings for browser reads of registered `Query.endpoint` paths. Call `get_trace` with `origin: "server"`. Match the operation ID to the client loader. The static path and stage identify each measurement. The total includes authorization, argument validation, the handler and encoding. Stage positions are relative to browser receipt, not synchronized clocks. No arguments, results or error messages travel in the timing header. `devtools: true` alone leaves this off.
+
+Install `@adeptus/devtools` for development and its peer `@adeptus/ui` as a regular dependency, at the same version as `@adeptus/core`. Its other peers are `effect@~4.2.0` and, for the Vite bridge, Vite 8. The `app`, `cloudflare` and `spa` starters of `create-adeptus` already install both and enable the panel.
 
 ```sh
-npm install -D @adeptus/devtools@0.2.0 @adeptus/ui@0.2.0
+npm install @adeptus/ui@0.6.0
+npm install -D @adeptus/devtools@0.6.0
 ```
 
 With the generated client, enable `adeptus({ devtools: true })` in Vite. For a custom client, use the layer below.
+
+`Devtools.layer` checks the browser's `isSecureContext`. On plain HTTP at a LAN address, the app mounts without DevTools and logs a warning. Use HTTPS or localhost for the panel. To disable the generated integration and Vite bridge for all clients, set `devtools: false` or wire your own environment variable in `vite.config.ts`, for example `adeptus({ devtools: process.env.ADEPTUS_DEVTOOLS !== "0" })`. Restart Vite after changing it.
+
+For a custom entry, also gate or omit `Devtools.layer` in `src/entry.client.ts` and any separately registered `devtoolsBridge()` in your Vite config.
 
 Transport schemas are available through `BridgeProtocol` and `ChannelProtocol` from this package. The framework keeps `Inspector.RegionOverrideMode` for the renderer.
 
@@ -54,6 +61,14 @@ The optional categories are `database`, `service` and `external`. The timing hea
 
 Keep Vite on a private loopback address. Use test data and avoid tunnels or shared proxies. The DevTools HTTP bridge and MCP only answer direct loopback requests. This check does not authenticate local processes. The inspector can still show URLs, loader results and application state, including values your app copies from a form. The bridge can also issue commands. Always authorize writes on the server.
 
+### Replaying a browser session
+
+Record from page load, let navigation settle, then save the source returned by `export_vitest` under `test/`. Run typecheck and Vitest. The test restores the initial history operation and reusable cache entries with the route codecs. It compares client navigations, screen outcomes, route scopes, guards, loader and cache events, actions and optimistic updates before teardown. Use the full journal and a browser test for hydration, streams and DOM updates.
+
+If your routes require application services, export a `replayLayer()` factory next to `app`. Return an Effect Layer with test implementations. The Weather example supplies offline query services. Actions and guards still run, so isolate their dependencies too. You can also point `appImport` at a test module that re-exports the app and provides this factory.
+
+Review recorded data before sharing the test. An export can include encoded loader responses and cache values from the first screen. A missing initial navigation or missing fixture raises `IncompleteRecording`. Record again if the journal was truncated or the original export predates cache capture.
+
 DevTools removes submitted fields before recording an action. To replay an exported Vitest test, replace each `"fieldsRedacted": true` in the recording with a `"fields"` object containing synthetic values.
 
 ## Inspect a recording
@@ -66,6 +81,8 @@ DevTools removes submitted fields before recording an action. To replay an expor
 - **Instances** captures mounted routes, Layer scopes, templates, components and streams when opened, when changing tabs and on **Refresh**. Branch counts aggregate the latest recorded load for each active route and key, and current stream states. Search reveals matching descendants and their ancestors.
 
 ## Distinguish query reuse from HTTP validation
+
+`LoadJoined` marks a reader that joined a compatible load already in progress. The trace links that reader to the producer when both belong to the same journal. `CacheHit` means a retained answer was available.
 
 A resource labeled **query producer** ran its query (`source=network` in the journal). A producer can compute locally. Even if it calls Fetch, the browser can satisfy the request from cache. For a single instrumented request, `LoaderEnded` and `ResourceReadRecorded` expose the status Fetch delivered. Fetch can present a 200 after the origin returned a 304.
 
@@ -134,9 +151,17 @@ Or in a project's `.mcp.json`: `{ "mcpServers": { "adeptus": { "type": "http", "
 
 The bridge and MCP only answer this machine: requests must arrive over loopback without proxy headers, name a loopback host such as `localhost`, and, from a browser, come from a page of the same dev server. Other machines and other origins get 403 even when Vite listens on `--host`.
 
-Call `list_tabs` and supply a `tabId` if several tabs are attached. `get_snapshot` asks the tab for a fresh snapshot, including the `pending` navigation and the `origin` one. `navigate`, `back`, `forward` and `reload` wait until that navigation ends and return its outcome, screen and duration. `navigate` takes a path within the app only. `wait_for_idle` waits until the journal is quiet and nothing is pending. `get_console` reads the page's uncaught errors, rejections and console errors and warnings. `get_dom` outlines the accessible structure under a selector, without form values. `export_vitest` writes a replay test for `test/`, against the `app` of `src/app.ts`.
+Call `list_tabs` and supply a `tabId` if several tabs are attached. `get_snapshot` asks the tab for a fresh snapshot, including the `pending` navigation and the `origin` one. `navigate`, `back`, `forward` and `reload` wait until that navigation ends and return its outcome, screen and duration. Pass a path within the app to `navigate` as `{ "href": "/orders" }`. `wait_for_idle` waits until the journal is quiet and nothing is pending. `get_console` reads the page's uncaught errors, rejections and console errors and warnings. `get_dom` outlines the accessible structure under a selector, skipping `display: none` subtrees and controls with `visibility: hidden`. It omits form values. `export_vitest` writes a replay test for `test/`, against the `app` of `src/app.ts`.
+
+`get_findings` runs the panel's Advisor checks on the selected tab's retained journal and a fresh snapshot. It includes dismissed cards. If the tab times out, `fresh: false` means the Advisor used the last available snapshot. Look up a finding's `targetSeq` and `targetOrigin` in `get_trace` when present.
 
 `get_trace` returns the latest 50 events with spans that point at them by index. Filter it by `navigation`, `tags`, `route` or `origin`, or ask for `view: "summary"` for counts, navigations and failures. From an event, take its `operationId` and `origin` (default `client`) to call `get_chain`. An operation may have several observations. Use the returned cursor to page a trace, including unnumbered events.
+
+`set_chaos_rule` targets loaders by default. Use `{ "target": "action", "match": "reply", "hold": true }` to pause router submissions before they run, including posts to bound server actions. `match` also matches substrings, so this holds `replyBeside` too. Native form posts bypass the router. Use `fail` or `delayMillis` to simulate failure or latency. Call `clear_chaos_rules` to stop new matches and `release_all_held` to resume paused calls.
+
+For a native EventSource, use `const url = yield* Transport.eventSourceUrl(path)` inside the browser Effect before `new EventSource(url)`. Call it once per source with a root-relative path. Only the Vite bridge adds a temporary identifier. The app receives the original URL. Other streams and tabs keep running normally.
+
+Use `set_chaos_rule` with `{ "target": "sse", "match": "/api/turns/:id/events", "drop": true, "failNextReconnect": 502 }` to disconnect open matches and reject each source's next native retry once. Omit `failNextReconnect` to observe normal reconnection. A failed HTTP handshake can stop native retries. To affect new connections instead, use `hold: true`, `delayMillis` (up to 60000) or `fail: "offline"` (HTTP 502). Clear and release as above. Match a pathname, a single segment with `:id`, or all paths with `*`.
 
 Enable `Devtools.layer({ webMcp: true })` to register four document-scoped read-only tools in supporting browsers. These are `get_trace`, `get_chain`, `get_bottleneck` and `get_hydration_report`. Closing the layer releases registrations. Unsupported browsers keep the ordinary journal. The weather example accepts `VITE_ROUTER_WEBMCP=true` at development server startup.
 

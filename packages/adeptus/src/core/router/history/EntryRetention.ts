@@ -1,15 +1,14 @@
-import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Option, Predicate, Record as Rec, Struct } from "effect"
+import { Boolean as Bool, Clock, Context, Effect, Option, Predicate, Record as Rec, Struct } from "effect"
 import { Navigation } from "../../Navigation"
 import type { DataKey, ScreenId } from "../../Ids"
 import type { MountedRoute } from "../../route/Route"
-import { isRouteQuery } from "../../query/RouteQuery"
 import type { CacheRead, Codec, Lifetime } from "../../store/Store"
 import { address, dataKeyOf } from "../reads/Addresses"
 import { decoded, encoded, ownState, STATE_KEY } from "./Entry"
 import type { OwnState, Snapshot } from "./Entry"
 import { persistedCodecOf, queryAt } from "../reads/Queries"
 import { pageOf } from "../screen/Parts"
-import { ResourceReading } from "../resources/ResourceReads"
+import type { ResourcePlan } from "../resources/ResourcePlan"
 import type { ResourceRead } from "../resources/ResourceReads"
 import { ScreenState } from "../screen/Screens"
 import { Lifetimes } from "../session/Generations"
@@ -26,11 +25,10 @@ import * as Wiring from "../../effect/Wiring"
 export type Retained = Pick<CacheRead, "data" | "storable" | "lifetime" | "at">
 
 /** What an entry kept of a screen, drawn again on a return to it: the page's data,
- * already stale, and its resources' values by the key each is read under now. */
+ * already stale. */
 export interface Restored {
   readonly key: DataKey
   readonly answer: CacheRead
-  readonly resources: ReadonlyMap<string, unknown>
 }
 
 /** What a route that persists keeps of its screen in its history entry. */
@@ -53,6 +51,12 @@ export interface EntryRetention {
     answer: Retained,
   ) => Effect.Effect<void>
   /** What the entry kept for this address, for this session, if it decodes. */
+  readonly resourcesFromEntry: (
+    found: Found,
+    url: URL,
+    entryState: unknown,
+    plan: ResourcePlan,
+  ) => Effect.Effect<ReadonlyMap<string, unknown>>
   readonly fromEntry: (found: Found, url: URL, entryState: unknown) => Effect.Effect<Option.Option<Restored>>
 }
 
@@ -61,7 +65,6 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   // The session the router draws data of now, the state, and how a resource is read.
   const { identity } = yield* Lifetimes
   const { now } = yield* ScreenState
-  const { resourceRead } = yield* ResourceReading
   // The clock of the app, taken once: a snapshot's time is read against the clock
   // that wrote it, whatever fiber asks.
   const clock = yield* Clock.Clock
@@ -191,7 +194,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     if (route.persists) {
       yield* retain(href, `resource:${name}`, screenId, read.codec, answer, (own, snapshot) =>
         Option.match(snapshot, {
-          onSome: (snapshot) => Option.some({ ...own, resources: { ...own.resources, [name]: { ...snapshot, key } } }),
+          onSome: (snapshot) =>
+            Option.some({ ...own, resources: { ...own.resources, [name]: { ...snapshot, key, href } } }),
           onNone: () =>
             Option.map(
               Option.filter(Option.fromUndefinedOr(own.resources), (resources) => Object.hasOwn(resources, name)),
@@ -219,7 +223,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   })
 
   /** What the entry kept for this address, for this session, if it decodes: drawn as
-   * stale, and loaded again behind it. Its resources come with it. */
+   * stale, and loaded again behind it. Resources are restored separately once their keys are known. */
   const fromEntry = Effect.fn("Router.fromEntry", { captureStackTrace: false })(function* (
     found: Found,
     url: URL,
@@ -238,64 +242,47 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       Option.filter(({ kept }) => kept.href === address(url) && kept.key === key),
       Option.filter(({ kept }) => usable(kept, byHttp)),
     )
-    return yield* Option.match(kept, {
-      onNone: () => Effect.succeedNone,
-      onSome: ({ schema, kept }) =>
-        Effect.flatMap(
-          decoded(schema, kept.value),
-          Option.match({
-            onNone: () => Effect.succeedNone,
-            onSome: (data) =>
-              Effect.map(resourcesOf(found, url, data, own), (resources) =>
-                Option.some<Restored>({
-                  key,
-                  answer: {
-                    data,
-                    source: "stale-cache",
-                    keep: true,
-                    storable: true,
-                    lifetime: leftOf(kept),
-                    at: clock.currentTimeMillisUnsafe(),
-                    builtFrom: [],
-                  },
-                  resources,
-                }),
-              ),
-          }),
-        ),
-    })
+    if (Option.isNone(kept)) return Option.none()
+    const { schema, kept: snapshot } = kept.value
+    return Option.map(yield* decoded(schema, snapshot.value), (data): Restored => ({
+      key,
+      answer: {
+        data,
+        source: "stale-cache",
+        keep: true,
+        storable: true,
+        lifetime: leftOf(snapshot),
+        at: clock.currentTimeMillisUnsafe(),
+        builtFrom: [],
+      },
+    }))
   })
 
-  /** The resources the entry kept of that data, each by the key its query has now, if
-   * the entry kept it under that one. */
-  const resourcesOf = (found: Found, url: URL, data: unknown, own: OwnState) => {
-    const kept = Object.entries(found.route.resourcesOf({ data, params: found.params, search: found.search }))
-      .filter(() => found.route.persists)
-      .flatMap(([name, resource]) =>
-        Option.toArray(
-          Option.all({
-            raw: Option.fromUndefinedOr(own.resources?.[name]),
-            asked: Option.liftPredicate(resource, isRouteQuery),
-          }),
-        ).map(({ raw, asked }) => ({ name, raw, asked })),
-      )
-      .filter(({ raw, asked }) => usable(raw, asked.source.definition.freshness === "http"))
-    return Effect.map(
-      Effect.forEach(kept, ({ name, raw, asked }) =>
-        Effect.gen(function* () {
-          const value = yield* decoded(asked.source.definition.success, raw.value)
-          const read = yield* resourceRead(found, url, name, asked)
-          return Option.map(
-            Option.filter(value, () => Option.isNone(read.keyError) && (raw.key === undefined || raw.key === read.key)),
-            (value) => [read.key, value] as const,
-          )
-        }),
-      ),
-      (pairs) => new Map(Arr.getSomes(pairs)),
-    )
-  }
+  // Bind against the actual page data, including a newly loaded value when
+  // the entry has no primary snapshot. Older entries kept href on data only.
+  const resourcesFromEntry = Effect.fnUntraced(function* (
+    found: Found,
+    url: URL,
+    entryState: unknown,
+    plan: ResourcePlan,
+  ) {
+    const values = new Map<string, unknown>()
+    if (!found.route.persists || entryState === undefined) return values
+    const own = ownState(entryState)
+    if (!mine(own) || !own.resources) return values
+    const href = address(url)
+    for (const { name, read } of plan.reads) {
+      const raw = own.resources[name]
+      if (!raw || (raw.href ?? own.data?.href) !== href || Option.isSome(read.keyError)) continue
+      if (raw.key !== read.key) continue
+      if (!usable(raw, read.asked.source.definition.freshness === "http")) continue
+      const value = yield* decoded(read.codec, raw.value)
+      if (Option.isSome(value)) values.set(read.key, value.value)
+    }
+    return values
+  })
 
-  return EntryHistory.of({ persistData, persistResource, fromEntry })
+  return EntryHistory.of({ persistData, persistResource, fromEntry, resourcesFromEntry })
 })
 
 /** What a route that persists keeps of its screen in its history entry. */

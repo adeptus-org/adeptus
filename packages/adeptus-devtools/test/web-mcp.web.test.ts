@@ -6,6 +6,7 @@ import { Dom } from "@adeptus/core/web"
 import { describe, expect, it, vi } from "@effect/vitest"
 import * as Devtools from "../src/Devtools"
 import * as WebMcp from "../src/WebMcp"
+import { browserContext } from "./support/browserContext"
 
 const harness = () => {
   const tools = new Map<string, WebMcp.Tool>()
@@ -69,7 +70,7 @@ describe("WebMCP", () => {
           )
         }).pipe(
           Effect.provide(Devtools.layer({ webMcp, channel: false })),
-          Effect.provideService(Dom, { document, base: () => new URL("https://example.test/") }),
+          Effect.provideService(Dom, { document: browserContext(true), base: () => new URL("https://example.test/") }),
         )
       yield* run()
       expect(host.registerTool).not.toHaveBeenCalled()
@@ -134,7 +135,16 @@ describe("WebMCP", () => {
         previousKey: null,
         nextKey: key,
       }
-      journal.record({ _tag: "CacheHit", seq: 1, at: 1, route, key, stale: false })
+      journal.record({
+        _tag: "CacheHit",
+        seq: 1,
+        at: 1,
+        route,
+        key,
+        stale: false,
+        data: "private-answer",
+        seed: { query: "private-query", lifetime: { freshFor: 10, usableFor: null } },
+      })
       journal.record(sample)
       journal.record({
         ...sample,
@@ -164,6 +174,7 @@ describe("WebMCP", () => {
       ]
       expect(result).toMatchObject({ events, spans: events.map((_, index) => ({ events: [index] })) })
       expect(JSON.stringify(result)).not.toContain(key)
+      expect(JSON.stringify(result)).not.toMatch(/private-answer|private-query/)
     }),
   )
 

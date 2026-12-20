@@ -69,7 +69,11 @@ type CheckedHrefInput<Routes, Input extends [AnyRoute, ...Array<unknown>]> = Inp
 type Expected<Routes extends AnyRoute, Input extends [AnyRoute, ...Array<unknown>]> = [Input[0]] extends [Routes]
   ? Types.IsUnion<Input[0]> extends true
     ? CheckedHrefInput<Routes, Input>
-    : InputAt<Routes, Input[0]>
+    : Input extends [AnyRoute, unknown, ...Array<unknown>]
+      ? InputAt<Routes, Input[0]> extends readonly [AnyRoute]
+        ? { readonly "This page takes no params or search. Use page.href(page) without the extra argument": never }
+        : InputAt<Routes, Input[0]>
+      : InputAt<Routes, Input[0]>
   : readonly [route: { readonly "a page this app does not mount": Input[0]["id"] }, ...args: Array<unknown>]
 
 /** A single descriptor gets contextual parameter and search types. A union may be

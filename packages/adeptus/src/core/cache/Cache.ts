@@ -12,8 +12,8 @@ export type { VersionedRead } from "./CacheLookup"
 export { Lookup } from "./CacheLookup"
 export type { CacheKey } from "./CacheKey"
 
-/** A cache that keeps nothing: every read loads, joined by whoever asks while it
- * runs, and nothing it answers is kept (see `CacheNone`). The server default.
+/** The server default. Independent reads share work in flight, but no values
+ * are retained between reads. A key's revision still tracks invalidation.
  *
  * @since 0.1.0
  * @category Cache

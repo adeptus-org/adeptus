@@ -32,7 +32,7 @@ it.effect("an invalidation during a no-store load cannot grant permission to per
       yield* Deferred.succeed(release, undefined)
       const result = yield* Fiber.join(read)
       const kv = yield* KeyValueStore.KeyValueStore
-      const stored = yield* kv.get("adeptus:lesson")
+      const stored = yield* kv.get("adeptus-v3:0::value:lesson")
       expect({ keep: result.keep, leakedPrivateValue: stored?.includes("private") ?? false }).toEqual({
         keep: false,
         leakedPrivateValue: false,
@@ -56,7 +56,7 @@ it.effect("a slow persistence read cannot restore data over a later cache.set", 
         get: (name) =>
           kv.get(name).pipe(
             Effect.tap(() => {
-              if (!armed || name !== "adeptus:lesson") return Effect.void
+              if (!armed || name !== "adeptus-v3:0::value:lesson") return Effect.void
               armed = false
               return Effect.andThen(Deferred.succeed(captured, undefined), Deferred.await(release))
             }),
@@ -87,7 +87,7 @@ it.effect("interrupting a write cannot leave updated memory and an accepted obso
         get: (name) =>
           kv.get(name).pipe(
             Effect.tap(() => {
-              if (!armed || name !== "adeptus:version:lesson") return Effect.void
+              if (!armed || name !== "adeptus-v3:0::version:lesson") return Effect.void
               armed = false
               return Effect.andThen(Deferred.succeed(started, undefined), Effect.never)
             }),
@@ -131,7 +131,7 @@ it.effect.each([
         ...kv,
         get: (name) =>
           Effect.gen(function* () {
-            if (name === "adeptus:version:lesson" && ++looks === pausedAt) {
+            if (name === "adeptus-v3:0::version:lesson" && ++looks === pausedAt) {
               yield* Deferred.succeed(paused, undefined)
               yield* Deferred.await(resume)
             }
@@ -177,12 +177,12 @@ it.effect("a tag another cache expired while a read checks what memory holds mak
       const paused = yield* Deferred.make<void>()
       const resume = yield* Deferred.make<void>()
       let armed = false
-      // Once armed, the holder's next look at the storage's expiries waits until the test lets it.
+      // Once armed, the holder's next read of the catalog epoch waits until the test lets it.
       const slow = KeyValueStore.KeyValueStore.of({
         ...kv,
         get: (name) =>
           Effect.gen(function* () {
-            if (armed && name === "adeptus:expiries") {
+            if (armed && name === "adeptus-v3:0::expiry:catalog") {
               armed = false
               yield* Deferred.succeed(paused, undefined)
               yield* Deferred.await(resume)
@@ -252,7 +252,7 @@ it.effect("a tag the reading cache itself expired while it opens the stored reco
         ...kv,
         get: (name) =>
           Effect.gen(function* () {
-            if (armed && name === "adeptus:version:lesson") {
+            if (armed && name === "adeptus-v3:0::version:lesson") {
               armed = false
               yield* Deferred.succeed(paused, undefined)
               yield* Deferred.await(resume)

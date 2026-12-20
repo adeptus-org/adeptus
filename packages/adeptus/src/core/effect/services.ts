@@ -1,4 +1,12 @@
-import { Context, Effect, Scope, Tracer } from "effect"
+import { Context, Effect, Random, Scope, Tracer } from "effect"
+
+/** Namespace a service at declaration time, before there is an app context. These
+ * keys distinguish declarations in one process, not secrets. Workers allow Web
+ * Crypto randomness only inside a request. */
+export const serviceSuffix = () => {
+  const random = Random.Random.defaultValue()
+  return `${random.nextIntUnsafe()}.${random.nextIntUnsafe()}`
+}
 
 /**
  * A context captured to be provided later, without what belongs to the fiber that

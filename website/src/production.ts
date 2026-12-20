@@ -18,28 +18,14 @@ if (import.meta.hot) {
   )
 }`
 
-const serverEntry = (http: boolean) => `import { Effect, Layer } from "effect"
+const serverEntry = `import { Effect, Layer } from "effect"
 import { Session } from "@adeptus/core"
 import * as Templates from "@adeptus/core/renderer/template"
 import { DocumentShell, ServerRouter } from "@adeptus/core/server"
-import { app } from "./app"${
-  http
-    ? `
-import { HttpRouter } from "effect/http"
-import { mount, queryRoute } from "@adeptus/core/server/http"
-import { Title, titleEndpoint } from "./title"
+import { app } from "./app"
 
-const reads = Title.toLayer(() => Effect.succeed("Trail notes"))
-const routes = queryRoute(titleEndpoint).pipe(HttpRouter.provideRequest(reads))
-export const { handleRequest, dispose } = mount(
-  "/_data",
-  HttpRouter.toWebHandler(routes),
-)
-`
-    : "\n"
-}
 const handle = ServerRouter.handler(app, {
-  scriptNonce: import.meta.env.PROD,${http ? "\n  requestLayer: () => reads," : ""}
+  scriptNonce: import.meta.env.PROD,
 })
 
 export function render(request: Request, template: string) {
@@ -77,7 +63,7 @@ export const Title = Query.define("trails/Title", {
         id: "stream-a-resource",
         subsection: true,
         title: "Stream the trail report",
-        body: "Now add a slower `Report` query under `resources`. Because it's a resource rather than the primary `query`, the server flushes the heading and map link right away and streams the report a second later once it resolves.",
+        body: "Now add a slower `Report` query under `resources`. Because it's a resource rather than the primary `query`, the server flushes the heading and map link right away and streams the report a second later once it resolves.\n\n`ui.stream` draws each branch inside a `<div data-router-region>`. The third argument sets attributes on that wrapper, which is the flex or grid item. In a height-constrained flex column, use `.report-region { flex: 1; min-height: 0; overflow-y: auto; }` to scroll the report instead of the whole page. If a child needs its own scrollbar, give the wrapper `display: flex; flex-direction: column` instead of `overflow-y: auto`, then put `flex: 1; min-height: 0; overflow-y: auto` on the child.",
         table: {
           headers: ["Delivery mode", "How the server and browser handle it"],
           rows: [
@@ -126,7 +112,7 @@ const notes = Page.template(home, (page, ui) =>
       loading: () => ui.el("p", { role: "status" }, "Checking trail…"),
       ready: report => ui.el("p", {}, report),
       error: () => ui.el("p", { role: "alert" }, "Report unavailable"),
-    }),
+    }, { class: "report-region" }),
   )
 )
 
@@ -149,7 +135,7 @@ export const app = WebRouter.define({
         id: "public-effect-loader",
         subsection: true,
         title: "Check every matched layout",
-        body: "For a branch to render on the server, every matched layout and page needs either a `query`, no loader at all, or a plain `load` function opted into SSR with both `ssr: true` and `dataSchema` (plus `errorSchema` if you want typed failures hydrated too). If any level is missing a public schema or uses a redacted codec, Adeptus hands that branch off to the browser instead. Guards still run on the server either way, and redirects return HTTP 302.",
+        body: "Pages and layouts with a `query` or no loader render on the server by default. For a plain Effect, use `ssr: true` and `load: { run, success, error }`. Cover all typed failures except redirects with `error`. A query supplies both codecs automatically. If any level sets `ssr: false`, lacks a public contract or uses a redacted codec, Adeptus hands the whole matched branch off to the browser. Guards still run on the server, and redirects return HTTP 302 by default.",
       },
       {
         id: "mark-the-document",
@@ -176,7 +162,7 @@ export const app = WebRouter.define({
         title: "Render a request",
         body: "Create `src/entry.server.ts`. Each incoming request gets its own isolated router and store. For a public site, `Session.anonymous` is all you need alongside `DocumentShell.layer` and `Templates.layer`. In an authenticated app, supply the user's session and request-scoped services via `requestLayer`. Adeptus keeps that layer alive until the streamed body finishes.",
         file: "src/entry.server.ts",
-        code: serverEntry(false),
+        code: serverEntry,
       },
       {
         id: "hydrate-the-client",
@@ -213,7 +199,7 @@ curl -NsS http://localhost:5174/`,
       {
         id: "status-codes",
         title: "Status codes",
-        body: "Each kind of request answers with its own codes. A document's status comes from its screen, and `options.status` in `src/app.server.ts` (or the `status` option of `ServerRouter.handler`) overrides any screen: it returns `Option.some(code)` or `Option.none()` to keep the page's. A declared error says its own status: the `httpApiStatus` annotation of its schema (a query's `error`, a route's `errorSchema`, a form's `error`), such as `Schema.TaggedError<NotFound>()(\"NotFound\", { id: Schema.String }, { httpApiStatus: 404 })`, answers the document, the query endpoint and the action alike, and 422 without one. Effect's `HttpApiError` classes and `HttpApiSchema.status` set the same key, and a status outside 400 to 599 throws where the schema is declared. A failure the schema does not declare is a 500.",
+        body: "Each kind of request answers with its own codes. A document's status comes from its screen, and `options.status` in `src/app.server.ts` (or the `status` option of `ServerRouter.handler`) overrides any screen: it returns `Option.some(code)` or `Option.none()` to keep the page's. A declared error says its own status: the `httpApiStatus` annotation of its schema (a query's `error`, a route's `load.error`, a form's `error`), such as `Schema.TaggedError<NotFound>()(\"NotFound\", { id: Schema.String }, { httpApiStatus: 404 })`, answers the document, the query endpoint and the action alike, and 422 without one. Effect's `HttpApiError` classes and `HttpApiSchema.status` set the same key, and a status outside 400 to 599 throws where the schema is declared. A failure the schema does not declare is a 500.",
         table: {
           headers: ["Request and outcome", "Status"],
           rows: [
@@ -245,7 +231,7 @@ curl -NsS http://localhost:5174/`,
         id: "seo",
         subsection: true,
         title: "Streaming, crawlers and readers without JavaScript",
-        body: "The first chunk holds the whole first screen: everything the page's `query` or `load` returned is in the HTML. Each resource arrives later as a patch that a script swaps in, so without JavaScript, and for crawlers that do not run it, a resource shows its loading branch. Put what must be indexed or read without scripts (titles, descriptions, the main content) in the page's own data, and keep `resources` for what can wait. `head` is rendered on the server with the page's data. Live data that keeps changing (an SSE feed, a WebSocket) is not a resource: hold the connection in a service the page `provides`, write what arrives into a `SubscriptionRef`, and let components follow it, as `examples/orbit/src/live` does.",
+        body: "The server renders the first screen and `head` with the page's `query` or server-rendered `load`. Use that data for titles, descriptions, main content and anything else that must work without scripts. Keep `resources` for optional content like the trail report.\n\nThe server can include a fresh result in the first screen. If it sends `loading` instead, browsers and crawlers without JavaScript keep seeing `loading`. A late `ready` or `error` patch arrives in a `<template>` that a script must insert. Even a fast query can arrive late. Render [native forms and their feedback](/docs/actions#action-failures) outside `ui.stream`.\n\nLive data that keeps changing (an SSE feed, a WebSocket) is not a resource: hold the connection in a service the page `provides`, write what arrives into a `SubscriptionRef`, and let components follow it, as `examples/orbit/src/live` does.",
       },
       {
         id: "public-cache",
@@ -284,10 +270,22 @@ export const titleEndpoint = Query.endpoint(Title, {
       {
         id: "mount-the-query",
         subsection: true,
-        title: "Mount a read on the server",
-        body: "In `src/entry.server.ts`, provide the real implementation in `reads` (swap the hardcoded string for a database call when you're ready). During SSR, the router invokes `reads` directly in-process. When a visitor navigates later in the browser, `queryRoute` answers the same query over HTTP. Mounting on `/_data` leaves unrelated paths untouched so document requests keep flowing to `render`.",
+        title: "Serve the query over HTTP",
+        body: "In the manual entry from [Server rendering](/docs/server-rendering#handle-a-request), use `createServerEntry` to handle both documents and the query endpoint. SSR calls the service directly. The browser calls the same service over HTTP. In a starter with generated entries, export `queries` from `src/app.ts` and `services` from `src/app.server.ts` instead.",
         file: "src/entry.server.ts",
-        code: serverEntry(true),
+        code: `import { Effect } from "effect"
+import { createServerEntry } from "@adeptus/core/server"
+import { app } from "./app"
+import { Title, titleEndpoint } from "./title"
+
+const reads = Title.toLayer(() => Effect.succeed("Trail notes"))
+const options = {
+  queries: [titleEndpoint],
+  requestLayer: () => reads,
+  scriptNonce: import.meta.env.PROD,
+}
+const entry = createServerEntry(app, options)
+export const { render, handleRequest, apiPrefixes, pages, dispose } = entry`,
       },
       {
         id: "connect-the-browser",
@@ -311,10 +309,55 @@ curl -i http://localhost:5174/_data/title
 curl -i http://localhost:5174/_data/missing`,
       },
       {
+        id: "live-events",
+        title: "Stream live events with Effect",
+        body: "A page resource settles once. For repeated updates, expose an Effect `Stream` through `HttpApiSchema.StreamSse`. This public example sends two typed updates and closes. Effect encodes each update as JSON in a message event. The `keepAlive` interval adds comments on long connections.",
+        file: "src/app.server.ts",
+        code: `import { Effect, Layer, Schema, Stream } from "effect"
+import { HttpServer } from "effect/http"
+import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
+
+const Update = Schema.Struct({ text: Schema.String, done: Schema.Boolean })
+const report = HttpApiEndpoint.get("report", "/api/report", {
+  success: HttpApiSchema.StreamSse({ data: Update, keepAlive: "15 seconds" }),
+})
+const api = HttpApi.make("trails").add(HttpApiGroup.make("live").add(report))
+const handlers = HttpApiBuilder.group(api, "live", group =>
+  group.handle("report", () => Effect.succeed(Stream.make(
+    { text: "Reading trail conditions", done: false },
+    { text: "Trail open", done: true },
+  ))),
+)
+export const routes = HttpApiBuilder.layer(api).pipe(
+  Layer.provide(handlers),
+  Layer.provide(HttpServer.layerServices),
+)`,
+        callout: {
+          kind: "warning",
+          body: "A feed GET can arrive cross-site or repeat after a disconnect. The form action origin check does not apply. Start work in an authorized form action. Validate the host and origin for private browser feeds and authorize every subscription, including reconnects. Browsers can omit `Sec-Fetch-Site` on LAN HTTP requests. Use trusted HTTPS to test private feeds rather than relaxing the origin check.",
+        },
+      },
+      {
+        id: "connect-routes",
+        subsection: true,
+        title: "Connect the routes to the entry",
+        body: 'With a generated entry, exporting `routes` above is enough. With the manual entry in this guide, import and pass the Layer as shown below. Use `Layer.mergeAll` to combine HTTP routes. Read services from `appLayer` or `requestLayer` inside the handler. If registration itself needs a service, supply it with `Layer.provide`. Exact queries win first. The HTTP router owns `/api` and `/_data`, including unknown paths. To use a custom prefix, export `apiPrefixes` beside `routes` or pass it to `createServerEntry`. Include every prefix the router should handle.\n\nRun `curl -N http://localhost:5174/api/report` to see the messages. An open stream can [keep an old server entry alive during a Vite reload](/docs/directory-structure#server-reloads). In the browser, close EventSource on the final update and when the page closes. For named events and resumable IDs use `events` instead of `data` and read `request.headers["last-event-id"]`. The [live events guide](https://github.com/adeptus-org/adeptus/blob/main/packages/adeptus/skills/adeptus-fullstack/references/live-events.md) shows how to start on a button click or automatically when a `Page.ref` mounts in the browser. In both cases a page service owns the connection and a component draws the updates. The same guide ships in `node_modules/@adeptus/core/skills/adeptus-fullstack/references/live-events.md`.',
+        file: "src/entry.server.ts · replace entry",
+        code: `import { routes } from "./app.server"
+
+const entry = createServerEntry(app, { ...options, routes })`,
+      },
+      {
+        id: "layout-feed",
+        subsection: true,
+        title: "Refresh a layout query from a live feed",
+        body: "A job can finish after the reader leaves its page. For a sidebar shared across pages, listen in the layout’s `provides` layer to a separate feed that sends the current version on each connection and a new version whenever a job starts or finishes. Call `ReportList.invalidate({})` there to refresh the list.\n\nThe layer also runs during SSR. Fork the listener with `Effect.forkScoped` and wait inside that fiber for a `Deferred` that the layout’s `Page.ref` completes in the browser. This keeps `EventSource` out of server rendering and closes it when the layout goes away. See the [layout feed example](https://github.com/adeptus-org/adeptus/blob/main/packages/adeptus/skills/adeptus-fullstack/references/live-events.md#refresh-a-layout-query-from-a-live-feed).",
+      },
+      {
         id: "endpoint-errors",
         subsection: true,
         title: "Map failures and paths explicitly",
-        body: "Endpoint paths must be static and same-origin. By default `routerPlugin()` reserves `/api` and `/_data` before checking static files (passing `apiPrefixes` replaces those defaults). A declared query error answers with the status its schema's `httpApiStatus` annotation gives, or 422 without one (see [Status codes](#status-codes)), while network or decode errors go through `onTransportError`. Query endpoints accept `GET` and `HEAD` only. Handle writes through [server actions](/docs/actions#bind-native-post).",
+        body: "Endpoint paths must be static and same-origin. By default `routerPlugin()` reserves `/api` and `/_data` before checking static files (passing `apiPrefixes` replaces those defaults). A declared query error answers with the status its schema's `httpApiStatus` annotation gives, or 422 without one (see [Status codes](/docs/server-rendering#status-codes)), while network or decode errors go through `onTransportError`. Query endpoints accept `GET` and `HEAD` only. Handle writes through [server actions](/docs/actions#bind-native-post).",
       },
       {
         id: "existing-api",
@@ -591,6 +634,49 @@ it.effect("keeps the list until the notes arrive", () =>
     yield* TestClock.adjust("500 millis")
     yield* Fiber.join(task)
     expect((yield* router.state).screen.href).toBe("/trails/Calima")
+  }),
+)`,
+      },
+      {
+        id: "interrupt-navigation",
+        subsection: true,
+        title: "Interrupt a pending navigation",
+        demo: "history",
+        body: "Start on A and open C while B is still loading. Press Back to see whether B entered history. Switch between When ready and Immediate to compare the two policies in an in-memory router.\n\nThe test below controls the order of events. The first `Deferred` signals that page B has started loading. The second holds its response until C has opened. Now you can check both the screen and the Back destination without guessing how long to wait.",
+        file: "test/history.test.ts",
+        code: `import { Deferred, Effect, Fiber, Option, Schema } from "effect"
+import { expect, it } from "@effect/vitest"
+import { Testing } from "@adeptus/core/testing"
+import { App, Page } from "@adeptus/core/web"
+
+it.effect("keeps B out of history when C interrupts it", () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const page = Page.define({
+      path: "/:slug",
+      params: { slug: Schema.String },
+      load: ({ params }) => Effect.gen(function* () {
+        if (params.slug === "b") {
+          yield* Deferred.succeed(started, undefined)
+          yield* Deferred.await(release)
+        }
+        return params.slug
+      }),
+      view: (page, { el }) => el("h1", {}, page.data),
+    })
+    const app = App.define({ pages: [page] })
+    const router = yield* Testing.router(app, { url: "/a" })
+    const pending = yield* Effect.forkChild(Effect.flip(router.navigate("/b")))
+    yield* Deferred.await(started)
+    expect((yield* router.state).screen.href).toBe("/a")
+
+    yield* router.navigate("/c")
+    yield* Deferred.succeed(release, undefined)
+    expect((yield* Fiber.join(pending))._tag).toBe("NavigationAborted")
+    expect((yield* router.state).screen.href).toBe("/c")
+    const previous = yield* router.urlAt(-1)
+    expect(Option.map(previous, url => url.pathname)).toEqual(Option.some("/a"))
   }),
 )`,
       },

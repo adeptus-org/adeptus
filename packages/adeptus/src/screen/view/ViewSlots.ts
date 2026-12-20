@@ -1,4 +1,4 @@
-import { Clock, Effect, Match, MutableRef, Option, Predicate } from "effect"
+import { Duration, Effect, Match, MutableRef, Option, Predicate } from "effect"
 import type { RouteId } from "../../core/Ids"
 import { ViewUnavailable } from "../../core/errors"
 import { ModuleLoadedHook } from "../../core/journal/Writer"
@@ -51,20 +51,19 @@ const lazySlot = <Props>(routeId: RouteId, input: Lazy<View<Props> | Draw<Props>
     acquire,
     ({ promise }) =>
       Effect.gen(function* () {
-        const started = yield* Clock.currentTimeMillis
-        const given = yield* Effect.tryPromise({ try: () => promise, catch: unavailable }).pipe(
+        const [duration, given] = yield* Effect.tryPromise({ try: () => promise, catch: unavailable }).pipe(
           Effect.filterOrFail(
             isViewLike,
             (view) => new ViewUnavailable({ routeId, reason: `the module gave ${typeof view}, not a view` }),
           ),
+          Effect.timed,
         )
         const view = viewOf<Props>(given)
         const firstLoad = Option.isNone(MutableRef.get(loaded))
         MutableRef.set(loaded, Option.some(view))
         if (firstLoad) {
-          const now = yield* Clock.currentTimeMillis
           const recordLoaded = yield* ModuleLoadedHook
-          yield* recordLoaded(routeId, Math.max(0, now - started))
+          yield* recordLoaded(routeId, Duration.toMillis(duration))
         }
         return view
       }),

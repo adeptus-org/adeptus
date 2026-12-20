@@ -2,7 +2,7 @@ import * as Cache from "@adeptus/core/cache"
 import { marketReads } from "./data.server"
 
 // Server-only services. This module never reaches the browser.
-/** The Coinbase reads, built once for the server: its HTTP client and the three queries. */
+/** The Coinbase reads, built once per server entry: its HTTP client and the three queries. */
 export const appLayer = marketReads
 
 export const options = {

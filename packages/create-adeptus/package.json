@@ -1,6 +1,6 @@
 {
   "name": "create-adeptus",
-  "version": "0.2.0",
+  "version": "0.6.0",
   "description": "Create an Adeptus app, static site, SPA or Cloudflare Worker.",
   "keywords": [
     "adeptus",
@@ -31,6 +31,6 @@
     "access": "public"
   },
   "engines": {
-    "node": ">=22.18.0"
+    "node": ">=22.18.0 <26 || >=26.15.1"
   }
 }

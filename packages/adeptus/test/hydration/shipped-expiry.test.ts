@@ -195,13 +195,17 @@ it.effect.each([
         Effect.map(Cache.Cache, (base): CacheShape => ({
           ...base,
           claim: (...args) => Effect.andThen(slow("claim"), base.claim(...args)),
-          adopt: (...args) =>
-            Effect.andThen(
-              Effect.sync(() => {
-                calls.adopt++
-              }),
-              Effect.andThen(slow("adopt"), base.adopt(...args)),
-            ),
+          reserve: (...args) =>
+            Effect.map(base.reserve(...args), (reservation) => ({
+              ...reservation,
+              adopt: (...args) =>
+                Effect.andThen(
+                  Effect.sync(() => {
+                    calls.adopt++
+                  }),
+                  Effect.andThen(slow("adopt"), reservation.adopt(...args)),
+                ),
+            })),
         })),
       ).pipe(Layer.provide(Cache.none))
       const ports = yield* Layer.build(Store.ports(adapter))

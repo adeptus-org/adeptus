@@ -1,6 +1,7 @@
 import { Context, Data, Effect, Layer } from "effect"
 import type { Fiber, Option } from "effect"
 import type { DataKey, ScreenId } from "../Ids"
+import type { AnyRouteQuery } from "../query/RouteQuery"
 import type { Hydrate } from "./firstscreen/Shipped"
 import type { Chain, MountedRoute } from "../route/Route"
 import type { CacheRead } from "../store/Store"
@@ -12,7 +13,14 @@ import type { LoadErrorData } from "./screen/State"
 export interface ServerRender {
   readonly prepared: Chain
   readonly given: ReadonlyMap<MountedRoute, Context.Context<never>>
-  readonly onResourceStarted: (key: DataKey, answer: Fiber.Fiber<CacheRead, LoadErrorData>) => void
+  readonly resourceStarted: (
+    key: DataKey,
+  ) => { readonly asked: AnyRouteQuery; readonly fiber: Fiber.Fiber<CacheRead, LoadErrorData> } | undefined
+  readonly onResourceStarted: (
+    key: DataKey,
+    asked: AnyRouteQuery,
+    answer: Fiber.Fiber<CacheRead, LoadErrorData>,
+  ) => void
   readonly onScreenReads: (screenId: ScreenId, reads: ReadonlyArray<LevelRead>) => void
 }
 

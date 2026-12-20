@@ -392,6 +392,7 @@ it.effect("an inspection times a component's redraws on the app's clock", () =>
     inspection.recordComponentRedraw(element)
     inspection.recordComponentRedraw(element)
     expect(inspection.getComponentRedrawStats(element)).toEqual({ total: 2, perSecond: 2, lastAt: 5000 })
+    yield* TestClock.setTime(0)
     yield* TestClock.adjust("2 seconds")
     expect(inspection.getComponentRedrawStats(element)).toEqual({ total: 2, perSecond: 0, lastAt: 5000 })
   }),

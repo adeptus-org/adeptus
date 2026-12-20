@@ -18,6 +18,7 @@ export interface RouterJournal {
   readonly enabled: boolean
   /** Explicit local DevTools opt-in for enhanced server form timings. */
   readonly actionTimings?: boolean
+  readonly queryTimings?: boolean
   readonly record: (event: RouterEvent) => void
   /** Reads the events a server's render carried in its page (`ServerPayload.journal`),
    * each encoded: the journals made here read them (`Journal.decodeShipped`). One

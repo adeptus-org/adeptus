@@ -1,7 +1,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { expect, expectTypeOf, it } from "@effect/vitest"
-import { Journal, Query, Route, Router, type ErrorOf } from "../../src"
+import { Journal, Query, Replay, Route, Router, type ErrorOf } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { DataKey, RunId } from "../../src/core/Ids"
 import { ServerRouter } from "../../src/server"
@@ -17,61 +17,64 @@ const url = "https://ssr.test/"
 const shell = DocumentShell.layer("<html><body><main><!--router-view--></main><!--router-tail--></body></html>")
 const decode = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))
 
-it.effect.each(["private", "encoded", "defect"] as const)(
-  "ships only public metadata about loader failures (%s)",
-  (kind) =>
-    Effect.gen(function* () {
-      const journal = yield* Journal.make()
-      const failure = { code: "missing", detail: "internal-diagnostic" }
-      const page = Route.define({
-        id: "page",
-        ssr: true,
-        dataSchema: Schema.String,
-        ...(kind === "encoded" && { errorSchema: Schema.Struct({ code: Schema.String }) }),
-        load: (): Effect.Effect<string, { readonly code: string }> =>
-          kind === "defect" ? Effect.die(new Error(failure.detail)) : Effect.fail(failure),
-      })
-      const site = WebRouter.define({
-        router: routerOf([{ path: "/", route: page }]),
-        pages: {
-          page: { views: { ready: Page.template(page, (_, ui) => ui.el("p", {}, "unreachable")) } },
-        },
-      })
-      const handle = served(ServerRouter.handler(site, { includeJournal: true }), shell)
-      const response = yield* handle(new Request(url)).pipe(
-        Effect.provide(headless),
-        Effect.provideService(Journal.RouterJournal, journal),
-      )
-      const text = payloadText(yield* Effect.promise(() => response.text()))
-      const payload = decode(text)
-      expect(text).not.toContain(failure.detail)
-      expect(payload.journal).toContainEqual(
-        expect.objectContaining({ _tag: "LoaderEnded", origin: "server", outcome: "failure" }),
-      )
-      expect(yield* journal.events).toContainEqual(
-        expect.objectContaining({ _tag: "LoaderEnded", cause: expect.any(Array) }),
-      )
-      if (kind === "encoded")
-        expect(payload.entries[0]?.result).toEqual({ _tag: "Failure", error: { code: "missing" } })
-      if (kind === "defect") expect(payload.entries[0]?.result).toEqual({ _tag: "Defect" })
-    }),
+const detail = "internal-diagnostic"
+it.effect.each([
+  { kind: "private", failure: Effect.fail({ code: "", detail }), results: [{ _tag: "Defect" }] },
+  {
+    kind: "encoded",
+    failure: Effect.fail({ code: "missing", detail }),
+    results: [{ _tag: "Failure", error: { code: "missing" } }],
+  },
+  { kind: "defect", failure: Effect.die(new Error(detail)), results: [{ _tag: "Defect" }] },
+])("ships only public metadata about loader failures ($kind)", ({ failure, results }) =>
+  Effect.gen(function* () {
+    const journal = yield* Journal.make()
+    const page = Route.define({
+      id: "page",
+      ssr: true,
+      load: { success: Schema.String, error: Schema.Struct({ code: Schema.NonEmptyString }), run: () => failure },
+    })
+    const site = WebRouter.define({
+      router: routerOf([{ path: "/", route: page }]),
+      pages: {
+        page: { views: { ready: Page.template(page, (_, ui) => ui.el("p", {}, "unreachable")) } },
+      },
+    })
+    const handle = served(ServerRouter.handler(site, { includeJournal: true }), shell)
+    const response = yield* handle(new Request(url)).pipe(
+      Effect.provide(headless),
+      Effect.provideService(Journal.RouterJournal, journal),
+    )
+    const text = payloadText(yield* Effect.promise(() => response.text()))
+    const payload = decode(text)
+    expect(text).not.toContain(detail)
+    expect(payload.journal).toContainEqual(
+      expect.objectContaining({ _tag: "LoaderEnded", origin: "server", outcome: "failure" }),
+    )
+    expect(yield* journal.events).toContainEqual(
+      expect.objectContaining({ _tag: "LoaderEnded", cause: expect.any(Array) }),
+    )
+    expect(payload.entries.map(({ result }) => result)).toEqual(results)
+  }),
 )
 
 it.effect("uses the public error codec for domain failures and sends redirects as HTTP", () =>
   Effect.gen(function* () {
-    const failure = { dataSchema: Schema.Never, errorSchema: Schema.String }
+    const failure = { success: Schema.Never, error: Schema.String }
     // @ts-expect-error The declared failure codec must agree with the loader.
-    Route.define({ id: "invalid", ssr: true, ...failure, load: () => Effect.fail(42) })
+    Route.define({ id: "invalid", ssr: true, load: { ...failure, run: () => Effect.fail(42) } })
     const page = Route.define({
       id: "page",
       ssr: true,
-      dataSchema: Schema.Never,
-      errorSchema: Schema.String,
-      load: ({ url }) =>
-        Effect.gen(function* () {
-          if (url.search) return yield* Route.redirect("/other")
-          return yield* Effect.fail("missing")
-        }),
+      load: {
+        success: Schema.Never,
+        error: Schema.String,
+        run: ({ url }) =>
+          Effect.gen(function* () {
+            if (url.search) return yield* Route.redirect("/other")
+            return yield* Effect.fail("missing")
+          }),
+      },
     })
     expectTypeOf<ErrorOf<typeof page>>().toEqualTypeOf<string>()
     const site = WebRouter.define({
@@ -118,7 +121,15 @@ it("keeps app values, private keys, service names and trace fields out of an SSR
       { ...fields, seq: 2, _tag: "LoaderEnded", key: privateKey, data: secret, outcome: "success", millis: 42 },
       { ...fields, seq: 3, _tag: "ScopeChanged", action: "opened", services: [secret] },
       { ...fields, seq: 4, _tag: "GuardEvaluated", href: "/", outcome: "redirect", target: secret },
-      { ...fields, seq: 5, _tag: "CacheHit", stale: false, key: publicKey },
+      {
+        ...fields,
+        seq: 5,
+        _tag: "CacheHit",
+        stale: false,
+        key: publicKey,
+        data: secret,
+        seed: { query: secret, lifetime: { freshFor: 10, usableFor: null } },
+      },
       {
         ...fields,
         seq: 6,
@@ -148,13 +159,15 @@ it.effect("adopts an SSR Effect loader in memory while persisting only the query
     const layout = Route.define({
       id: "parent",
       ssr: true,
-      dataSchema: Schema.String,
-      key: () => "parent",
-      load: () =>
-        Effect.sync(() => {
-          reads++
-          return "memory-only-value"
-        }),
+      load: {
+        success: Schema.String,
+        key: () => "parent",
+        run: () =>
+          Effect.sync(() => {
+            reads++
+            return "memory-only-value"
+          }),
+      },
     })
     const name = Query.define("ssr-boundaries/name", {
       success: Schema.String,
@@ -174,8 +187,18 @@ it.effect("adopts an SSR Effect loader in memory while persisting only the query
     const hydrate = decode(payloadText(yield* Effect.promise(() => response.text())))
     expect(hydrate.entries).toHaveLength(2)
     yield* Effect.gen(function* () {
-      const router = yield* Router.make({ routes: site.tree, hydrate })
+      const journal = yield* Journal.make()
+      const router = yield* Router.make({ routes: site.tree, hydrate }).pipe(
+        Effect.provideService(Journal.RouterJournal, journal),
+      )
       yield* router.firstScreen
+      const replay = yield* Replay.initial({ start: "/", events: yield* journal.events }, "test")
+      expect(replay.hydrate.entries.map((entry) => entry.result)).toEqual(
+        expect.arrayContaining([
+          { _tag: "Success", value: "memory-only-value" },
+          { _tag: "Success", value: "durable-value" },
+        ]),
+      )
       expect(router.snapshot().screen).toMatchObject({ _tag: "Ready", layouts: [{ data: "memory-only-value" }] })
       expect(reads).toBe(1)
       const kv = yield* KeyValueStore.KeyValueStore
@@ -200,16 +223,18 @@ it.effect("checks once before a server load and reuses the decision without repo
     const page = Route.define({
       id: "checked",
       ssr: true,
-      dataSchema: Schema.String,
       guard: () =>
         Effect.sync(() => {
           order.push("check")
         }),
-      load: () =>
-        Effect.sync(() => {
-          order.push("load")
-          return "ready"
-        }),
+      load: {
+        success: Schema.String,
+        run: () =>
+          Effect.sync(() => {
+            order.push("load")
+            return "ready"
+          }),
+      },
     })
     const site = WebRouter.define({
       router: routerOf([{ path: "/", route: page }]),

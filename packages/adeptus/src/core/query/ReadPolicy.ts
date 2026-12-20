@@ -25,11 +25,20 @@ export interface Read {
   /** The inputs observed by this very response, possibly through other queries. */
   readonly inputs: ReadonlyArray<string>
   readonly keep: boolean
+  /** Revision replaced by the first load in this chain, if any. */
+  readonly previous?: string | undefined
   readonly version: string
   readonly lifetime: Lifetime
   /** When `lifetime` was told, by this machine's clock. */
   readonly at: number
 }
+
+/** Only the observations travel with a failed producer. Every reader that
+ * recovers the failure depends on them, even if it joined after they were made. */
+export class FailedInputs extends Context.Service<
+  FailedInputs,
+  { readonly noStore: boolean; readonly names: ReadonlyArray<string>; readonly reads: ReadonlyMap<string, Read> }
+>()("adeptus/FailedInputs") {}
 
 /** Every timed invocation provides fresh collectors. Child fetches inherit them
  * until a nested Store read starts its own attempt. Direct calls have no Store. */
@@ -38,6 +47,8 @@ export class QueryAttempt
     QueryAttempt,
     {
       readonly reads: Ref.Ref<ReadonlyMap<string, Read>>
+      /** Names without a committed result, in addition to versioned inputs. */
+      readonly recovered: MutableRef.MutableRef<ReadonlyArray<string>>
       readonly remote: Ref.Ref<Option.Option<Freshness>>
     }
   >()("adeptus/QueryAttempt") {}

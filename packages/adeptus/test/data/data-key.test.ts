@@ -117,6 +117,7 @@ it("uses the event's key type across the writer, the store and cache mutations",
   expectTypeOf<Parameters<Store.StoreShape["read"]>[0]>().toEqualTypeOf<Key>()
   expectTypeOf<Store.CacheKey<number>["name"]>().toEqualTypeOf<Key>()
   expectTypeOf<typeof Journal.LoaderEnded.Type.key>().toEqualTypeOf<Key>()
+  expectTypeOf<typeof Journal.LoadJoined.Type.key>().toEqualTypeOf<Key>()
   expectTypeOf<typeof Journal.CacheHit.Type.key>().toEqualTypeOf<Key>()
   expectTypeOf<ReturnType<typeof settings.keyOf>>().toEqualTypeOf<Key | null>()
 })

@@ -6,12 +6,12 @@ Use headless controls inside Adeptus templates. Each component exposes a scoped 
 
 | `@adeptus/ui` | `@ui-sdk/core`        | `@adeptus/core` | `effect` |
 | ------------- | --------------------- | --------------- | -------- |
-| 0.2.0         | 0.1.0-beta.25 (exact) | 0.2.0           | ^4.2.0   |
+| 0.6.0         | 0.1.0-beta.25 (exact) | 0.6.0           | ~4.2.0   |
 
 Install the controls alongside Adeptus and Effect.
 
 ```sh
-npm install effect@^4.2 @adeptus/core@0.2.0 @adeptus/ui@0.2.0
+npm install effect@~4.2.0 @adeptus/core@0.6.0 @adeptus/ui@0.6.0
 ```
 
 Import a control from its subpath, for example `import { Switch } from "@adeptus/ui/switch"`. Create the handle with `Switch.make` in a scoped service, then render `Switch.Root` and `Switch.Thumb` inside the handle’s `render` callback. Every `make` takes a required `id`: the server and the browser draw the parts with it, so give each control on a page its own fixed ID, such as `Switch.make({ id: "compact" })`.
@@ -19,6 +19,8 @@ Import a control from its subpath, for example `import { Switch } from "@adeptus
 Every control also has `local`, for a control owned by a single component: allocate `Switch.local({ id, checked })`, `Dialog.local({ id, open: false })` or `Tabs.local({ id, value })` in `Page.component`'s `state` initializer. Give each live control a distinct DOM ID that is stable across SSR and hydration. Draw the parts inside `render`, passing the current value and change callback, and update your state from the callback: a local control redraws only when its component does, so control every value it changes. The control starts when its first part mounts and releases its observers once none is mounted. A new component key creates a fresh instance. Use `.make` for a service-owned control with an explicit Effect scope and a `tick` subscription. A `make` control redraws only where a `Page.component` follows its tick, as in `follows: () => ({ invite: invite.tick })`; when it changes on the page and nothing draws it again within a second, it logs a warning naming its id.
 
 A callback such as `onCheckedChange` or `onOpenChange` may return an Effect instead of running one: return `ui.state.update(…)` or `SubscriptionRef.set(…)` directly. The control runs it at once on a fiber of its own, with the services of whoever created it (the scope of `make`, or the page that draws a `local` control), and interrupts it when the control goes away. An action, such as a Menu's `onAction` or a Close part's `action`, may return an Effect too: the part stays pending until it ends, and a failure keeps it open with the error in its state.
+
+When the URL controls a drawer, pass the decoded state to `sheet.render({ open, onOpenChange }, draw)` and update the URL in `onOpenChange`. You can omit `Drawer.Trigger`. Render `Drawer.Title` and `Drawer.Close` inside `Drawer.Content` so the drawer has a name and a way to dismiss it.
 
 ## Style a switch
 
@@ -97,6 +99,8 @@ For any other part, locate its `data-slot` in the browser's Elements panel and w
 
 A control that holds a value, such as a switch, checkbox, radio group, select, slider or segmented control, has a hidden native input part (`Input`, `FormInput` or `HiddenInput`) that carries its `name` and current value into the form's `FormData`. Give the control a `name` and draw that part inside the `<form>`, next to the visible parts.
 
+For `SegmentedControl`, `RadioGroup` and `Rating`, draw one `Input` per option with the same `slotProps.value` as its visible radio. The server checks the radio selected by `render({ value }, draw)`, so a native submission sends that value even before hydration.
+
 ```ts
 const newsletter = Switch.local({ id: "newsletter", name: "newsletter", checked: false })
 // Inside a form, within newsletter.render({ checked, onCheckedChange }, () => …)
@@ -162,7 +166,7 @@ Each control is a subpath, such as `@adeptus/ui/select`, and its parts are funct
 | `DatePicker`       | Clear `button`, Content, Day, Grid `div`, Heading `h3`, HiddenInput `input`, Hint `div`, Input `input`, MonthSelect `select`, Next `button`, Preset `button`, Previous `button`, Root `div`, Trigger `button`, Viewport, Week `div`, Weekday `div`, Weekdays `div`, YearSelect `select`                                                                                                                                                    |
 | `Dialog`           | Backdrop, Close `button`, Content, Description `p`, Shortcut `kbd`, Title `h2`, Trigger `button`, Viewport                                                                                                                                                                                                                                                                                                                                 |
 | `Drawer`           | Backdrop, Close `button`, Content, Description `p`, Handle `div`, Outlet `div`, Shortcut `span`, Title `h3`, Trigger `button`, Viewport                                                                                                                                                                                                                                                                                                    |
-| `Field`            | Control `input`, Description `p`, Error `div`, Label `label`, Root `div`                                                                                                                                                                                                                                                                                                                                                                   |
+| `Field`            | Control `input`, Description `p`, Error, Label `label`, Root `div`                                                                                                                                                                                                                                                                                                                                                                         |
 | `FieldGroup`       | Group `div`                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `FieldSet`         | Description `p`, Legend `legend`, Set `fieldset`                                                                                                                                                                                                                                                                                                                                                                                           |
 | `FileInput`        | Dropzone `div`, Input `input`, Item `div`, ItemRemove, List `div`, Root `div`, Trigger `button`                                                                                                                                                                                                                                                                                                                                            |

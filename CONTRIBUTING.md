@@ -12,6 +12,14 @@ npm run check
 npm run test:memory
 ```
 
+The Adeptus skills in the workspace link to the package sources. Edit the files under `packages/*/skills/`. Run `npm run check:agents` to compile the examples. After building the framework, `npm run qa:first-site` installs the core archive in a clean npm project, runs skill setup twice, and builds and browses the shipped example.
+
+For a discovery evaluation, generate a fresh app with the packed starter outside the repository, install dependencies and open a new agent session there. Give it only this brief.
+
+> Build a responsive product catalog with search, shareable product details, favorites and a shopping cart. Verify the main shopping journey.
+
+Record the agent and version, which skills it opened without prompting, whether it used typed links and scoped state, and what it actually verified. Test a deep link, Back, cart persistence across sibling pages and a narrow viewport. Repeat in a fresh directory per agent. Passing the archive checks proves the skills are discoverable on disk. Record agent selection separately.
+
 The Effect skills in `.agents/skills/` and `.claude/skills/` are the same files. `npx skills install` restores both from `skills-lock.json`: `.agents/skills/` is the shared location for coding agents and `.claude/skills/` is where Claude Code looks. Update them with `npx skills update`, not by hand.
 
 `npm run check` starts by checking the formatting: run `npm run fmt` to apply it. The formatter (oxfmt, through `vp fmt`) skips the files that scripts write (see `fmt.ignorePatterns` in `vite.config.ts`), and the one commit that formatted the whole repository is listed in `.git-blame-ignore-revs`, so `git blame` looks past it once you run `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
@@ -20,7 +28,7 @@ Add a regression test for a fix. Include a type test for changes to the TypeScri
 
 Pull requests and pushes to `main` run [verification](.github/workflows/check.yml) with read-only repository access, in two tiers. A pull request runs the build, types and tests, every browser job, the package job and the starters on Linux with Node 22; a newer push cancels its older run. Browser jobs cover the documentation, Market, Playground, Orbit, Weather and Supply. The package job builds and tests the distribution archives and runs the starters on the current Node. The Playground's navigation e2e runs in Chromium and WebKit. Pushes to `main`, release tags and manual runs add Firefox to that e2e, the package tests on Windows and the starters on Node 26, macOS and Windows; the Windows jobs report without blocking until they have run green once. Its last job, **CI passed**, fails when any other job failed or was cancelled. It is the check the `main` ruleset requires before a pull request merges, so a new job joins its `needs`. The browser suites stay on Linux, for the reasons at the head of the workflow. None of those jobs deploys a Worker or publishes a package. Keep credentials, personal configurations and generated bundles out of pull requests.
 
-The router's concurrency is also checked on models. [Models](.github/workflows/models.yml) runs the TLA+ models in `specs/` with a pinned TLC and the tear model tests in `tear/` on Bun, every Monday, and from verification on every pull request and push to `main` that changes `specs/`, `tear/`, `packages/adeptus/src/core/router/` or `packages/adeptus/src/cache/`, so a failing model blocks the merge. Run them locally with `npm run qa:specs` (TLC through `TLA2TOOLS=path/to/tla2tools.jar` and Java 11 or newer, or `everystate` on PATH) and `npm ci --prefix tear && npm run qa:tear` (Bun on PATH). [specs/README.md](specs/README.md) and [tear/README.md](tear/README.md) say what each model promises. When a change to the router breaks a model, change the model with it and say why in the pull request.
+The router's concurrency is also checked on models. [Models](.github/workflows/models.yml) translates the PlusCal sources in `specs/` with `everystate pcal`, checks the TLA+ models with a pinned TLC and the tear model tests in `tear/` on Bun, every Monday, and from verification on every pull request and push to `main` that changes `specs/`, `tear/`, the router or the cache and store in `packages/adeptus/src/`, so a failing model blocks the merge. Run them locally with `npm run qa:specs` (with `everystate` on PATH for generation and checking, optionally setting `TLA2TOOLS=path/to/tla2tools.jar` to check with TLC) and `npm ci --prefix tear && npm run qa:tear` (Bun on PATH). [specs/README.md](specs/README.md) and [tear/README.md](tear/README.md) say what each model promises. When a change to the router breaks a model, change the model with it and say why in the pull request.
 
 ## Release process
 

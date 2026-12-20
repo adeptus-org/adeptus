@@ -1,3 +1,4 @@
+import { version } from "./version"
 import type { Article } from "./article-model"
 
 export const interfaces: ReadonlyArray<Article> = [
@@ -127,12 +128,12 @@ export const watchWidth = Page.ref<HTMLDivElement>()(element =>
       {
         id: "install-ui",
         title: "Install the UI package",
-        body: "The `app` and `spa` starters already install `@adeptus/ui` as a development dependency for DevTools. To ship controls in your pages, install it as a regular dependency at the same version as `@adeptus/core`. Its peers are `@adeptus/core` and `effect`, and it shares your app's copies of both. You can pull a single control from its own subpath like `@adeptus/ui/switch`, or import several from `@adeptus/ui`.",
+        body: "The `app`, `spa` and `cloudflare` starters already install `@adeptus/ui` in `dependencies`. In other projects, install it at the same version as `@adeptus/core`. Its peers are `@adeptus/core` and `effect`, and it shares your app's copies of both. You can pull a single control from its own subpath like `@adeptus/ui/switch`, or import several from `@adeptus/ui`.",
         file: "Terminal",
-        code: `npm install @adeptus/ui`,
+        code: `npm install --save-prod --save-exact @adeptus/ui@${version}`,
         callout: {
           kind: "warning",
-          body: "`@adeptus/ui` is experimental. Each control's state, ARIA, focus and keys come from `@ui-sdk/core`, a third-party Apache-2.0 library still in beta, pinned to one exact version (0.1.0-beta.25 in 0.2.0). `@adeptus/ui` chooses each part's element, wires it into templates and ties its lifetime to a `Scope`. Expect breaking changes until the SDK reaches 1.0.",
+          body: "`@adeptus/ui` is experimental. Each control's state, ARIA, focus and keys come from `@ui-sdk/core`, a third-party Apache-2.0 library still in beta, pinned to one exact version (0.1.0-beta.25). `@adeptus/ui` chooses each part's element, wires it into templates and ties its lifetime to a `Scope`. Expect breaking changes until the SDK reaches 1.0.",
         },
       },
       {
@@ -287,7 +288,7 @@ export const Invite = Page.component({
         id: "form-controls",
         subsection: true,
         title: "Submit a control with a form",
-        body: 'A control that holds a value has a hidden native input part (`Input`, `FormInput` or `HiddenInput`) that carries its `name` and value into the form\'s `FormData`. Give the control a `name` and draw that part inside the form: a checked `Switch.make({ id: "newsletter", name: "newsletter" })` with `Switch.Input(ui, toggle)` in the form submits `newsletter=on`. The package README lists every control\'s parts and the element each one draws.',
+        body: 'A control that holds a value has a hidden native input part (`Input`, `FormInput` or `HiddenInput`) that carries its `name` and value into the form\'s `FormData`. Give the control a `name` and draw that part inside the form: a checked `Switch.make({ id: "newsletter", name: "newsletter" })` with `Switch.Input(ui, toggle)` in the form submits `newsletter=on`. The package README lists every control\'s parts and the element each one draws.\n\nFor `SegmentedControl`, `RadioGroup` and `Rating`, draw one `Input` per option with the same `slotProps.value` as its visible radio. The server checks the selection passed to `render`, so a native form submits that value even without JavaScript.',
       },
       {
         id: "toasts",
@@ -304,7 +305,7 @@ export const save = (write: Effect.Effect<void, string>) =>
       {
         id: "available-primitives",
         title: "Available primitives",
-        body: "`@adeptus/ui` includes over 50 unstyled, keyboard-accessible controls that work with SSR and clean up through Effect's `Scope`. Import any of them from `@adeptus/ui/<subpath>` so your bundle only includes what you use.",
+        body: "Import the controls below from `@adeptus/ui/<subpath>`. They ship without a visual theme. The [primitive helpers](/api/ui/primitive) support custom controls.\n\nFor a drawer opened by a URL like `?step=review`, derive `open` from `page.search` and pass it to `sheet.render({ open, onOpenChange }, draw)`. Update the URL in `onOpenChange`. You can omit `Drawer.Trigger` and put `Drawer.Title` and `Drawer.Close` inside `Drawer.Content`.",
         table: {
           headers: ["Category", "Subpaths"],
           rows: [
@@ -342,18 +343,19 @@ export const save = (write: Effect.Effect<void, string>) =>
       {
         id: "install-devtools",
         title: "Set up the inspector",
-        body: "The `app` and `spa` starters already install DevTools and enable it. In another project, install `@adeptus/devtools` and its peer `@adeptus/ui` as development dependencies, at the same version as `@adeptus/core`. Its other peers are `effect` and, for the Vite bridge, Vite 8. If your project already installs `@adeptus/ui` as a regular dependency, keep it there and leave it out of the command below.",
+        body: "The `app`, `spa` and `cloudflare` starters already install DevTools and enable it. In another project, install `@adeptus/devtools` for development and its peer `@adeptus/ui` as a regular dependency, at the same version as `@adeptus/core`. Its other peers are `effect` and, for the Vite bridge, Vite 8. Skip the first command if your project already has `@adeptus/ui` in `dependencies`.",
         file: "Terminal",
-        code: `npm install -D @adeptus/devtools @adeptus/ui`,
+        code: `npm install --save-exact @adeptus/ui@${version}
+npm install -D --save-exact @adeptus/devtools@${version}`,
       },
       {
         id: "vite-bridge",
         subsection: true,
         title: "Add the Vite bridge",
-        body: "In the starter, enable `devtools: true` and restart Vite. The plugin attaches the bridge and mounts the inspector in the generated development entry. If you maintain your own Vite plugin list with `routerPlugin()`, place `devtoolsBridge()` from `@adeptus/devtools/vite` before it.",
+        body: "In a custom project, set `devtools: true` and restart Vite. The starters that include DevTools already set this option. The plugin attaches the bridge and mounts the inspector in the generated development entry. If you maintain your own Vite plugin list with `routerPlugin()`, place `devtoolsBridge()` from `@adeptus/devtools/vite` before it.",
         callout: {
           kind: "warning",
-          body: "Only expose the DevTools bridge on a trusted local dev host. Anyone who can reach it can read traces, trigger navigations in connected tabs, or invalidate cached data.",
+          body: 'The browser inspector requires a secure context. On a LAN address over plain HTTP, the app mounts without DevTools. Show Info messages in the browser console to see the default Effect logger’s `WARN` message. Use HTTPS or localhost for the panel. Keep the HTTP bridge and MCP on loopback. To disable the generated integration and bridge for everyone, set `devtools: false` or wire your own switch, such as `devtools: process.env.ADEPTUS_DEVTOOLS !== "0"`, and restart Vite.',
         },
         file: "vite.config.ts",
         code: `import { defineConfig } from "vite-plus"
@@ -367,7 +369,7 @@ export default defineConfig({
         id: "client-layer",
         subsection: true,
         title: "Mount the panel in development",
-        body: "Skip this step if you use the generated browser entry. For a custom entry, pass the same root selector you gave to `start` and forward `import.meta.hot` so the tab connects to the bridge. Wrapping the layer in `import.meta.env.DEV` keeps the panel out of production.",
+        body: "Skip this step if you use the generated browser entry. For a custom entry, pass the same root selector you gave to `start` and forward `import.meta.hot` so the tab connects to the bridge. Wrapping the layer in `import.meta.env.DEV` keeps the panel out of production. To turn off DevTools in development too, omit `Devtools.layer` here and any separately registered `devtoolsBridge()` in your Vite config.",
         file: "src/entry.client.ts",
         code: `/// <reference types="vite/client" />
 import { Devtools } from "@adeptus/devtools"
@@ -393,7 +395,7 @@ import.meta.hot?.dispose(() => running.dispose())`,
         id: "timeline",
         subsection: true,
         title: "Trace a slow navigation",
-        body: "Open **Timeline**, click a link, select any event, and hit **Isolate chain** to filter down to the exact sequence of operations triggered by that click. You can compare when the URL committed against when the DOM actually updated, and spot streamed resources arriving later.\n\nCheck where each read came from before assuming it hit the network: a fetcher event measures your query code, which may still have been served from the browser's HTTP cache. **Hide** filters the current view; **Mute** excludes future matches from both the panel and exported traces.",
+        body: "Open **Timeline**, click a link, select any event, and hit **Isolate chain** to filter down to the exact sequence of operations triggered by that click. You can compare when the URL committed against when the DOM actually updated, and spot streamed resources arriving later.\n\nIn the [journal](/api/core/journal-events), `LoadJoined` means a reader joined work in progress. Follow its parent operations to find the producer when both used the same journal. `CacheHit` means a retained answer was available. Even when a query runs, the browser's HTTP cache can still serve its request. **Hide** filters the current view; **Mute** excludes future matches from both the panel and exported traces.",
       },
       {
         id: "bridge-check",
@@ -452,7 +454,7 @@ import.meta.hot?.dispose(() => running.dispose())`,
           rows: [
             [
               "**MCP inspection** (`/__adeptus/mcp`)",
-              "`list_tabs`, `get_snapshot`, `get_trace` (with spans & unattributed gaps), `get_chain` (causal parent/child events), `get_bottleneck` (critical path of the last navigation), `get_hydration_report`, `get_console` and `get_dom`.",
+              "`list_tabs`, `get_snapshot`, `get_trace` (with spans & unattributed gaps), `get_chain` (causal parent/child events), `get_bottleneck` (critical path of the last navigation), `get_findings` (Advisor cards), `get_hydration_report`, `get_console` and `get_dom`.",
             ],
             [
               "**Chaos Lab** (`RouterChaos` / MCP)",
@@ -460,7 +462,7 @@ import.meta.hot?.dispose(() => running.dispose())`,
             ],
             [
               "**Session Replay** (`Replay.toVitest`, `export_vitest`)",
-              "Export any recorded `Journal` session directly into runnable Vitest test code.",
+              "Generate a Vitest file from the retained journal to replay navigation against your app. Recordings omit form inputs.",
             ],
             [
               "**Headless SSR & test tracing**",
@@ -498,7 +500,7 @@ import.meta.hot?.dispose(() => running.dispose())`,
         id: "exposure",
         subsection: true,
         title: "Who can reach the bridge",
-        body: "The bridge and the MCP endpoint answer only requests that arrive over loopback, without proxy headers, naming a loopback host, and, from a browser, from a page of the same dev server. Other machines and other origins get `403`, even when Vite listens on the network with `--host`. `adeptus({ devtools: { remoteBridge: true } })` lifts that check: then anyone who reaches the dev server can read the app's state and drive its tabs. The check does not authenticate local processes, so keep test data in development and authorize every write on the server.",
+        body: "By default, the bridge and the MCP endpoint answer only requests that arrive over loopback, without proxy headers, naming a loopback host, and, from a browser, from a page of the same dev server. Other machines and other origins get `403`, even when Vite listens on the network with `--host`. `adeptus({ devtools: { remoteBridge: true } })` lifts that check: then anyone who reaches the dev server can read the app's state and drive its tabs. The check does not authenticate local processes, so keep test data in development and authorize every write on the server.",
       },
     ],
   },

@@ -196,15 +196,14 @@ it.effect("keeps an accepted SSR value and its dependencies together across rota
         builtFrom: ["a", "b"],
       })
       expect(yield* store.read(page.name, held)).toMatchObject({ data: 1, builtFrom: ["a", "b"] })
-      const stale = yield* store.version(page.name)
+      const stale = yield* store.reserve(page.name, { keys: ["obsolete"] })
       yield* store.set(page, 2)
       expect(
-        yield* store.adopt(page.name, 1, {
+        yield* stale.adopt(1, {
           lifetime: { freshFor: 60_000, usableFor: null },
-          ifVersion: stale,
           builtFrom: ["obsolete"],
         }),
-      ).toBe(false)
+      ).toBe("Rejected")
       expect(yield* dependenciesOf(store, page.name)).toEqual([])
       expect(yield* store.read(page.name, held)).toMatchObject({ data: 2, builtFrom: [] })
       const started = yield* Deferred.make<void>()
@@ -397,7 +396,8 @@ it.effect("keeps in-memory dependency revisions when persistent storage refuses 
         KeyValueStore.KeyValueStore,
         KeyValueStore.KeyValueStore.of({
           ...kvs,
-          set: (key, value) => (key.includes(":version:") ? Effect.fail(refused) : kvs.set(key, value)),
+          set: (key, value) =>
+            key.includes(":version:") || key.includes(":expiry:") ? Effect.fail(refused) : kvs.set(key, value),
         }),
       ),
     )
@@ -441,7 +441,7 @@ it.effect("follows only the declared query family of a private shipped value whi
       const b = Store.key(yield* other.keyOfEffect({ slug: "x:y" }), Schema.Number)
       const events = yield* store.expirations
       const hydrate = Effect.gen(function* () {
-        expect(yield* store.revoke(page, yield* store.version(page), { queries: ["item:detail"] })).toBe(true)
+        expect(yield* (yield* store.reserve(page)).revoke({ queries: ["item:detail"] })).toBe(true)
       })
       yield* hydrate
       yield* store.set(b, 3)

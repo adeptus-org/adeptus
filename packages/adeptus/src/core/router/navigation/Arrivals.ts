@@ -40,6 +40,7 @@ import { ScreenState } from "../screen/Screens"
 import { ScreenDrawing } from "../screen/Drawing"
 import { NavigationOperations } from "./Operations"
 import { ScreenResources } from "../resources/Resources"
+import { Refresh, Refreshing } from "../resources/Refresh"
 import { ResourceRevalidation } from "../resources/ResourceRevalidation"
 import { LevelAvailability } from "../reads/Availability"
 import { ScreenNames } from "../screen/ScreenNames"
@@ -118,6 +119,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { settle } = yield* NavigationOperations
   const { readyScreen } = yield* ScreenResources
   const { hold } = yield* MatchHolds
+  const { refreshBehind } = yield* Refreshing
   const { revalidate } = yield* ResourceRevalidation
   const { fromRender } = yield* LevelAvailability
   const timing = yield* RouterTiming.make
@@ -165,6 +167,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     page: Option.Option<ScreenId>,
     source: Source,
   ) => {
+    if (chain.early.revalidations.has(key)) return Effect.void
     const ancestors = (screen: ScreenData) =>
       Option.map(partAt(screen, at, page), () => Arr.takeWhile(layoutsOf(screen), (layout) => !sameMatch(layout, at)))
     const policy = Bool.match(source === "placeholder", {
@@ -188,12 +191,18 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
             ),
         }),
     })
-    return revalidate(at, to.url, page, policy, Option.fromUndefinedOr(chain.early.revalidations.get(key)))
+    return Effect.asVoid(revalidate(at, to.url, page, policy))
   }
 
   const startLayouts = (to: Destination, chain: ChainLoaded) =>
     Effect.andThen(
-      chain.startLayouts,
+      Effect.andThen(
+        chain.startLayouts,
+        Effect.when(
+          behindScreen(refreshBehind(Refresh.Keys({ keys: chain.early.revalidations, force: true, batch: [] }))),
+          Effect.succeed(chain.early.revalidations.size > 0),
+        ),
+      ),
       Effect.forEach(
         chain.recheck,
         ({ layout, screen, source }) => recheck(to, chain, layout, screen.key, Option.none(), source),

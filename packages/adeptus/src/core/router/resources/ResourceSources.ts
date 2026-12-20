@@ -9,7 +9,7 @@ import { ShippedAnswers } from "../firstscreen/Shipped"
 import { KeyReads } from "../reads/Loads"
 import { ScreenState } from "../screen/Screens"
 import type { LoadErrorData } from "../screen/State"
-import type { RefreshRead } from "./RefreshReads"
+import type { RefreshRead } from "./Refreshes"
 import type { ResourceRead } from "./ResourceReads"
 import * as Wiring from "../../effect/Wiring"
 

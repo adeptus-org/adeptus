@@ -5,7 +5,6 @@ import { HttpRouter } from "effect/http"
 import { expect, it, onTestFinished } from "@effect/vitest"
 import { WebSocket } from "ws"
 import { requestOf, send } from "@adeptus/core/node"
-import { mount } from "@adeptus/core/server/http"
 import { catchUp, telemetryRoute } from "../src/live/feed"
 import { OrbitLive } from "../src/live"
 import { eventsPath, Frame, socketPath, Update } from "../src/live/protocol"
@@ -15,12 +14,10 @@ import { appendFrame, frameAt, historyAt } from "../src/live/telemetry"
 // The telemetry as the server entry mounts it, on a plain Node server, beside the
 // operations sockets.
 const open = async () => {
-  const feed = mount(eventsPath, HttpRouter.toWebHandler(telemetryRoute, { disableLogger: true }))
+  const feed = HttpRouter.toWebHandler(telemetryRoute, { disableLogger: true })
   const http = createServer(async (req, res) => {
     const request = requestOf(req, res, new URL(req.url ?? "/", "http://" + req.headers.host))
-    const response = feed.handleRequest(request)
-    if (response === undefined) return void res.writeHead(404).end()
-    await send(await response, res, request.signal)
+    await send(await feed.handler(request), res, request.signal)
   })
   const live = attachOrbitLive(http)
   http.listen(0, "127.0.0.1")

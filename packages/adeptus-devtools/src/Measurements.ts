@@ -6,6 +6,7 @@ import { querySource } from "./TraceDetails"
 
 /** Keep the sampled operation and the limits of the measurement together. */
 const phaseScope: Record<Journal.RouterPhase, string> = {
+  query: "Server query time, aligned to browser receipt. Stages overlap the total.",
   "ssr-seed": "Time spent reading the document's data and reserving the resources still in the stream.",
   "first-screen-check": "Time spent checking the history entry and looking for cached page and layout data.",
   "resources-start":

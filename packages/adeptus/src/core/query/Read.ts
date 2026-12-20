@@ -1,12 +1,15 @@
-import { Boolean as Bool, Context, Effect, Fiber, Option, Ref, Schema, Scope, Tracer } from "effect"
+import { Context, Effect, Fiber, Option, Ref, Scope, Tracer } from "effect"
+import { checked } from "../ResultContract"
 import { constTrue } from "effect/Function"
-import { cacheOwner } from "../cache/CacheKey"
-import { revokes, type VersionedRead } from "../cache/CacheLookup"
+import { readPlan } from "../loads/Plan"
+import { queryPlan } from "./Load"
+import { previousOf, type VersionedRead } from "../cache/CacheLookup"
 import { inputsOfRead, type CacheSource, type LentLoad, type ReadOptions } from "../cache/CacheContract"
-import { fromPorts, remainingAt } from "../store/Store"
-import { entryKey, tagOf } from "./Key"
+import { fromPorts } from "../store/Store"
+import { forceInput } from "../loads/Revalidation"
+import { entryKey } from "./Key"
 import { QueryAttempt, type Read } from "./ReadPolicy"
-import { queryTiming, revalidating, shorterLifetime, timedLoad } from "./Timing"
+import { mergeRead } from "./Timing"
 import type { Definition, Fetcher } from "./Types"
 
 /** A stored fetch continues its reader's trace; a direct, untraced invocation starts its own. */
@@ -49,27 +52,14 @@ export const fromReader: ReadOwner = (run) =>
 
 export const fresh = (source: CacheSource) => source === "network" || source === "cache"
 
-/** Only consecutive no-store reads advance the observed revision. An intervening
- * write or expiry breaks the chain, leaving the conflict visible at commit. */
-const observation = (got: VersionedRead, previous: Option.Option<Read>): Read =>
-  Option.match(previous, {
-    onNone: () => ({
-      keep: got.storable,
-      version: got.version,
-      inputs: inputsOfRead(got),
-      lifetime: got.lifetime,
-      at: got.at,
-    }),
-    onSome: (prior) => ({
-      keep: prior.keep && got.storable,
-      version: Bool.match(!prior.keep && revokes(got, prior.version), {
-        onTrue: () => got.version,
-        onFalse: () => prior.version,
-      }),
-      inputs: [...new Set([...prior.inputs, ...inputsOfRead(got)])],
-      lifetime: shorterLifetime(remainingAt(prior.lifetime, prior.at, got.at), got.lifetime),
-      at: got.at,
-    }),
+const observation = (got: VersionedRead, previous: Read | undefined): Read =>
+  mergeRead(previous, {
+    keep: got.storable,
+    version: got.version,
+    previous: previousOf(got),
+    inputs: inputsOfRead(got),
+    lifetime: got.lifetime,
+    at: got.at,
   })
 
 /** The reader observes only answers it will actually use. In particular,
@@ -83,52 +73,30 @@ export const readEntry = /*#__PURE__*/ Effect.fnUntraced(function* <Args, A, E, 
   const store = yield* fromPorts
   const key = yield* entryKey(definition, args)
   const parent = yield* Effect.serviceOption(QueryAttempt)
-  const timed = timedLoad(key, queryTiming(definition))
+  const force = options.force || (yield* forceInput(key))
+  const plan = queryPlan(
+    key,
+    definition,
+    () => definition.tags(args),
+    (fetch) => fetcher(args, { ...fetch, cache: options.cache ?? fetch.cache }),
+  )
   // The reader's services, for a fetch that reads them where it is read (`define`):
   // what the types asked the read for. Without its Scope and its span: the load runs
   // in one of its own, and goes on for the other readers if this one leaves.
   const services = Context.omit(Tracer.ParentSpan)(yield* Effect.context<Exclude<R, Scope.Scope>>())
-  const got = yield* options.owner((registration) =>
-    store
-      .read(key, {
-        ...registration,
-        staleMillis: definition.staleMillis,
-        force: options.force,
-        schema: definition.success,
-        [cacheOwner]: definition.success.ast,
-        freshness: timed.freshness,
-        tags: () => [tagOf(definition.name), ...definition.tags(args)],
-        // The fetch's own signal, aborted when the fetch ends or is interrupted. A query
-        // built from others (its fetcher `get`s them) is told when they change. Each
-        // attempt is timed by its own response: one the store drops and loads again
-        // leaves nothing of what it said.
-        load: timed.attempt((respond) =>
-          Effect.flatMap(Effect.abortSignal, (own) =>
-            fetcher(args, {
-              signal: AbortSignal.any([own, ...Option.toArray(Option.fromNullishOr(options.signal))]),
-              cache: options.cache ?? revalidating(options.force || store.knows(key)),
-              respond,
-            }),
-          ).pipe(
-            Effect.scoped,
-            inFetchSpan,
-            Effect.updateContext((own: Context.Context<never>) => Context.merge(services, own)),
-          ),
-        ),
-      })
-      .pipe(Effect.catch((error) => checkedFailure(definition, error))),
+  const load = Effect.flatMap(Effect.abortSignal, (own) =>
+    plan.load(AbortSignal.any([own, ...Option.toArray(Option.fromNullishOr(options.signal))])),
+  ).pipe(
+    Effect.scoped,
+    inFetchSpan,
+    Effect.updateContext((own: Context.Context<never>) => Context.merge(services, own)),
   )
+  const got = yield* options.owner((registration) => readPlan(store, plan, load, force, registration))
   const observed = Option.filter(parent, () => options.accepts(got.source))
   if (Option.isSome(observed)) {
-    yield* Ref.update(observed.value.reads, (seen) =>
-      new Map(seen).set(key, observation(got, Option.fromUndefinedOr(seen.get(key)))),
-    )
+    yield* Ref.update(observed.value.reads, (seen) => new Map(seen).set(key, observation(got, seen.get(key))))
   }
-  const data = yield* Schema.decodeUnknownEffect(Schema.toType(definition.success))(got.data).pipe(
-    Effect.catch((issue) =>
-      Effect.die(new QueryContractMismatch({ query: definition.name, channel: "success", issue: issue.message })),
-    ),
-  )
+  const data = yield* checked(definition.name, "success", definition.success, got.data)
   return { ...got, data }
 })
 
@@ -139,23 +107,3 @@ export const read = <Args, A, E, R>(
   fetcher: Fetcher<NoInfer<Args>, NoInfer<A>, NoInfer<E>, R>,
   request: ReadRequest = { force: false },
 ) => readEntry(definition, args, fetcher, { ...request, owner: fromReader, accepts: constTrue })
-
-/** A shared cache entry has a different contract than the query that read it. */
-export class QueryContractMismatch
-  extends /*#__PURE__*/ Schema.TaggedError<QueryContractMismatch>()("QueryContractMismatch", {
-    query: Schema.String,
-    channel: /*#__PURE__*/ Schema.Literals(["success", "error"]),
-    issue: Schema.String,
-  }) {}
-
-/** A reader may join another producer's load. Only its own declared error can leave this boundary. */
-export const checkedFailure = <E>(
-  definition: { readonly name: string; readonly error: Schema.Codec<E, unknown> },
-  error: unknown,
-) =>
-  Schema.decodeUnknownEffect(Schema.toType(definition.error))(error).pipe(
-    Effect.catch((issue) =>
-      Effect.die(new QueryContractMismatch({ query: definition.name, channel: "error", issue: issue.message })),
-    ),
-    Effect.flatMap(Effect.fail),
-  )

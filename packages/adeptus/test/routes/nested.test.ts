@@ -40,9 +40,11 @@ function teams() {
   const team = Route.define({
     id: "team",
     params,
-    dataSchema: Schema.String,
-    key: ({ params }) => `team:${params.t}`,
-    load: ({ params }) => slow(`team ${params.t}`),
+    load: {
+      success: Schema.String,
+      key: ({ params }) => `team:${params.t}`,
+      run: ({ params }) => slow(`team ${params.t}`),
+    },
     onLoadError: () => "destination",
   })
   const home = Route.define({ id: "home", load: () => Effect.succeed("home") })

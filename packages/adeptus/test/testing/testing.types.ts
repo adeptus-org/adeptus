@@ -25,9 +25,8 @@ const save = FormAction.define({
 const trail = Page.define({
   path: "/trails/:name",
   params: { name: Schema.String },
-  load: ({ params }) => Effect.flatMap(Notes, (service) => service.read(params.name)),
+  load: { success: Schema.String, run: ({ params }) => Effect.flatMap(Notes, (service) => service.read(params.name)) },
   ssr: true,
-  dataSchema: Schema.String,
   actions: { save },
   view: (page, { el }) => el("h1", {}, page.data),
 })
@@ -72,6 +71,8 @@ export const asksAudit: Same<Effect.Services<typeof nested>, Scope.Scope | Audit
 
 // The server asks for what its pages and the actions it serves read.
 const server = Testing.server(app, { actions: saving })
+// @ts-expect-error Query errors get their HTTP status from the schema, even in a test.
+Testing.server(app, { queryStatus: () => 409 })
 export const serverAsks: Same<Effect.Services<typeof server>, Scope.Scope | Notes | Audit> = true
 export const serverFails: Same<Effect.Error<typeof server>, InvalidShell> = true
 export const serverIs: Same<Effect.Success<typeof server>, TestServer> = true

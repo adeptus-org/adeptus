@@ -1,6 +1,6 @@
 {
   "name": "adeptus-workspace",
-  "version": "0.2.0",
+  "version": "0.6.0",
   "private": true,
   "homepage": "https://adeptus.run",
   "bugs": {
@@ -33,7 +33,7 @@
     "check:agents": "node scripts/check-agent-recipes.mjs",
     "check": "vp fmt --check && vp run lint && vp run typecheck && vp run check:agents && vp run check:docs && vp run check:api && vp test run",
     "sync:examples": "vp run --filter @adeptus-example/playground --filter @adeptus-example/supply --filter @adeptus-example/tasks sync",
-    "lint": "vp run sync:examples && vp run lint:packages && vp lint vite.config.ts scripts/lint packages website examples/orbit examples/playground examples/market examples/supply examples/tasks scripts/review scripts/package-smoke.mjs scripts/packaged-demo.mjs scripts/create.mjs scripts/pack-release.mjs scripts/check-application.mjs scripts/check-starters.mjs scripts/release.mjs scripts/api-docs.mjs scripts/check-docs-snippets.mjs scripts/check-models.mjs scripts/npm.mjs",
+    "lint": "vp run sync:examples && vp run lint:packages && vp lint vite.config.ts scripts/lint packages website examples/orbit examples/playground examples/market examples/supply examples/tasks scripts/review scripts/package-smoke.mjs scripts/packaged-demo.mjs scripts/create.mjs scripts/pack-release.mjs scripts/check-application.mjs scripts/check-first-site.mjs scripts/check-starters.mjs scripts/release.mjs scripts/api-docs.mjs scripts/check-docs-snippets.mjs scripts/check-models.mjs scripts/npm.mjs",
     "lint:packages": "vp lint --deny-warnings packages/adeptus/src packages/adeptus-ui/src packages/adeptus-devtools/src packages/create-adeptus",
     "fmt": "vp fmt",
     "dev": "vp -C examples/playground dev",
@@ -51,6 +51,7 @@
     "demo:stream": "vp -C examples/market run demo:stream",
     "dev:supply": "vp -C examples/supply run dev",
     "dev:weather": "vp -C examples/weather run dev",
+    "qa:cache": "node scripts/review/cache-atomic.mjs",
     "qa:devtools": "node scripts/review/devtools.mjs",
     "build:supply": "vp -C examples/supply run typecheck && vp -C examples/supply run build",
     "start:supply": "vp -C examples/supply run start",
@@ -58,6 +59,7 @@
     "deploy:supply:api": "vp -C examples/supply run deploy:api",
     "deploy:supply:storefront": "vp -C examples/supply run deploy:storefront",
     "qa:docs": "node scripts/review/docs.mjs",
+    "qa:first-site": "node scripts/check-first-site.mjs",
     "qa:package": "node scripts/package-smoke.mjs",
     "pack:release": "vp run build:framework && node scripts/pack-release.mjs",
     "create": "node scripts/create.mjs",
@@ -76,7 +78,7 @@
     "check:docs": "node scripts/check-docs-snippets.mjs"
   },
   "devDependencies": {
-    "@adeptus/core": "0.2.0",
+    "@adeptus/core": "0.6.0",
     "@effect/vitest": "4.2.1",
     "@types/node": "^24.12.0",
     "effect": "4.2.1",
@@ -92,7 +94,7 @@
     "vitest": "$vitest"
   },
   "engines": {
-    "node": "^24.22.0 || ^26.12.0"
+    "node": "^24.22.0 || ^26.15.1"
   },
   "packageManager": "npm@11.12.1"
 }

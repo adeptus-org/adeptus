@@ -59,8 +59,7 @@ describe("a first screen already warm in the store it shares", () => {
       })
       const shell = Route.define({
         id: "shell",
-        staleTime: "1 minute",
-        load: () => Effect.sync(() => (reads.push("shell"), "shell")),
+        load: { staleTime: "1 minute", run: () => Effect.sync(() => (reads.push("shell"), "shell")) },
       })
       const page = Route.define({ id: "page", query: () => Route.query(pageQ, {}) })
       const tree = Route.tree([{ path: "/s", layout: shell, children: [{ path: "p", route: page }] }])

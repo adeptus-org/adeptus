@@ -16,10 +16,12 @@ function fixture() {
   const server = { count: 0 }
   const counter = Route.define({
     id: "counter",
-    key: () => "counter",
-    tags: () => [counterTag],
-    staleTime: "1 hour",
-    load: () => Effect.suspend(() => Effect.as(Effect.sleep("20 millis"), server.count)),
+    load: {
+      key: () => "counter",
+      tags: () => [counterTag],
+      staleTime: "1 hour",
+      run: () => Effect.suspend(() => Effect.as(Effect.sleep("20 millis"), server.count)),
+    },
     actions: ({ action }) => ({
       bump: action({ run: () => Effect.sync(() => ++server.count), invalidates: () => [counterTag] }),
     }),

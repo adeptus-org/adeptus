@@ -1,11 +1,12 @@
-import { Match, Option, Schema } from "effect"
+import { Match, Option } from "effect"
+import type { ReadContract } from "../../ResultContract"
 import { tagOf } from "../../query/Key"
 import { bindingOf } from "../../route/Queries"
 import { isDecoded } from "../../route/Route"
-import type { DecodedMatch } from "../../route/Route"
+import type { Chain, DecodedAddress, DecodedMatch } from "../../route/Route"
 import type { AnyRouteQuery } from "../../query/RouteQuery"
 import type { Codec } from "../../store/Store"
-import type { Found, FoundChain } from "../screen/State"
+import type { Found } from "../screen/State"
 
 // What a route's address reads: its query, the query's tags, the contracts its value is
 // kept with, and the levels of a chain that load. Pure: no service, no store.
@@ -27,25 +28,20 @@ export const answerTags = (asked: DataContract, value: unknown): ReadonlyArray<s
 
 /** Serialization requires a codec and tags, never a fetcher. A plain load keeps
  * its own key and freshness even when it can travel with the document. */
-export type DataContract = Pick<AnyRouteQuery, "source"> &
-  (Pick<AnyRouteQuery, "tags"> | { readonly loaderTags: (data: unknown) => ReadonlyArray<string> })
+export type DataContract =
+  | Pick<AnyRouteQuery, "source" | "tags">
+  | {
+      readonly source: { readonly definition: ReadContract }
+      readonly loaderTags: (data: unknown) => ReadonlyArray<string>
+    }
 
 export const contractAt = (found: DecodedMatch): Option.Option<DataContract> => {
   const { route, params, search } = found
   return Option.match(Option.fromUndefinedOr(route.transport), {
-    onNone: () => queryAt(found),
+    onNone: () => Option.filter(queryAt(found), () => route.ssr !== false),
     onSome: (transport) =>
       Option.some<DataContract>({
-        source: {
-          definition: {
-            name: `router/loader/${route.id}`,
-            args: Schema.Never,
-            ...transport,
-            staleMillis: route.staleMillis,
-            freshness: route.freshness,
-            whenStale: "draw",
-          },
-        },
+        source: { definition: transport },
         loaderTags: (data) => route.tagsOf(params, data, search),
       }),
   })
@@ -67,5 +63,5 @@ export const persistedCodecOf = (found: Found): Option.Option<Codec> =>
   Option.filter(storageCodecOf(found), () => found.route.persists)
 
 /** The levels of a chain that load, outermost first: none if its page's address does not decode. */
-export const branchOf = (chain: FoundChain): Option.Option<ReadonlyArray<Found>> =>
+export const branchOf = <A extends DecodedAddress>(chain: Chain<A>): Option.Option<ReadonlyArray<A>> =>
   Option.map(Option.liftPredicate(chain.page, isDecoded), (page) => [...chain.layouts, page])

@@ -2,6 +2,7 @@ import { Context, Effect, Layer, Option, Schema } from "effect"
 import { expect, expectTypeOf, it, vi } from "vitest"
 import { FormAction, Query, Route, Session } from "../../src"
 import { createServerEntry, CurrentRequest, ServerActions, type ServerEntryOptions } from "../../src/server"
+import { HttpRouter, HttpServerResponse } from "effect/http"
 import { Page, WebRouter } from "../../src/web"
 import { routerOf } from "../support/router"
 
@@ -85,6 +86,28 @@ it("infers all query and action services from the declarations", () => {
   createServerEntry(app, options)
 })
 
+it("dispatches exact queries before HTTP routes, then falls through to the app outside their prefixes", async () => {
+  const routes = HttpRouter.add("POST", "/lookup/feed", HttpServerResponse.text("POST"))
+  const entry = createServerEntry(app, {
+    routes,
+    apiPrefixes: ["/lookup"],
+    queries,
+    actions,
+    requestLayer: () => services,
+  })
+  expect(entry.apiPrefixes).toEqual(["/lookup/name", "/lookup/total", "/lookup"])
+  expect(await (await entry.handleRequest(request(lookup(2))))?.json()).toBe("a2")
+  expect(await (await entry.handleRequest(request("/lookup/feed", "a", "POST")))?.text()).toBe("POST")
+  expect(entry.handleRequest(request("/lookup-other"))).toBeUndefined()
+  const post = new Request(origin, {
+    method: "POST",
+    headers: { origin, accept: "application/vnd.adeptus.action+json" },
+    body: new URLSearchParams({ intent: "save", name: "Ada" }),
+  })
+  expect(await (await entry.handleRequest(post))?.json()).toEqual({ _tag: "Success", value: "guest" })
+  await entry.dispose()
+})
+
 it("rejects duplicate bindings", () => {
   expect(() => createServerEntry(app, { queries: [name, name], requestLayer: () => read })).toThrow(
     /more than one binding/,
@@ -150,6 +173,25 @@ it("serves documents, query HTTP and form POSTs with separate request layers", a
   expect(await submitted?.json()).toEqual({ _tag: "Success", value: "c" })
   expect(close).toHaveBeenCalledTimes(7)
   expect(load).not.toHaveBeenCalled()
+})
+
+it("only reports query stages on opted-in reads and preserves the response and cache policy", async () => {
+  const options = { queries, actions, requestLayer: () => services, authorizeQuery: () => Effect.void }
+  const normal = createServerEntry(app, options)
+  const measured = createServerEntry(app, { ...options, queryTimings: true })
+  const header = "x-adeptus-query-timing"
+  const read = request(lookup(2), "private-reader")
+  expect((await measured.handleRequest(read))?.headers.has(header)).toBe(false)
+  read.headers.set(header, "1")
+  const plain = await normal.handleRequest(read)
+  expect(plain?.headers.has(header)).toBe(false)
+  const response = await measured.handleRequest(read)
+  expect(response?.headers.get("cache-control")).toBe(plain?.headers.get("cache-control"))
+  expect(await response?.json()).toBe(await plain?.json())
+  const timing = response?.headers.get(header)
+  expect(timing).toBeTruthy()
+  expect(timing).not.toContain("private-reader")
+  for (const phase of ["guard", "validation", "handler", "encode"]) expect(timing).toContain(`"phase":"${phase}"`)
 })
 
 it("authorizes each query endpoint before it decodes its arguments or reads", async () => {

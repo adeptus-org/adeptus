@@ -43,8 +43,7 @@ const fixture = (
   })
   const page = Route.define({
     id: "p",
-    key: () => "p",
-    load: () => Effect.sync(() => ++server.page),
+    load: { key: () => "p", run: () => Effect.sync(() => ++server.page) },
     // Two parts of one screen that read the same query, neither inside the other.
     resources: () => ({ a: Route.query(detail, { id: ids[0] }), b: Route.query(detail, { id: ids[1] }) }),
     actions: ({ action }) => ({
@@ -53,9 +52,11 @@ const fixture = (
   })
   const other = Route.define({
     id: "o",
-    key: () => "o",
-    tags: () => [otherTag],
-    load: () => Effect.sync(() => `other@${server.version}#${++server.other}`),
+    load: {
+      key: () => "o",
+      tags: () => [otherTag],
+      run: () => Effect.sync(() => `other@${server.version}#${++server.other}`),
+    },
   })
   return {
     server,

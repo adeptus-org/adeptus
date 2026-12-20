@@ -1,5 +1,5 @@
 import { Effect, Layer, Match, Option, Schema, Stream } from "effect"
-import { FetchHttpClient, HttpRouter, HttpServer, HttpServerResponse } from "effect/http"
+import { FetchHttpClient, HttpServer, HttpServerResponse } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiClient, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 import { expect, it, onTestFinished, vi } from "@effect/vitest"
 import { Journal, Query, Route, Router } from "../../src"
@@ -8,7 +8,8 @@ import * as FetchStatus from "../../src/core/inspector/FetchStatus"
 import { Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
 import { fromHttpApi, withFetchOptions } from "../../src/core/query/HttpClient"
-import { mount } from "../../src/server/http"
+import { createServerEntry } from "../../src/server"
+import { App, Page } from "../../src/web"
 import { layerMemory } from "../support/defaults"
 import { layerMemoryWith, sessions } from "../support/caches"
 
@@ -54,7 +55,8 @@ const startApi = () => {
     Layer.provide(handlers),
     Layer.provide(HttpServer.layerServices),
   )
-  const mounted = mount("/api/", HttpRouter.toWebHandler(api, { disableLogger: true }))
+  const home = Page.define({ path: "/", view: (_, ui) => ui.el("main", {}) })
+  const mounted = createServerEntry(App.define({ pages: [home] }), { routes: api })
   onTestFinished(mounted.dispose)
   return { ...mounted, release }
 }

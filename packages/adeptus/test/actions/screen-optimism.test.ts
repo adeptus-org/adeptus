@@ -222,8 +222,7 @@ describe("an optimistic change on screen", () => {
       const entered = yield* Deferred.make<void>()
       const total = Route.define({
         id: "total",
-        key: () => "total",
-        load: () => Effect.succeed(1),
+        load: { key: () => "total", run: () => Effect.succeed(1) },
         actions: ({ action }) => ({
           add: action({
             optimistic: ({ data }) => data + 1,

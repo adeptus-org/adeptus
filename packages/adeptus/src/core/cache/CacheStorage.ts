@@ -10,8 +10,8 @@ import { DataKey } from "../Ids"
 
 /**
  * A storage refused an operation on a key: its quota, a private window, a closed
- * database. The cache goes on without it: what a storage cannot give is what it does
- * not hold, and what it cannot keep stays in memory.
+ * database. Checked atomic mutations fail without publishing a local value.
+ * Best-effort text adapters can keep a local value when persistence fails.
  *
  * @since 0.2.0
  * @category Cache

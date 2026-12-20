@@ -60,6 +60,7 @@ export const withPublicJournal = (payload: BuiltPayload): DocumentPayload => {
       Match.tag("LoaderEnded", ({ _tag, route, key, millis, outcome }) =>
         keep({ ...time, _tag, route, key: publicKey(key), millis, outcome }),
       ),
+      Match.tag("LoadJoined", ({ _tag, route, key }) => keep({ ...time, _tag, route, key: publicKey(key) })),
       Match.tag("CacheHit", ({ _tag, route, key, stale }) =>
         keep({ ...time, _tag, route, key: publicKey(key), stale }),
       ),

@@ -38,12 +38,14 @@ it.live("keeps a later read that matches the optimistic value", () =>
       const server = { count: 1, loads: 0 }
       const page = Route.define({
         id: "home",
-        key: () => "home",
-        load: () =>
-          Effect.sync(() => {
-            server.loads++
-            return server.count
-          }),
+        load: {
+          key: () => "home",
+          run: () =>
+            Effect.sync(() => {
+              server.loads++
+              return server.count
+            }),
+        },
         actions: ({ action }) => ({
           save: action({
             optimistic: ({ data }) => data + 1,

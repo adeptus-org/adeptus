@@ -1,5 +1,8 @@
 import { Boolean as Bool, Clock, Effect, Layer, Match, Predicate, Schema } from "effect"
 import * as FetchStatus from "../inspector/FetchStatus"
+import { queryHeader, timingFrom } from "../journal/ActionTiming"
+import { RouterJournal } from "../journal/Journal"
+import { currentOperation } from "../journal/OperationContext"
 import { InvalidDeclaration } from "../errors"
 import { holdsRedacted } from "../redacted"
 import type { Fetcher, Source } from "./Types"
@@ -166,11 +169,13 @@ export function endpoint<Args, A, E, Acquire, Run>(
     const encoded = yield* Schema.encodeEffect(argsJson)(args).pipe(Effect.mapError(onTransportError))
     const url = path + "?" + new URLSearchParams({ args: encoded })
     const send = FetchStatus.observe(yield* Effect.context<never>(), fetch)
-    const started = yield* Clock.currentTimeNanos
+    const journal = yield* RouterJournal
+    const measure = journal.enabled && journal.queryTimings === true
+    const started = yield* Clock.monotonicTimeNanos
     const { response, body } = yield* Effect.tryPromise({
       try: async (signal) => {
         const response = await send(url, {
-          headers: { accept: "application/json" },
+          headers: { accept: "application/json", ...(measure && { [queryHeader]: "1" }) },
           method: "GET",
           mode: "same-origin",
           credentials: "same-origin",
@@ -182,6 +187,26 @@ export function endpoint<Args, A, E, Acquire, Run>(
       },
       catch: onTransportError,
     })
+    const timing = measure && timingFrom(response.headers.get(queryHeader))
+    if (timing) {
+      // Anchor the relative offsets at receipt, without comparing server and client clocks.
+      const at = yield* Clock.currentTimeMillis
+      const operation = currentOperation()
+      const record = (stage: string, millis: number, end: number) =>
+        journal.record({
+          _tag: "RouterPhaseRecorded",
+          phase: "query",
+          origin: "server",
+          seq: 0,
+          ...operation,
+          label: `${path} ${stage}`,
+          millis,
+          at: end,
+        })
+      for (const part of timing.phases)
+        record(part.phase, part.durationMs, at - timing.totalMs + part.startMs + part.durationMs)
+      record("total", timing.totalMs, at)
+    }
     return yield* Bool.match(response.ok, {
       onFalse: () =>
         Schema.decodeUnknownEffect(errorJson)(body).pipe(

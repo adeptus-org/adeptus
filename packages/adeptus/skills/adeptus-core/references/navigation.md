@@ -42,11 +42,9 @@ const loadTrail = Effect.fn("loadTrail")(function* (name: string) {
 const trail = Page.define({
   path: "/trails/:name",
   params: { name: Schema.String },
-  load: ({ params }) => loadTrail(params.name),
+  load: { success: Schema.String, error: Closed, run: ({ params }) => loadTrail(params.name) },
   // Drawn on the server: a declared Closed answers the document with its 404.
   ssr: true,
-  dataSchema: Schema.String,
-  errorSchema: Closed,
   onLoadError: (error: Closed) => (error.trail === "Dapa" ? "destination" : "origin"),
   screens: { error: (_, ui) => ui.el("h1", { tabindex: -1, "data-router-focus": "" }, "This trail is closed") },
   view: (page, { el }) => el("h1", { tabindex: -1, "data-router-focus": "" }, page.data),
@@ -68,6 +66,7 @@ A declared failure answers a server-rendered document, a query endpoint and an a
 `RouterStatus` from `@adeptus/core/web` exposes `status.link(href)` (`Idle`, `Loading` or `Failed`), `status.page`, and `status.navigation` (`Idle`, or `Pending` with `href` and `phase`) for a page-wide progress bar.
 
 ```ts
+import { Match } from "effect"
 import { Page, RouterStatus } from "@adeptus/core/web"
 
 export const Link = Page.component(
@@ -82,14 +81,18 @@ export const Link = Page.component(
     ui.el(
       "a",
       { href, "aria-current": current.href === href ? "page" : undefined },
-      link._tag === "Loading" ? "Opening…" : label,
+      Match.value(link).pipe(
+        Match.tag("Loading", () => "Opening…"),
+        Match.tag("Idle", "Failed", () => label),
+        Match.exhaustive,
+      ),
     ),
 )
 ```
 
 ## Test it
 
-Fork `router.navigate(href)`, move the `TestClock`, then read `router.state`. During a `"when-ready"` navigation, `state.screen.href` is still the origin and `state.origin.phase` is `"pending"`. After a failure at the origin, `router.navigate` fails and `state.origin.phase` is `"failed"`. With `"immediate"`, `state.screen._tag` is `"Loading"` at the new href, then `"Ready"` or `"Failed"`. The recipe "Check what stays visible with Vitest" in `node_modules/@adeptus/core/AGENTS.md` shows the layers.
+Fork `router.navigate(href)`, move the `TestClock`, then read `router.state`. During a `"when-ready"` navigation, `state.screen.href` is still the origin and `state.origin.phase` is `"pending"`. After a failure at the origin, `router.navigate` fails and `state.origin.phase` is `"failed"`. With `"immediate"`, `state.screen._tag` is `"Loading"` at the new href, then `"Ready"` or `"Failed"`. The recipe "Check what stays visible with Vitest" in the installed core package’s `AGENTS.md` shows the layers.
 
 ## Prefetch
 

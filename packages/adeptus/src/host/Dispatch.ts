@@ -35,7 +35,7 @@ export const serverModule = /*#__PURE__*/ Schema.decodeUnknownSync(Entry)
 /**
  * How a host splits its requests between the app's endpoints and its documents.
  *
- * @since 0.2.0
+ * @since 0.1.0
  * @category Hosting
  */
 export interface DispatchOptions {
@@ -43,7 +43,7 @@ export interface DispatchOptions {
   readonly apiPrefixes?: ReadonlyArray<string>
 }
 
-const defaultPrefixes = ["/api", "/_data"]
+export const defaultPrefixes = ["/api", "/_data"] as const
 
 /** A page whose path an endpoint prefix owns: its documents would answer 404. */
 export class PageUnderEndpoint

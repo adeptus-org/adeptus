@@ -481,14 +481,16 @@ export function platforms(options: PlatformOptions) {
 const listed = Route.define({
   id: "listed",
   search: Schema.Struct({ page: Schema.FiniteFromString, q: Schema.optional(Schema.String) }),
-  load: ({ search }) => {
-    const page: number = search.page
-    const q: string | undefined = search.q
-    // @ts-expect-error The query has no field named `sort`.
-    search.sort
-    return Effect.succeed({ page, q })
+  load: {
+    key: ({ search }) => `listed:${search.page}`,
+    run: ({ search }) => {
+      const page: number = search.page
+      const q: string | undefined = search.q
+      // @ts-expect-error The query has no field named `sort`.
+      search.sort
+      return Effect.succeed({ page, q })
+    },
   },
-  key: ({ search }) => `listed:${search.page}`,
 })
 const browsed = Route.define({
   id: "browsed",
@@ -672,8 +674,8 @@ export function checkRouteQuery() {
   Route.define({
     id: "timed",
     params,
-    // @ts-expect-error How long it is fresh is the query's staleTime.
     query: ({ params }) => Route.query(ItemById, { id: params.id }),
+    // @ts-expect-error How long it is fresh is the query's staleTime.
     staleTime: "1 second",
   })
   return [data, error, services]
@@ -710,7 +712,7 @@ Route.define({
     notAQuery: action({ run: () => Effect.void, invalidates: () => [readsNothing] }),
   }),
 })
-const untypedTags = { id: "plain-string-tag", load: () => Effect.void, tags: () => ["items"] }
+const untypedTags = { id: "plain-string-tag", load: { run: () => Effect.void, tags: () => ["items"] } }
 // @ts-expect-error Plain strings are rejected in `tags`. Use `Query.tag(...)` instead.
 Route.define(untypedTags)
 Query.define("types/plain-string-tag", {

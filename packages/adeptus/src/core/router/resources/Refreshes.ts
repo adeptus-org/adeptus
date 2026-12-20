@@ -1,47 +1,52 @@
-import { Array as Arr, Context, Effect, Option, Scope } from "effect"
-import type { RefreshRead } from "./RefreshReads"
-import { matchOf, type Mounted } from "../screen/Matches"
-import type { MatchId } from "../../Ids"
+import { Context, Effect } from "effect"
+import { Loads } from "../../loads/Loads"
+import { revalidation } from "../../loads/Revalidation"
+import { JournalWriter } from "../../journal/Writer"
+import type { Batch } from "../../journal/Operations"
+import type { During } from "../../journal/RefreshOperations"
 import * as Wiring from "../../effect/Wiring"
 
-// The refreshes under way: cache notifications and direct reads can both rebind a
-// resource while its page is being refreshed, and those jobs belong to the same
-// request as the page.
+/** Rebinding inherits the policy of the answer being drawn. A concurrent
+ * Store.set or optimistic edit has its own fiber and never borrows it. */
+export const Rebinding = /*#__PURE__*/ Context.Reference<
+  { readonly read: RefreshRead; readonly force: boolean } | undefined
+>("adeptus/router/Rebinding", { defaultValue: () => undefined })
 
-export interface Refresh {
-  /** The parts of the screen the refresh is for, by the match each was mounted for. */
-  readonly parts: ReadonlySet<MatchId>
-  readonly read: RefreshRead
-  readonly force: boolean
+export interface RefreshRead {
+  readonly read: <A, E, R>(job: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+  readonly during: During
 }
 
-/** The refreshes of the screen under way. */
-export interface Refreshes {
-  /** Holds `refresh` as the latest for its parts for as long as the scope is open:
-   * the earlier ones give up the keys it `includes`. */
-  readonly during: (refresh: Refresh, includes: (key: string) => boolean) => Effect.Effect<void, never, Scope.Scope>
-  /** The latest refresh of the part of this match, if one is under way. */
-  readonly latestFor: (part: Mounted) => Option.Option<Refresh>
+/** One write, possibly seen by several routers. Only the owner refreshes
+ * its entire screen. Observers share the same write boundary. */
+export class ScreenRefresh {
+  constructor(
+    readonly owner: symbol,
+    readonly reads: ReturnType<typeof revalidation>,
+  ) {}
 }
 
-export const make = (): Refreshes => {
-  const refreshes = new Set<Refresh>()
-  const during = (refresh: Refresh, includes: (key: string) => boolean) =>
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        for (const earlier of refreshes) earlier.read.supersede(includes)
-        refreshes.add(refresh)
-      }),
-      () => Effect.sync(() => void refreshes.delete(refresh)),
-    )
-  const latestFor = (part: Mounted): Option.Option<Refresh> =>
-    Arr.findLast(Array.from(refreshes), (one) => one.parts.has(matchOf(part)))
-  return { during, latestFor }
-}
+export const make = /*#__PURE__*/ Effect.gen(function* () {
+  const loads = yield* Loads
+  const { operations } = yield* JournalWriter
+  const start = Effect.fnUntraced(function* (
+    events: Batch,
+    inputs: boolean = false,
+    origin?: ScreenRefresh,
+  ): Effect.fn.Return<RefreshRead> {
+    const policy = origin?.reads ?? revalidation(loads.current())
+    const reads = policy(inputs, new Set(events.flatMap((event) => event.keys)))
+    const during = yield* operations.refresh(events)
+    return { read: reads, during }
+  })
+  const origin = (owner: symbol, roots: ReadonlyArray<string>) =>
+    new ScreenRefresh(owner, revalidation(loads.current(), new Set(roots)))
+  return { start, origin }
+})
+export type Refreshes = Effect.Success<typeof make>
 
-/** The refreshes of the screen under way, shared by what binds a resource again and
- * what refreshes it. */
-export class RefreshesUnderway
-  extends /*#__PURE__*/ Context.Service<RefreshesUnderway, Refreshes>()("adeptus/router/RefreshesUnderway") {}
+/** Creates a policy and a journal operation for a single refresh. */
+export class RefreshPolicy
+  extends /*#__PURE__*/ Context.Service<RefreshPolicy, Refreshes>()("adeptus/router/RefreshPolicy") {}
 
-export const piece = /*#__PURE__*/ Wiring.piece(RefreshesUnderway, /*#__PURE__*/ Effect.sync(make))
+export const piece = /*#__PURE__*/ Wiring.piece(RefreshPolicy, make)

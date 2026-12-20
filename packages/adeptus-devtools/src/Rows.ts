@@ -164,6 +164,15 @@ export const rowOf = (event: RouterEvent, starts: Starts): Row =>
       tone: "neutral",
       origin: e.origin,
     }),
+    LoadJoined: (e): Row => ({
+      kind: "cache",
+      tag: "join",
+      title: e.route,
+      detail: e.key,
+      badge: "in flight",
+      tone: "neutral",
+      origin: e.origin,
+    }),
     CacheHit: (e): Row => ({
       kind: "cache",
       tag: "hit",

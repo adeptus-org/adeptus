@@ -92,26 +92,51 @@ type Placed<R, Above, Needs, Search> = R extends unknown
 /** A tree supplies the missing literal without changing the shared declaration. */
 type At<R, Id extends string> = R extends { readonly id: undefined } ? R & { readonly "~mountedId"?: Id } : R
 
+/** A layout can draw its ready view only on a complete server-renderable
+ * path to a leaf. A client-only layout also blocks every child below it. */
+type HasDocument<E> = E extends RouteEntry
+  ? CanRender<E["route"]>
+  : E extends LayoutEntry
+    ? LayoutEntry extends E
+      ? true
+      : CanRender<E["layout"]> extends true
+        ? CanRender<IndexOfEntry<E>> | HasDocument<ChildOfEntry<E>>
+        : false
+    : never
+type LayoutViewPolicy<E> = true extends HasDocument<E> ? {} : { readonly "~clientView"?: true }
+
+/** IDs whose ready view and head can run in a document, including shared layouts. */
+export type ServerViewIds<Routes> = Routes extends AnyRoute
+  ? "~clientView" extends keyof Routes
+    ? never
+    : CanRender<Routes> extends true
+      ? IdOf<Routes>
+      : never
+  : never
+
 type EntryRoutes<E, Above = never, Needs = never, Search = {}, Prefix extends string = ""> = E extends RouteEntry
   ? Placed<At<E["route"], Join<Prefix, E["path"]>>, Above, Needs, Search>
   : E extends LayoutEntry
     ? LayoutEntry extends E
       ? AnyRoute
       : Join<Prefix, E["path"]> extends infer Path extends string
-        ? | Placed<At<E["layout"], `layout:${Path}`>, Above, Needs, Search>
-          | Placed<
-              At<IndexOfEntry<E>, Path>,
-              Above | GivesOf<E["layout"]>,
-              BranchNeeds<E["layout"], Above, Needs>,
-              Search & SearchOf<E["layout"]>
-            >
-          | EntryRoutes<
-              ChildOfEntry<E>,
-              Above | GivesOf<E["layout"]>,
-              BranchNeeds<E["layout"], Above, Needs>,
-              Search & SearchOf<E["layout"]>,
-              Path
-            >
+        ? LayoutViewPolicy<E> &
+            (
+              | Placed<At<E["layout"], `layout:${Path}`>, Above, Needs, Search>
+              | Placed<
+                  At<IndexOfEntry<E>, Path>,
+                  Above | GivesOf<E["layout"]>,
+                  BranchNeeds<E["layout"], Above, Needs>,
+                  Search & SearchOf<E["layout"]>
+                >
+              | EntryRoutes<
+                  ChildOfEntry<E>,
+                  Above | GivesOf<E["layout"]>,
+                  BranchNeeds<E["layout"], Above, Needs>,
+                  Search & SearchOf<E["layout"]>,
+                  Path
+                >
+            )
         : never
     : never
 

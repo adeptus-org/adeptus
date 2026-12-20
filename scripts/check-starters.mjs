@@ -224,7 +224,7 @@ async function verifyStatic(project) {
   await checkStaticPages(project, false)
   const file = join(project, "src/app.ts")
   const source = await text(file)
-  await writeFile(file, source.replace("ssr: true,", "").replace("dataSchema: Schema.String,", ""))
+  await writeFile(file, source.replace("ssr: true,", "ssr: false,"))
   rejectBuild(project, /Cannot prerender \/trails\/Calima/)
   await writeFile(file, source)
   const config = join(project, "vite.config.ts")
@@ -304,6 +304,137 @@ async function verifyFetch(project) {
   assert.equal(status, 200)
   assert.match(html, /<h1[^>]*>Notes for Calima<\/h1>/)
   assert.equal(headBody, false)
+}
+
+// Run the installed examples in an isolated starter, including its generated entry.
+async function verifyGuide(project, fileName, check) {
+  const guide = await text(join(project, "node_modules/@adeptus/core/skills/adeptus-fullstack", fileName))
+  for (const [, file, code] of guide.matchAll(/^```ts\n\/\/ src\/([\w.]+\.ts)\n([\s\S]*?)\n```$/gm)) {
+    await writeFile(join(project, "src", file), code)
+  }
+  npm(project, "run", "typecheck")
+  const { createServer } = await import(pathToFileURL(join(project, "node_modules/vite-plus/dist/index.js")))
+  const server = await (
+    await createServer({
+      root: project,
+      logLevel: "error",
+      server: { host: "127.0.0.1", port: 0 },
+    })
+  ).listen()
+  try {
+    await check(new URL(server.resolvedUrls.local[0]).origin)
+  } finally {
+    await server.close()
+  }
+}
+
+async function verifyFormControls(origin) {
+  for (const javaScriptEnabled of [false, true]) {
+    const page = await browser.newPage({ javaScriptEnabled })
+    page.setDefaultTimeout(15_000)
+    try {
+      const profile = origin + "/profile"
+      await page.goto(profile)
+      if (javaScriptEnabled) await page.waitForSelector("html[data-app-ready]")
+      const field = page.getByRole("textbox", { name: "Display name" })
+      const save = page.getByRole("button", { name: "Save" })
+      assert.ok(await field.getAttribute("data-slot"))
+      assert.ok(await save.getAttribute("data-slot"))
+      assert.equal(await save.getAttribute("type"), "submit")
+      await field.fill("Ada")
+      const [posted] = await Promise.all([
+        page.waitForResponse((response) => response.url() === profile && response.request().method() === "POST"),
+        save.click(),
+      ])
+      assert.equal(posted.status(), javaScriptEnabled ? 200 : 303)
+      if (javaScriptEnabled) {
+        assert.deepEqual(await posted.json(), { _tag: "Success", value: "Ada" })
+        const warning = page.waitForEvent("console", (message) => message.text().includes("POST without an intent"))
+        await field.evaluate((input) => input.form.requestSubmit())
+        assert.match((await warning).text(), /requestSubmit\(button\)/)
+      }
+    } finally {
+      await page.close()
+    }
+  }
+  console.log("Passed UI form controls with and without JavaScript")
+}
+
+async function verifyLiveEvents(origin) {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(15_000)
+  try {
+    const report = origin + "/report"
+    assert.match(await (await page.request.get(report)).text(), />Ready</)
+    const resumed = await page.request.get(origin + "/live/report", { headers: { "Last-Event-ID": "1" } })
+    assert.match(resumed.headers()["content-type"], /text\/event-stream/)
+    const body = await resumed.text()
+    assert.match(body, /All checks passed/)
+    assert.doesNotMatch(body, /Reading results/)
+    await page.addInitScript(() => {
+      window.feeds = []
+      window.EventSource = class extends EventSource {
+        constructor(url, options) {
+          super(url, options)
+          if (url === "/live/report") window.feeds.push(this)
+        }
+      }
+    })
+    await page.goto(report)
+    await page.waitForSelector("html[data-app-ready]")
+    const watch = page.getByRole("button", { name: "Watch report" })
+    assert.ok(await watch.getAttribute("data-slot"))
+    assert.equal(await page.evaluate(() => window.feeds.length), 0)
+    await watch.click()
+    await page.getByText("All checks passed", { exact: true }).waitFor()
+    await page.waitForFunction(() => window.feeds[0].readyState === EventSource.CLOSED)
+    // Keep the second read pending between retries until its owning page leaves.
+    await page.route("**/live/report", (route) =>
+      route.fulfill({
+        contentType: "text/event-stream",
+        body: 'retry: 60000\nevent: Progress\ndata: {"_tag":"Progress","text":"Waiting"}\n\n',
+      }),
+    )
+    await watch.click()
+    await page.getByText("Waiting", { exact: true }).waitFor()
+    await watch.click()
+    assert.equal(await page.evaluate(() => window.feeds.length), 2)
+    await page.getByRole("link", { name: "Home" }).click()
+    await page.getByRole("heading", { name: "Home" }).waitFor()
+    await page.waitForFunction(() => window.feeds[1]?.readyState === EventSource.CLOSED)
+    await page.goBack()
+    await page.getByText("Ready", { exact: true }).waitFor()
+    await page.route("**/live/report", (route) =>
+      route.fulfill({
+        contentType: "text/event-stream",
+        body: 'event: Done\ndata: {"_tag":"Progress","text":"Bad event"}\n\n',
+      }),
+    )
+    await watch.click()
+    await page.getByText("Invalid report", { exact: true }).waitFor()
+    await page.waitForFunction(() => window.feeds[2]?.readyState === EventSource.CLOSED)
+    const automatic = origin + "/live-report"
+    assert.match(await (await page.request.get(automatic)).text(), />Ready</)
+    await page.unroute("**/live/report")
+    await page.route("**/live/report", (route) =>
+      route.fulfill({
+        contentType: "text/event-stream",
+        body: 'retry: 60000\nevent: Progress\ndata: {"_tag":"Progress","text":"Watching"}\n\n',
+      }),
+    )
+    await page.goto(automatic)
+    await page.getByText("Watching", { exact: true }).waitFor()
+    assert.equal(await page.evaluate(() => window.feeds.length), 1)
+    await page.getByRole("link", { name: "Home" }).click()
+    await page.getByRole("heading", { name: "Home" }).waitFor()
+    await page.waitForFunction(() => window.feeds[0]?.readyState === EventSource.CLOSED)
+    await page.goBack()
+    await page.getByText("Watching", { exact: true }).waitFor()
+    assert.equal(await page.evaluate(() => window.feeds.length), 2)
+    console.log("Passed live event rendering, decoding, resume, automatic start and cleanup on navigation")
+  } finally {
+    await page.close()
+  }
 }
 
 async function verifyWorkerActions(project) {
@@ -400,10 +531,15 @@ try {
       assert.ok(agents.includes(command))
     assert.equal(await text(join(project, "CLAUDE.md")), "@AGENTS.md\n")
     const manifest = JSON.parse(await text(join(project, "package.json")))
-    assert.match(manifest.engines.node, /^\^22\./)
+    assert.equal(
+      manifest.engines.node,
+      template === "cloudflare" ? "^22.23.0 || ^24.22.0 || ^26.15.1" : "^22.18.0 || ^24.11.0 || >=26.15.1",
+    )
     assert.deepEqual(manifest.overrides, { vite: "$vite", vitest: "$vitest" })
     const inspected = template === "app" || template === "spa" || template === "cloudflare"
     assert.equal(!!manifest.devDependencies["@adeptus/devtools"], inspected)
+    assert.equal(!!manifest.dependencies["@adeptus/ui"], inspected)
+    assert.equal(manifest.devDependencies["@adeptus/ui"], undefined)
     assert.equal(readdirSync(project).includes(".mcp.json"), inspected)
     if (inspected) {
       const mcp = JSON.parse(await text(join(project, ".mcp.json")))
@@ -416,6 +552,38 @@ try {
     if (template === "static") await addTrail(project)
     else assert.doesNotMatch(await text(join(project, "src/app.ts")), /pagePaths/)
     npm(project, ...install)
+    assert.equal(manifest.scripts.prepare, "adeptus init --optional")
+    execFileSync("git", ["init", "--quiet"], { cwd: project })
+    for (const agent of [".agents", ".claude"]) {
+      const folder = agent + "/skills/"
+      // Exercise directory matching even on hosts where the installed skills are symlinks.
+      if (!inspected) {
+        execFileSync("git", ["check-ignore", "--no-index", folder + "adeptus-ui/"], { cwd: project })
+      }
+      const ignored = execFileSync(
+        "git",
+        [
+          "check-ignore",
+          "--no-index",
+          folder + "adeptus-core",
+          folder + ".adeptus-core.target",
+          folder + "adeptus-company-conventions/SKILL.md",
+        ],
+        { cwd: project, encoding: "utf8" },
+      )
+      assert.deepEqual(ignored.trim().split(/\r?\n/), [folder + "adeptus-core", folder + ".adeptus-core.target"])
+    }
+    for (const agent of [".agents", ".claude"]) {
+      const skills = join(project, agent, "skills")
+      for (const name of ["core", "routing", "interactions", "data", "fullstack", "verify"]) {
+        const skill = "adeptus-" + name
+        assert.equal(
+          realpathSync(join(skills, skill, "SKILL.md")),
+          realpathSync(join(project, "node_modules/@adeptus/core/skills", skill, "SKILL.md")),
+        )
+      }
+      assert.equal(readdirSync(skills).includes("adeptus-ui"), inspected)
+    }
     // One Vitest in the whole tree: @effect/vitest declares its tests with the copy it
     // imports, and `vp test` runs the one Vite+ depends on.
     assert.deepEqual(vitestCopies(project), ["node_modules/vitest"])
@@ -424,10 +592,28 @@ try {
     if (template !== "cloudflare") await exercise(project, template, "dev")
     npm(project, "run", "build")
     if (template !== "cloudflare") await exercise(project, template, "preview")
-    if (template === "static") await verifyStatic(project)
+    if (template === "static") {
+      await verifyStatic(project)
+      npm(project, ...install, packages["@adeptus/ui"])
+      npm(project, "run", "prepare")
+      for (const agent of [".agents", ".claude"]) {
+        const folder = agent + "/skills/"
+        const paths = [folder + "adeptus-ui", folder + ".adeptus-ui.target"]
+        assert.ok(readdirSync(join(project, folder)).includes("adeptus-ui"))
+        const ignored = execFileSync("git", ["check-ignore", "--no-index", ...paths], {
+          cwd: project,
+          encoding: "utf8",
+        })
+        assert.deepEqual(ignored.trim().split(/\r?\n/), paths)
+      }
+    }
     if (template === "spa") await verifyClientBoundary(project)
     if (template === "app") checkClientBudget(project)
-    if (template === "app") await verifyFetch(project)
+    if (template === "app") {
+      await verifyFetch(project)
+      await verifyGuide(project, "references/live-events.md", verifyLiveEvents)
+      await verifyGuide(project, "SKILL.md", verifyFormControls)
+    }
     if (template === "cloudflare") {
       const worker = join(project, ".cloudflare/output/v1/workers/default")
       assert.match(await text(join(worker, "assets/index.html")), /src="\/assets\/[^"]+\.js"/)

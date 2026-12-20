@@ -1,10 +1,13 @@
-import { Boolean as Bool, Clock, Deferred, Effect, Match, Option } from "effect"
+import type { Reservation as CacheReservation } from "../../cache/CachePort"
+import { tagOf } from "../../query/Key"
+import { Exit, Scope, Boolean as Bool, Clock, Deferred, Effect, Match, Option, Ref } from "effect"
+import { elapsedMillis } from "../../effect/Elapsed"
 import type { DataKey } from "../../Ids"
 import type { LateEntryOutcome, LateEntrySettled } from "../../journal/Event"
 import { allowsNoStore, sameQueryContract, sameQueryData, type AnyRouteQuery } from "../../query/RouteQuery"
 import type { StoreShape } from "../../store/Store"
 import { queryTags } from "../reads/Queries"
-import { expiredRead, missing, type LateDecision, type Received } from "./Arrival"
+import { scheduledRead, missing, type LateDecision, type Received } from "./Arrival"
 import * as Inputs from "./ReservationInputs"
 
 type Details = Pick<typeof LateEntrySettled.Type, "serverMillis" | "reason" | "once">
@@ -16,16 +19,17 @@ interface Request {
 export type Take = (
   request: Request & {
     readonly key: DataKey
-    readonly version: string
+    readonly reservation: CacheReservation
     readonly current: () => boolean
     readonly active: Effect.Effect<boolean>
   },
 ) => Effect.Effect<LateDecision>
 
 interface Options {
+  readonly owner: Scope.Scope
   readonly key: DataKey
   readonly query: string
-  readonly store: Pick<StoreShape, "version" | "expire">
+  readonly store: Pick<StoreShape, "reserve" | "expire">
   readonly mine: Effect.Effect<boolean>
   readonly current: () => boolean
   readonly release: () => void
@@ -42,7 +46,11 @@ export interface Reservation {
   /** The store's version of the key as it was reserved: an answer commits against it. */
   readonly version: string
   /** What a reader of the key is answered with, once the entry comes, ends or is given up. */
-  readonly bind: (asked: AnyRouteQuery, bound: () => boolean) => Effect.Effect<LateDecision>
+  readonly bind: (
+    asked: AnyRouteQuery,
+    bound: () => boolean,
+    fallback?: (waiting: (query: AnyRouteQuery) => boolean) => Effect.Effect<void>,
+  ) => Effect.Effect<LateDecision>
   /** The entry, as it came. */
   readonly arrive: (received: Received) => Effect.Effect<void>
   /** Keys made old: says whether this reservation's key was one of them. */
@@ -56,6 +64,7 @@ export interface Reservation {
 }
 
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* ({
+  owner,
   key,
   query,
   store,
@@ -64,11 +73,22 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* ({
   release,
   take,
   onSettled,
-}: Options): Effect.fn.Return<Reservation> {
-  const version = yield* store.version(key)
-  const start = yield* Clock.currentTimeMillis
+}: Options): Effect.fn.Return<Reservation, import("../../cache/CacheStorage").CacheStorageError> {
+  const scope = yield* Scope.fork(owner)
+  const close = Scope.close(scope, Exit.void)
+  const reservation = yield* store.reserve(key, { tags: [tagOf(query)] }).pipe(
+    Scope.provide(scope),
+    Effect.onError(() => close),
+  )
+  const { version } = reservation
+  const finish = Effect.andThen(Effect.sync(release), close)
+  const start = yield* Clock.monotonicTimeNanos
   const inputs = Inputs.make(key, query)
   const arrived = yield* Deferred.make<Option.Option<Received>>()
+  // A frame and the readers excluded by its contract can independently need
+  // a client read. Neither may retire bindings in the other group.
+  const shared = yield* Ref.make(false)
+  const excluded = yield* Ref.make(false)
   const canceled = yield* Deferred.make<LateDecision>()
   const requested = yield* Deferred.make<Request>()
 
@@ -78,9 +98,9 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* ({
         onFalse: () => Effect.void,
         onTrue: () =>
           Effect.gen(function* () {
-            yield* Effect.when(Effect.sync(release), Effect.succeed(Option.isNone(answer)))
-            const now = yield* Clock.currentTimeMillis
-            yield* onSettled({ key, query, outcome, ...details, millis: Math.max(0, now - start) })
+            yield* Effect.when(finish, Effect.succeed(Option.isNone(answer)))
+            const now = yield* Clock.monotonicTimeNanos
+            yield* onSettled({ key, query, outcome, ...details, millis: elapsedMillis(start, now) })
           }),
       }),
     )
@@ -94,15 +114,14 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* ({
   }
   const cancel = (result: LateDecision, outcome: LateEntryOutcome) =>
     Effect.suspend(() => {
-      release()
-      return Effect.andThen(Deferred.succeed(canceled, result), settle(Option.none(), outcome))
+      return Effect.andThen(finish, Effect.andThen(Deferred.succeed(canceled, result), settle(Option.none(), outcome)))
     })
-  const invalidate = cancel(expiredRead, "expired")
+  const invalidate = cancel(scheduledRead, "expired")
   // An input discovered after the original expiry batch needs a new
   // notification under this resource's own key.
   const expireBinding = Effect.as(
     Effect.when(Effect.andThen(invalidate, store.expire([key])), Effect.sync(current)),
-    expiredRead,
+    scheduledRead,
   )
   const expire = (keys: ReadonlyArray<string>) =>
     Effect.map(
@@ -128,64 +147,55 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* ({
 
   const adopt = Effect.gen(function* () {
     const request = yield* Deferred.await(requested)
-    const now = yield* store.version(key)
-    return yield* Bool.match(now === version && current(), {
-      onTrue: () => take({ ...request, key, version, current, active }),
+    const valid = yield* reservation.check.pipe(Effect.orElseSucceed(() => false))
+    return yield* Bool.match(valid && current(), {
+      onTrue: () => take({ ...request, key, reservation, current, active }),
       onFalse: () => Effect.succeed(missing),
     })
   })
-  const decision = yield* Effect.cached(
-    Effect.raceFirst(adopt, Deferred.await(canceled)).pipe(Effect.ensuring(Effect.sync(release))),
-  )
-  const share = Effect.fnUntraced(function* (asked: AnyRouteQuery, received: Received) {
-    yield* Deferred.succeed(requested, { asked, received })
-    const first = yield* Deferred.await(requested)
-    const compatible = Match.value(received.entry.result).pipe(
-      Match.tag("Failure", () => sameQueryContract),
-      Match.orElse(() => sameQueryData),
-    )
-    return yield* Bool.match(compatible(first.asked.source.definition, asked.source.definition), {
-      onTrue: () => decision,
-      onFalse: () => Effect.succeed(missing),
-    })
-  })
-  const receive = (asked: AnyRouteQuery, bound: () => boolean, received: Received) => {
-    const privateFrame = received.entry.result._tag === "Once"
-    const eligible = bound() && (!privateFrame || allowsNoStore(asked))
-    return Bool.match(eligible, {
-      onFalse: () =>
-        Effect.as(
-          Effect.when(
-            Effect.sync(release),
-            Effect.sync(() => !hasReader(privateFrame)),
-          ),
-          missing,
-        ),
-      onTrue: () =>
-        Bool.match(inputs.invalidated(received), {
-          onTrue: () => expireBinding,
-          onFalse: () => share(asked, received),
-        }),
-    })
-  }
-  const bind = (asked: AnyRouteQuery, bound: () => boolean) => {
+  const decision = yield* Effect.cached(Effect.raceFirst(adopt, Deferred.await(canceled)).pipe(Effect.ensuring(finish)))
+  const bind = (
+    asked: AnyRouteQuery,
+    bound: () => boolean,
+    fallback?: (waiting: (query: AnyRouteQuery) => boolean) => Effect.Effect<void>,
+  ) => {
     readers.push({ asked, bound })
+    const request = Effect.fnUntraced(function* (
+      dispatched: Ref.Ref<boolean>,
+      matches: (query: AnyRouteQuery) => boolean,
+    ) {
+      if (yield* Deferred.isDone(canceled)) return yield* Deferred.await(canceled)
+      if (!fallback || !bound()) return missing
+      if (!(yield* Ref.getAndSet(dispatched, true)))
+        yield* fallback((query) => matches(query) && readers.some((reader) => reader.asked === query && reader.bound()))
+      return scheduledRead
+    })
     return Effect.gen(function* () {
-      const answer = yield* Bool.match(inputs.observe(queryTags(asked)), {
-        onTrue: () => expireBinding,
-        onFalse: () =>
-          Effect.flatMap(
-            Deferred.await(arrived),
-            Option.match({
-              onNone: () => Effect.succeed(missing),
-              onSome: (received) => receive(asked, bound, received),
-            }),
-          ),
-      })
-      return yield* Bool.match(yield* Deferred.isDone(canceled), {
-        onTrue: () => Deferred.await(canceled),
-        onFalse: () => Effect.succeed(answer),
-      })
+      if (inputs.observe(queryTags(asked))) return yield* expireBinding
+      const frame = yield* Deferred.await(arrived)
+      if (Option.isNone(frame)) return yield* request(shared, () => true)
+
+      const received = frame.value
+      const privateFrame = received.entry.result._tag === "Once"
+      if (!bound() || (privateFrame && !allowsNoStore(asked))) {
+        if (!hasReader(privateFrame)) yield* finish
+        return yield* request(excluded, (query) => !allowsNoStore(query))
+      }
+      if (inputs.invalidated(received)) return yield* expireBinding
+      yield* Deferred.succeed(requested, { asked, received })
+      const first = yield* Deferred.await(requested)
+      const compatible = Match.value(received.entry.result).pipe(
+        Match.tag("Failure", () => sameQueryContract),
+        Match.orElse(() => sameQueryData),
+      )
+      const accepts = (query: AnyRouteQuery) =>
+        (!privateFrame || allowsNoStore(query)) && compatible(first.asked.source.definition, query.source.definition)
+      if (!accepts(asked)) return yield* request(excluded, (query) => !accepts(query))
+
+      const answer = yield* decision
+      if (yield* Deferred.isDone(canceled)) return yield* Deferred.await(canceled)
+      if (answer._tag === "Missing") return yield* request(shared, accepts)
+      return answer
     })
   }
   return {

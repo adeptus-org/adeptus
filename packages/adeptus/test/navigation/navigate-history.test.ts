@@ -7,8 +7,8 @@ import { Route, Router, Session } from "../../src"
 import { Renderer, Store } from "../../src/advanced"
 import * as Navigation from "../../src/navigation"
 
-const home = Route.define({ id: "home", dataSchema: Schema.String, load: () => Effect.succeed("home") })
-const other = Route.define({ id: "other", dataSchema: Schema.String, load: () => Effect.succeed("other") })
+const home = Route.define({ id: "home", load: { success: Schema.String, run: () => Effect.succeed("home") } })
+const other = Route.define({ id: "other", load: { success: Schema.String, run: () => Effect.succeed("other") } })
 const tree = Route.tree([
   { path: "/", route: home },
   { path: "/other", route: other },

@@ -15,9 +15,11 @@ it.effect("a store.set between the page's load and the commit is what the commit
     const pageLoaded = yield* Deferred.make<void>()
     const page = Route.define({
       id: "page",
-      dataSchema: Schema.String,
-      key: () => "page-data",
-      load: () => Effect.andThen(Deferred.succeed(pageLoaded, undefined), Effect.succeed("from load")),
+      load: {
+        success: Schema.String,
+        key: () => "page-data",
+        run: () => Effect.andThen(Deferred.succeed(pageLoaded, undefined), Effect.succeed("from load")),
+      },
     })
     const layout = Route.define({ id: "layout", load: () => Effect.as(Deferred.await(layoutGate), "layout") })
     const home = Route.define({ id: "home", load: () => Effect.succeed("home") })

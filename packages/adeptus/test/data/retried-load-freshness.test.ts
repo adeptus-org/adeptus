@@ -131,10 +131,12 @@ const entries: Readonly<
     Effect.gen(function* () {
       const page = Route.define({
         id: "page",
-        key: () => "own-feed",
-        freshness: "http",
-        staleTime: "5 seconds",
-        load: ({ respond }) => source.answer((response) => respond?.(response)),
+        load: {
+          key: () => "own-feed",
+          freshness: "http",
+          staleTime: "5 seconds",
+          run: ({ respond }) => source.answer((response) => respond?.(response)),
+        },
       })
       const router = yield* routerOf(
         Route.tree([

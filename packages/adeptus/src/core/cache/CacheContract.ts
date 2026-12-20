@@ -13,8 +13,12 @@ export const cacheOwner: unique symbol = Symbol("adeptus/cache/owner")
 /** Whose failure a shared load's error is, for readers with no error schema. */
 export const cacheFailureOwner: unique symbol = Symbol("adeptus/cache/failureOwner")
 
-/** A key's version: a count and a random part, one per write, so two tabs that read
- * the same count still write different versions. "" when none was written.
+/** Query tags are known before a value exists, unlike a loader's data-dependent tags. */
+export const queryTags = Symbol("adeptus/cache/queryTags")
+
+/** A key's logical revision. A durable writer adds a random part to its count
+ * so tabs cannot collide. A non-retaining session advances on invalidation.
+ * The initial revision is "".
  *
  * @since 0.1.0
  * @category Cache
@@ -23,7 +27,7 @@ export const VersionToken = /*#__PURE__*/ Schema.String.check(/*#__PURE__*/ Sche
 export type VersionToken = typeof VersionToken.Type
 /** A version token read as its parts: how many writes it counts, and the random
  * mark that tells two writes with the same count apart. "" (never written) is none. */
-export const CountedVersion = VersionToken.pipe(
+export const CountedVersion = /*#__PURE__*/ VersionToken.pipe(
   /*#__PURE__*/ Schema.decodeTo(
     /*#__PURE__*/ Schema.TemplateLiteralParser([Schema.FiniteFromString, ".", Schema.String]),
   ),
@@ -159,6 +163,10 @@ export class IncompatibleLoadFailure
 
 /** A load a read started with its own services, as the read sees it. */
 export interface LentLoad {
+  /** Identifies this execution across replacement fibers.
+   * @since 0.3.0
+   */
+  readonly execution: symbol
   readonly fiber: Fiber.Fiber<unknown, unknown>
   /** Ends the load if no reader waits for it now, and takes it from its key in the
    * same step, so the next read of the key starts a load of its own. A load another
@@ -173,14 +181,19 @@ export interface LentLoad {
  * @category Cache
  */
 export interface ReadOptions extends ReadTiming {
+  readonly [queryTags]?: ReadonlyArray<string> | undefined
   readonly [cacheOwner]?: object | undefined
-  /** Plain route loaders have no error schema. Their own failure has their route's type. */
+  /** Sharing a loader's value codec does not share its failure contract. */
   readonly [cacheFailureOwner]?: object | undefined
   readonly load: Effect.Effect<unknown, unknown>
   /** Told of the load this read's `load` runs in, as the read starts it, before
    * anything else can happen: not when the read joins a load another started. What a
    * read that lends that load its services (a query's `define`) ends or waits for. */
   readonly onLoad?: ((load: LentLoad) => void) | undefined
+  /** Observe an existing producer when joining it. Only its creator gets `onLoad`.
+   * @since 0.3.0
+   */
+  readonly onJoin?: (load: LentLoad) => Effect.Effect<void>
   /** Keeps the value in the store too, encoded with this schema. */
   readonly schema?: Codec | undefined
   /** Asked once a load ends: what the response said of its timing. */
@@ -192,8 +205,9 @@ export interface ReadOptions extends ReadTiming {
 /** The keys made old together. The router reloads the visible keys in either
  * kind of batch. An explicit expiry also forces HTTP revalidation. */
 export const ExpiryBatch = /*#__PURE__*/ Schema.Struct({
+  /** Whether expiry was explicit or followed a dependency. */
   cause: /*#__PURE__*/ Schema.Literals(["explicit", "dependency"]),
-  // Explicit invalidation also carries tags and query families with no entry.
+  /** Affected keys. An explicit expiry can include tags and query families with no current entry. */
   keys: /*#__PURE__*/ Schema.Array(Schema.String),
 })
 export type ExpiryBatch = typeof ExpiryBatch.Type

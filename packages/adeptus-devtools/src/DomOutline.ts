@@ -4,7 +4,7 @@
  * are never read: a field shows its label and type only.
  */
 
-const skipped = new Set(["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT", "LINK", "META", "SVG"])
+const skipped = new Set(["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT", "LINK", "META"])
 
 const inputRoles: Readonly<Record<string, string>> = {
   checkbox: "checkbox",
@@ -70,13 +70,19 @@ const labelledBy = (element: Element) =>
   (element.getAttribute("aria-labelledby") ?? "")
     .split(/\s+/)
     .filter(Boolean)
-    .map((id) => element.ownerDocument.getElementById(id)?.textContent ?? "")
+    .map((id) => {
+      const label = element.ownerDocument.getElementById(id)
+      if (!label) return ""
+      // An explicitly referenced hidden label can still name a visible control.
+      return excluded(label) || invisible(label) ? label.textContent : visibleText(label)
+    })
     .join(" ")
+    .trim()
 
 const labelFor = (element: Element) => {
   const id = element.getAttribute("id")
   const label = id ? element.ownerDocument.querySelector(`label[for="${CSS.escape(id)}"]`) : element.closest("label")
-  return label?.textContent ?? ""
+  return label && !excluded(label) ? visibleText(label).trim() : ""
 }
 
 /** Text a role takes its name from, when nothing names it otherwise. */
@@ -107,7 +113,7 @@ const nameOf = (element: Element, role: string) =>
       role === "slider"
         ? labelFor(element) || element.getAttribute("placeholder") || ""
         : "") ||
-      (namedByContent.has(role) ? (element.textContent ?? "") : "") ||
+      (namedByContent.has(role) ? visibleText(element).trim() : "") ||
       element.getAttribute("title") ||
       "",
   )
@@ -133,7 +139,37 @@ const hidden = (element: Element) =>
   skipped.has(element.tagName.toUpperCase()) ||
   element.hasAttribute("hidden") ||
   element.getAttribute("aria-hidden") === "true" ||
-  element.hasAttribute("data-adeptus-devtools")
+  element.hasAttribute("data-adeptus-devtools") ||
+  element.ownerDocument.defaultView?.getComputedStyle(element).display === "none"
+
+// A selector can start the outline below a hidden ancestor.
+const excluded = (root: Element) => {
+  for (let node: Element | null = root; node; node = node.parentElement) {
+    if (hidden(node)) return true
+  }
+  return false
+}
+
+// Descendants can override inherited visibility, unlike display: none.
+const invisible = (element: Element) => {
+  const visibility = element.ownerDocument.defaultView?.getComputedStyle(element).visibility
+  return visibility === "hidden" || visibility === "collapse"
+}
+
+const visibleText = (element: Element): string => {
+  const skipText = invisible(element)
+  if (element.localName === "svg" && !skipText) {
+    const title = element.querySelector(":scope > title")?.textContent?.trim()
+    if (title) return title
+  }
+  let text = ""
+  for (const child of element.childNodes) {
+    if (child instanceof Element) {
+      if (!hidden(child)) text += visibleText(child)
+    } else if (!skipText && child.nodeType === 3) text += child.textContent
+  }
+  return text
+}
 
 /** The text an element holds directly, outside its child elements. */
 const ownText = (element: Element) =>
@@ -152,7 +188,11 @@ export const outline = (root: Element, maxNodes: number): DomOutline => {
   const lines: Array<string> = []
   let truncated = false
   const visit = (element: Element, depth: number) => {
-    if (hidden(element)) return
+    if (hidden(element) || element.localName === "svg") return
+    if (invisible(element)) {
+      for (const child of element.children) visit(child, depth)
+      return
+    }
     if (lines.length >= maxNodes) {
       truncated = true
       return
@@ -173,8 +213,8 @@ export const outline = (root: Element, maxNodes: number): DomOutline => {
       if (text) lines.push(`${indent}- text "${text}"`)
     }
     const next = role === undefined ? depth : depth + 1
-    for (const child of Array.from(element.children)) visit(child, next)
+    for (const child of element.children) visit(child, next)
   }
-  visit(root, 0)
+  if (!root.parentElement || !excluded(root.parentElement)) visit(root, 0)
   return { outline: lines.join("\n"), nodes: lines.length, truncated }
 }

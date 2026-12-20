@@ -1,5 +1,7 @@
 # Queries, streamed resources and public configuration
 
+A streamed page resource settles once. For repeated updates, see [live server events with HttpApiSchema.StreamSse and EventSource](live-events.md).
+
 ## One read for the server and the browser
 
 A `Query.Service` declares the read's schemas. The server supplies the real implementation. The browser reaches it through a same-origin endpoint.
@@ -27,6 +29,8 @@ With the generated entries, export `queries = [endpoint]` from `src/app.ts`. The
 
 `resources` declares reads that start once the page is committed and arrive independently. The page draws each with `ui.stream` and its `loading`, `ready` and `error` branches.
 
+The server can include a fresh result in the initial HTML. If it sends `loading` instead, the browser keeps showing it without JavaScript. A late `ready` or `error` arrives in a `<template>` that a script must insert. Even a fast query can arrive late. In the example below, put a required form and its feedback next to the heading and read their data from `page.data`. Stream only the optional report.
+
 ```ts
 import { Effect, Schema } from "effect"
 import { Query, Route } from "@adeptus/core"
@@ -40,25 +44,58 @@ const Report = Query.define("app/Report", {
 export const project = Page.define({
   path: "/projects/:id",
   params: { id: Schema.String },
-  load: () => Effect.succeed("Project"),
+  load: { success: Schema.String, run: () => Effect.succeed("Project") },
   ssr: true,
-  dataSchema: Schema.String,
   resources: ({ params }) => ({ report: Route.query(Report, { id: params.id }) }),
   view: (page, ui) =>
     ui.el(
       "article",
       {},
       ui.el("h1", {}, page.data),
-      ui.stream(page.resources.report, {
-        loading: () => ui.el("p", {}, "Loading the report…"),
-        ready: (report) => ui.el("p", {}, report),
-        error: () => ui.el("p", { role: "alert" }, "The report is unavailable"),
-      }),
+      ui.stream(
+        page.resources.report,
+        {
+          loading: () => ui.el("p", {}, "Loading the report…"),
+          ready: (report) => ui.el("div", { class: "panel-body" }, report),
+          error: () => ui.el("p", { role: "alert" }, "The report is unavailable"),
+        },
+        { class: "panel-region" },
+      ),
     ),
 })
 ```
 
 On the server the document streams each resource as it settles. Check the raw chunks with `curl -N` and verify late arrival in the browser. A third argument to `Route.query` in `resources` sets the delivery policy: `"auto"` (default), `"hydrate-no-store"` or `"client"`.
+
+### Scroll inside a panel
+
+`ui.stream` draws `loading`, `ready` and `error` inside a `<div data-router-region>`. Its third argument sets attributes on that div. In a flex or grid layout, the wrapper is the item, so sizing `.panel-body` alone can leave the whole page scrolling.
+
+For the example above, give the `article` a bounded height. Let the region shrink below its content height and make it a flex column so the ready branch can scroll under the heading:
+
+```css
+body {
+  margin: 0;
+}
+article {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.panel-region {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+```
+
+If you cannot change the call, scope the selector to the panel, for example `.sidebar > [data-router-region]`. The attribute value identifies the region for streamed updates. Leave it to the renderer.
 
 ## Public runtime configuration
 

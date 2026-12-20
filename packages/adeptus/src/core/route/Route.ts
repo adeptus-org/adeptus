@@ -32,7 +32,7 @@ export type {
 } from "./Actions"
 export { CurrentTree, Redirect, RedirectStatus } from "./Redirect"
 export { openRequestBranch } from "./Branch"
-export { addressChain, isDecoded, match, matchChain } from "./Address"
+export { addressChain, isDecoded, match, matchChain, prepareAddress } from "./Address"
 export type { Chain, DecodedAddress, DecodedMatch, InvalidMatch, Match } from "./Address"
 export { rank, selectRoute } from "./Selection"
 export { hrefIn, linkIn } from "./Links"
@@ -94,6 +94,30 @@ export { FreshnessMode } from "../cache/Freshness"
  * @category Routing
  */
 export const Route = {
+  /**
+   * Declare a route's data and behavior before mounting it in a tree. Queries
+   * render on the server by default. Set `ssr: false` to defer the matched
+   * branch to the browser.
+   *
+   * Use `load: read` for a client Effect. Since 0.3.0, `run`, `key`, `tags`,
+   * `staleTime` and `freshness` belong together inside `load`. Server rendering
+   * requires `ssr: true`, `load.success` and a `load.error` codec for any
+   * typed failures other than redirects.
+   *
+   * @since 0.1.0
+   * @category Routing
+   * @example
+   * ```ts
+   * import { Route } from "@adeptus/core"
+   * import { Effect, Schema } from "effect"
+   *
+   * export const home = Route.define({
+   *   id: "home",
+   *   ssr: true,
+   *   load: { run: () => Effect.succeed("Trails"), success: Schema.String },
+   * })
+   * ```
+   */
   define,
   tree,
   query,

@@ -4,10 +4,9 @@ import { RouterEvent } from "../journal/Event"
 import type { RecordedAnswer } from "./Answers"
 
 /**
- * What a session of the router was, enough to play it again: the address it started
- * at and its journal. Its inputs are what the reader did (`user` navigations, actions
- * sent); its answers, what each loader answered. A Schema: it is saved as JSON (the
- * devtools' export) and read back in a test.
+ * The starting address and retained journal, encoded as JSON by DevTools.
+ * `scenario` selects client decisions for testing. `initial` checks that the
+ * recording contains the inputs needed to restore the first screen.
  *
  * @since 0.1.0
  * @category Testing
@@ -25,6 +24,7 @@ export type Recording = typeof Recording.Type
  */
 export type Input =
   | { readonly _tag: "Navigate"; readonly at: number; readonly href: string; readonly history: "push" | "replace" }
+  | { readonly _tag: "Reload"; readonly at: number; readonly href: string }
   | { readonly _tag: "Traverse"; readonly at: number; readonly href: string }
   | {
       readonly _tag: "Submit"
@@ -41,36 +41,36 @@ export type Input =
  * @category Testing
  */
 export const inputsOf = (recording: Recording): ReadonlyArray<Input> =>
-  Arr.flatMap(recording.events, (event): ReadonlyArray<Input> =>
-    Match.value(event).pipe(
-      Match.when({ _tag: "NavigationStarted", by: "user" }, (started): ReadonlyArray<Input> =>
-        Match.value(started.kind).pipe(
-          Match.when("traverse", (): ReadonlyArray<Input> => [
-            { _tag: "Traverse", at: started.at, href: started.href },
-          ]),
-          Match.when("reload", (): ReadonlyArray<Input> => [
-            { _tag: "Navigate", at: started.at, href: started.href, history: "replace" },
-          ]),
-          Match.orElse((history): ReadonlyArray<Input> => [
-            { _tag: "Navigate", at: started.at, href: started.href, history },
-          ]),
+  Arr.flatMap(
+    recording.events.filter((event) => event.origin !== "server"),
+    (event): ReadonlyArray<Input> =>
+      Match.value(event).pipe(
+        Match.when({ _tag: "NavigationStarted", by: "user" }, (started): ReadonlyArray<Input> =>
+          Match.value(started.kind).pipe(
+            Match.when("traverse", (): ReadonlyArray<Input> => [
+              { _tag: "Traverse", at: started.at, href: started.href },
+            ]),
+            Match.when("reload", (): ReadonlyArray<Input> => [{ _tag: "Reload", at: started.at, href: started.href }]),
+            Match.orElse((history): ReadonlyArray<Input> => [
+              { _tag: "Navigate", at: started.at, href: started.href, history },
+            ]),
+          ),
         ),
+        Match.when({ _tag: "ActionRun", status: "pending" }, (run): ReadonlyArray<Input> =>
+          run.fieldsRedacted
+            ? []
+            : [
+                {
+                  _tag: "Submit",
+                  at: run.at,
+                  href: run.href,
+                  intent: run.intent,
+                  fields: run.fields ?? {},
+                },
+              ],
+        ),
+        Match.orElse((): ReadonlyArray<Input> => []),
       ),
-      Match.when({ _tag: "ActionRun", status: "pending" }, (run): ReadonlyArray<Input> =>
-        run.fieldsRedacted
-          ? []
-          : [
-              {
-                _tag: "Submit",
-                at: run.at,
-                href: run.href,
-                intent: run.intent,
-                fields: run.fields ?? {},
-              },
-            ],
-      ),
-      Match.orElse((): ReadonlyArray<Input> => []),
-    ),
   )
 
 /** What each loader answered, by key, in the order it answered.
@@ -81,7 +81,7 @@ export const inputsOf = (recording: Recording): ReadonlyArray<Input> =>
 export const answersOf = (recording: Recording): ReadonlyMap<string, ReadonlyArray<RecordedAnswer>> => {
   const byKey = new Map<DataKey, Array<RecordedAnswer>>()
   for (const event of recording.events) {
-    if (event._tag !== "LoaderEnded") continue
+    if (event.origin === "server" || event._tag !== "LoaderEnded") continue
     const answers = byKey.get(event.key) ?? []
     answers.push({ outcome: event.outcome, millis: event.millis, data: event.data, error: event.error })
     byKey.set(event.key, answers)
@@ -92,7 +92,7 @@ export const answersOf = (recording: Recording): ReadonlyMap<string, ReadonlyArr
 /**
  * A journal read for what it says happened, not when: each event in a line, without
  * its number, its time or its data. Two runs that did the same read the same: what a
- * replay's test compares.
+ * diagnostic diff compares. Generated tests compare `behavior`.
  *
  * @since 0.1.0
  * @category Testing
@@ -107,6 +107,7 @@ export const outline = (events: ReadonlyArray<RouterEvent>): ReadonlyArray<strin
       LoaderEnded: (e) => `loader ${e.route} ${e.key} ${e.outcome}`,
       ActionRun: (e) => `action ${e.intent} ${e.href} ${e.status}`,
       KeysExpired: (e) => `expired ${e.cause} ${[...e.keys].sort().join(" ")}`,
+      LoadJoined: (e) => `joined ${e.route} ${e.key}`,
       CacheHit: (e) => `cache hit ${e.route} ${e.key}${e.stale ? " stale" : ""}`,
       GuardEvaluated: (e) => `guard ${e.route} ${e.outcome}${e.target === undefined ? "" : ` ${e.target}`}`,
       OptimisticUpdated: (e) => `optimistic ${e.key} ${e.phase} depth=${e.depth}`,

@@ -9,6 +9,7 @@ import { mcpHandler } from "./BridgeMcp"
 import { createBridgeSessions, type BridgeStore, type BridgeStoreOptions } from "./BridgeSessions"
 import { createRuns } from "./HeadlessRuns"
 import { refusal } from "./LocalAccess"
+import { interceptStream } from "./StreamChaos"
 import { popoutHtml } from "./PopoutHtml"
 
 export { createBridgeStore, type BridgeStore, type BridgeStoreOptions } from "./BridgeSessions"
@@ -78,6 +79,7 @@ export const attachDevtoolsBridge = (server: ViteDevServer, options: DevtoolsBri
     popoutPage: (url) => Effect.promise(() => server.transformIndexHtml(url, popoutHtml)),
   })
   server.httpServer?.once("close", () => {
+    sessions.dispose()
     void mcp.dispose()
     void bridge.dispose()
   })
@@ -112,7 +114,8 @@ export const attachDevtoolsBridge = (server: ViteDevServer, options: DevtoolsBri
   server.middlewares.use((incoming: IncomingMessage, outgoing: ServerResponse, next: (error?: unknown) => void) => {
     const url = new URL(incoming.url ?? "", "http://localhost")
     const isMcp = url.pathname === BRIDGE_PATHS.mcp
-    if (!isMcp && !within(url.pathname, BRIDGE_PATHS.devtools)) return next()
+    if (!isMcp && !within(url.pathname, BRIDGE_PATHS.devtools))
+      return interceptStream(incoming, outgoing, next, sessions.streams)
     const request = requestOf(incoming, outgoing, url)
     // Connect middleware is the runtime edge: a failure goes to Vite's error handler.
     Effect.runPromise(answer(incoming, request, isMcp))

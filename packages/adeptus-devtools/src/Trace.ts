@@ -313,6 +313,15 @@ const project = (events: ReadonlyArray<RouterEvent>, startAt: number) => {
         }
       },
       LoaderEnded: (e) => add(`load-${e.seq}`, loadFields(e, relMs)),
+      LoadJoined: (e) =>
+        add(`join-${e.seq}`, {
+          kind: "cache",
+          label: e.route,
+          key: e.key,
+          route: e.route,
+          chips: [chip(parseReadableKey(e.key).name), chip("joined in flight")],
+          tone: "neutral",
+        }),
       CacheHit: (e) =>
         add(`hit-${e.seq}`, {
           kind: "cache",

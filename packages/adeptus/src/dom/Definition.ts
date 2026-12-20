@@ -1,6 +1,7 @@
 import { Array as Arr, Boolean as Bool, Effect } from "effect"
 import type { Context } from "effect"
 import type { AnyRoute, IdOf, AsLayout, GivenAt, RouteTree } from "../core/route/Route"
+import type { ServerViewIds } from "../core/route/TreeTypes"
 import { flatten, rootsOf, sharedRouteIds } from "../core/route/Route"
 import type { NavigatorOf, ServiceClass } from "../core/router/Router"
 import { InvalidPages } from "../screen/page/Page"
@@ -52,19 +53,21 @@ type StatesOf<Spec> = Spec extends { readonly views: infer Views }
   : never
 
 /**
- * What the views and heads of an app's pages use on both client and server (`Page.component`,
- * `Page.head`), minus what layouts above each route provide. Asked of both `WebRouter.layer`
- * and `ServerRouter.handler`.
+ * Ready views and heads see their branch's services. State screens can still
+ * render outside a ready branch, for instance a client-only page's loading UI.
  */
-export type ViewNeeds<Routes, P, S = {}> = Exclude<
+export type ViewNeeds<Routes, P, S = {}, ReadyIds = keyof P> = Exclude<
   | {
       readonly [Id in keyof P]:
-        | Exclude<NeedsOfView<ReadyOf<P[Id]>> | NeedsOfView<HeadOf<P[Id]>>, GivenAt<Routes, Id>>
+        | (Id extends ReadyIds
+            ? Exclude<NeedsOfView<ReadyOf<P[Id]>> | NeedsOfView<HeadOf<P[Id]>>, GivenAt<Routes, Id>>
+            : never)
         | NeedsOfView<StatesOf<P[Id]>>
     }[keyof P]
   | ScreenNeeds<S>,
   BuiltinViewServices
 >
+export type ServerViewNeeds<Routes, P, S> = ViewNeeds<Routes, P, S, ServerViewIds<Routes>>
 /**
  * What the views of an app's pages use on the client only (`Page.ref`), minus what
  * layouts above each route provide. Asked of `WebRouter.layer` and `start`, never of
@@ -189,7 +192,7 @@ export const define = <
 }): Definition<
   Routes,
   Services | ViewNeeds<Routes, P, S> | ClientViewNeeds<Routes, P, S>,
-  Reads | ViewNeeds<Routes, P, S>,
+  Reads | ServerViewNeeds<Routes, P, S>,
   PR,
   Layouts,
   Self

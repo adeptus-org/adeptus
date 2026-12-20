@@ -1,10 +1,11 @@
-import { Array as Arr, Boolean as Bool, Clock, Effect, MutableRef, Option, Ref } from "effect"
+import { Array as Arr, Cause, Clock, Context, Effect, MutableRef, Option, Ref } from "effect"
 import type { DataKey } from "../Ids"
 import * as Freshness from "../cache/Freshness"
 import type { FreshnessMode } from "../cache/Freshness"
 import type { Fetch, Metadata } from "./Types"
-import { markNoStore, NoStoreSeen, QueryAttempt, type Read } from "./ReadPolicy"
+import { FailedInputs, markNoStore, NoStoreSeen, QueryAttempt, type Read } from "./ReadPolicy"
 export type { Read } from "./ReadPolicy"
+
 import { LoadAttempt } from "../store/LoadAttempt"
 import { remainingAt } from "../cache/CacheContract"
 import type { Lifetime } from "../cache/CacheContract"
@@ -59,7 +60,9 @@ export const queryTiming = (definition: Metadata): LoadTiming => ({
  * its timing is never the next one's, whenever it says it.
  */
 export interface TimedLoad {
-  readonly attempt: <A, E, R>(run: (respond: Fetch["respond"]) => Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+  readonly attempt: <A, E, R>(
+    run: (respond: Fetch["respond"], cache: RequestCache) => Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, R>
   readonly freshness: () => Option.Option<Freshness.Freshness>
 }
 
@@ -106,11 +109,15 @@ export const timedLoad = (key: DataKey, timing: LoadTiming): TimedLoad => {
             ),
           )
         }
-        const { bound, data, revisions, inputs } = yield* capture(timing.ownMillis, run(respond))
+        const { bound, data, revisions, inputs, recovered } = yield* capture(
+          timing.ownMillis,
+          mine.said,
+          run(respond, owner?.cache ?? "default"),
+        )
         MutableRef.set(mine.bound, bound)
         // Told to the store's load of this key, which commits it with what it read.
         if (owner !== undefined && owner.key === key)
-          owner.complete({ reads: revisions, inputs, freshness: freshness(mine) })
+          owner.complete({ reads: revisions, inputs, recovered, freshness: freshness(mine) })
         return data
       }),
     freshness: () => freshness(MutableRef.get(latest)),
@@ -130,6 +137,42 @@ export const shorterLifetime = (a: Lifetime, b: Lifetime): Lifetime => ({
       (each) => Math.min(...each),
     ),
   ),
+})
+
+/** Only consecutive loads advance the observed revision. A write or expiry
+ * in between must remain visible at commit, including across recovered errors. */
+export const mergeRead = (prior: Read | undefined, latest: Read): Read => {
+  if (!prior) return latest
+  const at = Math.max(prior.at, latest.at)
+  return {
+    previous: prior.previous,
+    version: latest.previous === prior.version ? latest.version : prior.version,
+    keep: prior.keep && latest.keep,
+    inputs: Arr.dedupe([...prior.inputs, ...latest.inputs]),
+    lifetime: shorterLifetime(remainingAt(prior.lifetime, prior.at, at), remainingAt(latest.lifetime, latest.at, at)),
+    at,
+  }
+}
+
+/** A failed key has no revision of its own. Its successful inputs still do. */
+export const observeFailure = Effect.fnUntraced(function* (
+  key: DataKey,
+  tags: ReadonlyArray<string>,
+  cause: Cause.Cause<unknown>,
+) {
+  if (Option.isNone(Cause.findErrorOption(cause))) return
+  const inputs = Context.getOrUndefined(Cause.annotations(cause), FailedInputs)
+  if (inputs?.noStore) markNoStore(yield* NoStoreSeen)
+  const parent = yield* Effect.serviceOption(QueryAttempt)
+  if (Option.isNone(parent)) return
+  if (inputs?.noStore) yield* Ref.set(parent.value.remote, Option.some(notKept))
+  MutableRef.update(parent.value.recovered, (names) => [...names, key, ...tags, ...(inputs?.names ?? [])])
+  if (inputs?.reads.size)
+    yield* Ref.update(parent.value.reads, (seen) => {
+      const merged = new Map(seen)
+      for (const [name, read] of inputs.reads) merged.set(name, mergeRead(seen.get(name), read))
+      return merged
+    })
 })
 
 /** How long what was built from these reads may be reused, at `now`: no longer than
@@ -173,23 +216,40 @@ const bound = (
  * store hears what the key was built from, so a later change to one of them makes it
  * old, and its timing is bounded by theirs. `ownMillis`: its own time, if it has one.
  */
-const capture = <A, E, R>(ownMillis: number, run: Effect.Effect<A, E, R>) =>
+const capture = <A, E, R>(ownMillis: number, said: Hearing["said"], run: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const reads = yield* Ref.make<ReadonlyMap<string, Read>>(new Map())
     const remote = yield* Ref.make(Option.none<Freshness.Freshness>())
-    const data = yield* Effect.provideService(run, QueryAttempt, { reads, remote })
+    const recovered = MutableRef.make<ReadonlyArray<string>>([])
+    const data = yield* Effect.provideService(run, QueryAttempt, { reads, remote, recovered }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.gen(function* () {
+          const observed = yield* Ref.get(reads)
+          const names = MutableRef.get(recovered)
+          const noStore = Option.exists(
+            Freshness.combined(MutableRef.get(said), yield* Ref.get(remote)),
+            (policy) => !policy.keep,
+          )
+          if ((!names.length && !observed.size && !noStore) || Cause.hasInterruptsOnly(cause))
+            return yield* Effect.failCause(cause)
+          return yield* Effect.failCause(
+            Cause.annotate(cause, Context.make(FailedInputs, { reads: observed, names, noStore }), { overwrite: true }),
+          )
+        }),
+      ),
+    )
     const read = yield* Ref.get(reads)
     const revisions = new Map([...read].map(([dep, { version }]) => [dep, version]))
     const inputs = Arr.dedupe([...read].flatMap(([key, dep]) => [key, ...dep.inputs]))
     const local = boundByReads(read, ownMillis, yield* Clock.currentTimeMillis)
-    return { data, bound: Freshness.combined(local, yield* Ref.get(remote)), revisions, inputs }
+    return {
+      data,
+      bound: Freshness.combined(local, yield* Ref.get(remote)),
+      revisions,
+      inputs,
+      recovered: Arr.dedupe(MutableRef.get(recovered)).filter((name) => !inputs.includes(name)),
+    }
   })
-
-/** How a fetch asks the browser's HTTP cache: to check with the server when the data
- * is loaded again (memory has held it, or the read forces it), to answer by its own
- * rules otherwise. */
-export const revalidating = (again: boolean): RequestCache =>
-  Bool.match(again, { onTrue: (): RequestCache => "no-cache", onFalse: (): RequestCache => "default" })
 
 /** A query's own time: its `staleTime`; none past what it reads when it has none. */
 export const ownMillisOf = (definition: Metadata): number => ownMillis[definition.freshness](definition)

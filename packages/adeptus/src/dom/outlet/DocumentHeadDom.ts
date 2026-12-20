@@ -3,9 +3,7 @@ import type { Context } from "effect"
 import { followAfter } from "../../renderer/view/Followers"
 import { aborted } from "../../core/effect/signals"
 import type { MatchId, RouteId } from "../../core/Ids"
-import { pageInfoOf } from "../../renderer/view/View"
-import { mergeHeads } from "../../screen/page/Head"
-import type { AnyHeadPage, AnyHeadSpec } from "../../screen/page/Head"
+import { screenHead } from "./ScreenHead"
 import type { DrawnRoute } from "../DomView"
 import { ownDocumentHead } from "./HeadOwnership"
 import type { ScreenShown } from "../view/ViewStatus"
@@ -20,18 +18,13 @@ export interface DocumentHeadController {
   readonly clear: () => void
 }
 
-interface ActiveHead {
-  readonly spec: AnyHeadSpec
-  readonly page: AnyHeadPage
-  readonly services: Context.Context<never>
-}
-
 export const makeDocumentHead = (options: {
   readonly document: Document
   readonly render: string | undefined
   readonly base: () => URL
   readonly lookup: (routeId: RouteId) => Option.Option<DrawnRoute>
   readonly servicesOf: (part: { readonly matchId: MatchId }) => Context.Context<never>
+  readonly appServices: Context.Context<never>
   readonly run: <A>(effect: Effect.Effect<A>) => void
 }): DocumentHeadController => {
   const { document, base, lookup, servicesOf, run } = options
@@ -46,35 +39,12 @@ export const makeDocumentHead = (options: {
     }
   }
 
-  const evaluateActive = (active: ReadonlyArray<ActiveHead>) => {
-    if (active.length === 0) {
-      apply({})
-      return
-    }
-    apply(mergeHeads(active.map(({ spec, page, services }) => spec.evaluate(page, services))))
-  }
-
   const sync = (screen: ScreenShown) => {
     stopFollowing()
-    if (screen._tag !== "Ready") {
-      apply({})
-      return
-    }
     const url = new URL(screen.href, base())
-    const under = pageInfoOf(screen)
-    const parts = [...screen.layouts, screen]
-    const active: Array<ActiveHead> = []
-    for (const part of parts) {
-      const headSpec = Option.flatMap(lookup(part.routeId), (drawn) => drawn.head)
-      if (Option.isSome(headSpec)) {
-        active.push({
-          spec: headSpec.value,
-          page: { data: part.data, params: part.params, search: part.search, url, href: screen.href, under },
-          services: servicesOf(part),
-        })
-      }
-    }
-    evaluateActive(active)
+    const { active, evaluate } = screenHead(screen, url, lookup, servicesOf, options.appServices)
+    const refresh = () => apply(evaluate() ?? {})
+    refresh()
 
     // Subscribe to any SubscriptionRefs followed by active heads.
     const followed = new Map(
@@ -85,14 +55,14 @@ export const makeDocumentHead = (options: {
       MutableRef.set(activeFollow, controller)
       for (const [ref, services] of followed) {
         const current = SubscriptionRef.getUnsafe(ref)
-        const evaluate = Effect.sync(() => {
-          if (!controller.signal.aborted) evaluateActive(active)
+        const update = Effect.sync(() => {
+          if (!controller.signal.aborted) refresh()
         })
-        const changes = followAfter(services, ref, current, controller.signal, () => run(evaluate))
+        const changes = followAfter(services, ref, current, controller.signal, () => run(update))
         if (Option.isSome(changes)) {
           run(
             Effect.raceFirst(
-              Stream.runForEach(changes.value, () => evaluate),
+              Stream.runForEach(changes.value, () => update),
               aborted(controller.signal),
             ),
           )

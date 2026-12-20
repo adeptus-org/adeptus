@@ -23,13 +23,13 @@ npm run preview:docs
 
 Open [the production preview](http://localhost:4178/). The build calls `ServerRouter.handler` for each page and writes the rendered documents, browser bundle and assets to `website/dist/`. A static host can serve that directory at the site root. Serve directory indexes for article URLs and use `404.html` for missing pages.
 
-The development server and static build run [downloads.mjs](downloads.mjs). It packs the three installed public libraries for readers who install without the npm registry. The downloads in `public/downloads` are generated. Rebuild the libraries with `npm run build:framework` and restart the server to refresh them. When changing versions, update the article download links too.
+The development server and static build run [downloads.mjs](downloads.mjs). It packs the three installed public libraries for readers who install without the npm registry. The downloads in `public/downloads` are generated. Rebuild the libraries with `npm run build:framework` and restart the server to refresh them. The site's version label and archive URLs follow the installed `@adeptus/core` version.
 
 Quick start shows the files of the `app` template of [create-adeptus](../packages/create-adeptus/templates/) through Vite's raw imports, so the guide and the generator cannot drift apart. `npm run qa:starters` builds and exercises the generated projects.
 
-`npm run qa:docs` runs the static build in an isolated preview server. It checks links, anchors, downloads, keyboard search, history, 404s and narrow and wide viewports with and without JavaScript, in Chromium and WebKit.
+`npm run qa:docs` runs the static build in an isolated preview server. It checks links, anchors, downloads, the install command, keyboard search, history, 404s and narrow and wide viewports with and without JavaScript, in Chromium and WebKit. It also checks the sitemap, canonical URLs and social cards, including after navigation.
 
-The [Alchemy stack](../infra/README.md) publishes the built directory as a static site with a custom 404 page.
+The [Alchemy stack](../examples/infra/README.md) publishes the built directory as a static site with a custom 404 page.
 
 ## Edit the guides
 
@@ -43,11 +43,17 @@ The [route tree](src/paths.ts) assigns addresses and loads articles by slug. The
 
 [api-reference.mjs](api-reference.mjs) reads the type declarations of every public entry point in the `exports` of the `@adeptus/core`, `@adeptus/ui` and `@adeptus/devtools` this site installs (`@adeptus/core/internal` is left out) with the TypeScript 7 compiler API and writes one JSON file per module, plus the journal event catalogue, to `src/generated/api/` (ignored by Git). `npm run dev:docs` and `npm run build:docs` run it after the framework is built. The site renders them at `/api` and `/api/<package>/<module>`, each module loaded in a chunk of its own, and `prerender.mjs` writes a Markdown copy next to each page.
 
+`npm run check:api` compiles each distinct public `@example` as a standalone TypeScript file. Include the imports and setup a reader needs. Use `@since` for the first release that exported the symbol. Explain later signature changes in the description and migration guide. `npm run qa:package` checks namespace members in a site built from the archives.
+
 `npm run check:api` fails when a public export lacks a summary, `@since` or `@category` and is not in [the baseline](../scripts/api-docs-baseline.json). The baseline records the gaps that existed when the check was added and may only shrink: after documenting exports, run `node scripts/api-docs.mjs --write-baseline` and commit the smaller file.
+
+## Social preview
+
+The homepage and social card share the copy in `src/hero.ts`. After changing it or the illustration, run `node website/social.mjs` from the repository root with Playwright Chromium installed. Check the 1200 × 630 preview in `website/public/social.jpg` and commit it with the copy. Vite fingerprints the image URL for Open Graph and X.
 
 ## Absolute URLs for agents
 
-`prerender.mjs` writes `llms.txt`, `llms-full.txt` and a `.md` copy of every page with absolute URLs. Set `DOCS_ORIGIN` to the public origin when building for deployment (`DOCS_ORIGIN=https://docs.example.com npm run build:docs`); without it the URLs point at the local preview.
+`prerender.mjs` writes `llms.txt`, `llms-full.txt` and a `.md` copy of every page with absolute URLs. The static build uses the same origin for `sitemap.xml`, `robots.txt`, canonical URLs and social cards. Set `DOCS_ORIGIN` to the public origin when building for deployment (`DOCS_ORIGIN=https://adeptus.run npm run build:docs`); without it the URLs point at the local preview.
 
 ## Compile the snippets
 

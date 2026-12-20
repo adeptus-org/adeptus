@@ -5,15 +5,19 @@ description: Use when adding, wiring or styling @adeptus/ui controls (switch, ta
 
 # Compose @adeptus/ui controls
 
-Read `node_modules/@adeptus/ui/AGENTS.md` for the switch recipes and `node_modules/@adeptus/core/AGENTS.md` for pages. List the controls from this package's `package.json` exports and read the subpath's declarations for its parts, options and events. Import `@adeptus/ui/layer.css` once.
+If the task adds UI state, first read section 4 of `skills/adeptus-core/SKILL.md` in the installed `@adeptus/core` package.
+
+Read `AGENTS.md` beside each installed package manifest. From the app directory run `node -p "require.resolve('@adeptus/ui/package.json')"` for UI and `node -p "require.resolve('@adeptus/core/package.json')"` for pages, including in hoisted workspaces. List the controls from this package's `package.json` exports and read the subpath's declarations for its parts, options and events. Import `@adeptus/ui/layer.css` once.
+
+Use these controls whenever a matching primitive exists, including `Button` and `Input`. Keep forms, headings, links and layout in `ui.el`. For a working form, see “Save a form” in `skills/adeptus-fullstack/SKILL.md` inside `@adeptus/core`.
 
 ## 1. Choose one state owner
 
-| The state is…                           | Own it with                                                                                                   |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Used by one component                   | The control's `local` constructor inside `Page.component` state                                               |
-| Shared by several components of a route | `SubscriptionRef.make` and the control's `make` in a Layer the route `provides`. Components `follows` the ref |
-| Shareable or restorable with Back       | A `search` field. Derive the value from `page.search` and navigate on change                                  |
+| The state is…                           | Own it with                                                                                                               |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Used by one component                   | The control's `local` constructor inside `Page.component` state                                                           |
+| Shared by several components of a route | `SubscriptionRef.make` and the control's `make` in a Layer the route `provides`. Components use `follows` to read the ref |
+| Shareable or restorable with Back       | A `search` field. Derive the value from `page.search` and navigate on change                                              |
 
 ## 2. Wire the control
 
@@ -41,12 +45,17 @@ export const Notifications = Page.component(
 
 - Give every control an `id` that is the same on the server and in the browser, and unique on the page.
 - Draw every part inside the handle's `render` callback. Keep the handle in state so it survives redraws.
+- For a URL-controlled drawer, pass `open` to `render` and navigate in `onOpenChange`. Omit `Drawer.Trigger` when the URL opens it. Include `Drawer.Title` and `Drawer.Close` in `Drawer.Content`.
 - Pass HTML attributes, `on` handlers and refs under `attrs`. Pass a part's own inputs under `slotProps`.
+- Set `type: "submit"` or `type: "reset"` on the Button handle. The default is `"button"`. An explicit `attrs.type` overrides the handle.
+- Use `Textarea.local({ id: "message", submitShortcut: "mod+enter" })` with a submit button that carries `page.intent(...)`. The shortcut activates the default submit button. Setting `onSubmit` takes over that behavior. Keep the button available for native submission without JavaScript.
+- Draw `Field.Error` inside `Field.Root`. The SDK decides when it appears, including `slotProps.match`. Pass a server validation result as `field.render({ invalid }, draw)`. For native validation, use `Field.make` and follow `field.tick` so the component redraws on validation changes.
 - For an uncontrolled control pass `defaultChecked` and follow `toggle.tick`.
+- To submit a `SegmentedControl`, `RadioGroup` or `Rating`, give the handle a `name` and draw one `Input` per option inside the form. Match each radio's `slotProps.value`. The server checks the selection passed to `render`, even when it differs from the initial value.
 
 ## 3. Style
 
-Select parts by role and data attributes, for example `[role="switch"][data-checked]`. The selector table in `node_modules/@adeptus/ui/README.md` covers the common parts. For others, inspect the part's `data-slot` and attributes in the browser while changing its state. Supply the visual styles in the application CSS.
+Select parts by role and data attributes, for example `[role="switch"][data-checked]`. The selector table in the installed UI package’s `README.md` covers the common parts. For others, inspect the part's `data-slot` and attributes in the browser while changing its state. Supply the visual styles in the application CSS.
 
 ## 4. Check
 

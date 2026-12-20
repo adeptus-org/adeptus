@@ -59,8 +59,10 @@ it.live("a load behind a screen that fails is said in the log, and the screen st
       let loads = 0
       const page = Route.define({
         id: "page",
-        staleTime: "1 minute",
-        load: () => Effect.suspend(() => (++loads === 1 ? Effect.succeed("first") : Effect.fail("offline"))),
+        load: {
+          staleTime: "1 minute",
+          run: () => Effect.suspend(() => (++loads === 1 ? Effect.succeed("first") : Effect.fail("offline"))),
+        },
       })
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
       yield* router.firstScreen
@@ -155,4 +157,47 @@ it.live("what a view asks of the cache and fails is logged", () => {
     }).pipe(Effect.provide(layer)),
     headless,
   )
+})
+
+it.effect("warns once for an intent-less POST to an action page while preserving loader submissions", () => {
+  const { logged, layer } = capturing()
+  return Effect.gen(function* () {
+    const memory = yield* Navigation.makeMemory("https://app.test/")
+    const form = new FormData()
+    form.set("body", "private message")
+    const reads: Array<unknown> = []
+    const load = ({ formData }: { formData: FormData | null }) =>
+      Effect.sync(() => {
+        reads.push(formData?.get("body"))
+      })
+    const plain = Route.define({ id: "plain", load })
+    const edit = Route.define({
+      id: "edit",
+      load,
+      actions: ({ action }) => ({ save: action({ run: () => Effect.die("unexpected action") }) }),
+    })
+    const router = yield* Router.make({
+      routes: Route.tree([
+        { path: "/", route: plain },
+        { path: "/edit", route: edit },
+      ]),
+    }).pipe(
+      Effect.provideService(Navigation.Navigation, {
+        ...memory.backend,
+        listen: (handler) =>
+          memory.backend.listen({
+            ...handler,
+            decide: (request) => handler.decide({ ...request, formData: Option.some(form) }),
+          }),
+      }),
+    )
+    yield* router.firstScreen
+    yield* router.navigate("/edit")
+    yield* router.navigate("/")
+    expect(reads.filter((value) => value === "private message")).toHaveLength(2)
+    const warnings = logged.filter((line) => line.includes("intent"))
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toContain("page.intent")
+    expect(warnings[0]).not.toContain("private message")
+  }).pipe(Effect.provide(Layer.mergeAll(layerMemory, headless, layer)))
 })

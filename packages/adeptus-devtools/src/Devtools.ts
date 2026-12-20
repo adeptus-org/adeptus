@@ -20,8 +20,9 @@ import {
   Ref,
   Semaphore,
   Stream,
-  String as Str,
 } from "effect"
+import { tabIdFor } from "./InstanceId"
+import { StreamId } from "./EventSourceUrl"
 import { constVoid } from "effect/Function"
 import * as Transport from "./Transport"
 import { Inspector, Journal, Replay } from "@adeptus/core"
@@ -66,6 +67,7 @@ export interface DevtoolsOptions extends Panel.PanelOptions {
   readonly webMcp?: boolean | undefined
   /** Request reduced timing data only for enhanced forms on the local Vite server. */
   readonly actionTimings?: boolean
+  readonly queryTimings?: boolean
   /** The `BroadcastChannel` name pop-out windows use, `ChannelProtocol.DEFAULT_CHANNEL_NAME`
    * by default; `false` turns pop-outs off. */
   readonly channel?: string | false | undefined
@@ -86,6 +88,7 @@ const whenFound = <A>(found: Option.Option<A>, use: (value: A) => Effect.Effect<
 /**
  * Effect-native DevTools layer built declaratively with `@adeptus/core/renderer/template` and
  * `@adeptus/ui`. Provides `RouterJournal`, `RouterInspector`, and `RouterChaos`.
+ * Outside a secure browser context, it logs a warning and provides nothing.
  *
  * It also provides `Transport.layer`, so `Transport.observe` records channels. The panel,
  * the picker, the pop-out channel and the bridge live as long as the layer's scope.
@@ -95,8 +98,10 @@ const whenFound = <A>(found: Option.Option<A>, use: (value: A) => Effect.Effect<
  * @example
  * ```ts
  * import { Devtools } from "@adeptus/devtools"
- * import { start } from "@adeptus/core/web"
- * import { app } from "./app"
+ * import { App, Page, start } from "@adeptus/core/web"
+ *
+ * const home = Page.define({ path: "/", view: (_, { el }) => el("h1", {}, "Trails") })
+ * const app = App.define({ pages: [home] })
  *
  * const mounted = start(app, {
  *   root: "#view",
@@ -107,27 +112,28 @@ const whenFound = <A>(found: Option.Option<A>, use: (value: A) => Effect.Effect<
  * ```
  */
 export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, Dom> =>
-  Layer.effectContext(
+  Layer.unwrap(
     Effect.gen(function* () {
       const { document } = yield* Dom
+      if (!document.defaultView?.isSecureContext) {
+        yield* Effect.logWarning("Adeptus DevTools disabled: open the app over HTTPS or on localhost to use DevTools.")
+        return Layer.empty
+      }
+      return browserLayer(document, options)
+    }),
+  )
+
+const browserLayer = (document: Document, options: DevtoolsOptions) =>
+  Layer.effectContext(
+    Effect.gen(function* () {
       const view = document.defaultView
       const inspection = yield* Inspect.scopedInspection
       const run = yield* FiberSet.makeRuntime<never>()
       const chaos = yield* Inspector.makeChaos
 
-      const now = yield* Clock.currentTimeMillis
-      const createTabId = () => `tab-${now}-${Math.random().toString(36).slice(2, 6)}`
-      const sessionTabId = Option.liftThrowable(() => {
-        const storageKey = "adeptus:devtools:tabId"
-        const storage = view?.sessionStorage
-        const saved = Option.fromNullishOr(storage?.getItem(storageKey))
-        return Option.getOrElse(Option.filter(saved, Str.isNonEmpty), () => {
-          const created = createTabId()
-          storage?.setItem(storageKey, created)
-          return created
-        })
-      })
-      const tabId = Option.getOrElse(sessionTabId(), createTabId)
+      const tabId = yield* tabIdFor(() => view?.sessionStorage)
+      // Duplicated tabs inherit sessionStorage, but must never share a stream rule.
+      const streamId = options.bridge ? crypto.randomUUID() : undefined
 
       const attached = MutableRef.make(Option.none<Inspector.RouterHandle>())
       const ask = (use: (handle: Inspector.RouterHandle) => Effect.Effect<void>) => {
@@ -517,7 +523,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
         onNone: () => Effect.succeed(undefined),
         onSome: (hot) =>
           Effect.acquireRelease(
-            Effect.sync(() => Bridge.attach(hot, ask, tools, { tabId, refresh, document })),
+            Effect.sync(() => Bridge.attach(hot, ask, tools, { tabId, refresh, document, streamId })),
             (connection) => Effect.sync(() => connection.dispose()),
           ),
       })
@@ -625,6 +631,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
         record: sinks.record,
         shipped: Journal.decodeShipped,
         actionTimings: options.actionTimings === true,
+        queryTimings: options.queryTimings === true,
       }
       const inspector: Inspector.RouterInspector = {
         enabled: true,
@@ -660,6 +667,7 @@ export const layer = (options: DevtoolsOptions = {}): Layer.Layer<never, never, 
         Context.merge(ScreenOverrides.context(inspection)),
         Context.add(Inspector.RouterInspector, inspector),
         Context.add(Inspector.RouterChaos, chaos),
+        Context.add(StreamId, streamId),
       )
     }),
   ).pipe(Layer.merge(Transport.layer))

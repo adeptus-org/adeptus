@@ -11,10 +11,19 @@ import {
   Option,
   Scope,
 } from "effect"
+import { elapsedMillis } from "../../core/effect/Elapsed"
 import type { DataKey, MatchId, RouteId, ScreenId } from "../../core/Ids"
-import { CurrentTree, hrefIn, matchChain, rootsOf, openRequestBranch } from "../../core/route/Route"
-import type { AnyRoute, AsLayout, Chain, DecodedMatch, ErrorOf, MountedRoute, RouteTree } from "../../core/route/Route"
-import { readsOnServer } from "../../core/query/RouteQuery"
+import { CurrentTree, hrefIn, addressChain, prepareAddress, rootsOf, openRequestBranch } from "../../core/route/Route"
+import type {
+  AnyRoute,
+  AsLayout,
+  DecodedAddress,
+  DecodedMatch,
+  ErrorOf,
+  MountedRoute,
+  RouteTree,
+} from "../../core/route/Route"
+import { readsOnServer, type AnyRouteQuery } from "../../core/query/RouteQuery"
 import { bindingOf, publish } from "../../core/query/PublishedResource"
 import { makeInitial } from "../../core/router/Router"
 import type { LevelRead } from "../../core/router/reads/Shapes"
@@ -43,8 +52,7 @@ import { Dom } from "../../dom/Dom"
 import { Outlet } from "../../dom/outlet/Outlet"
 import { inertNavigator, Navigator, RouterStatus, staticRouterStatus } from "../../renderer/view/NavigationServices"
 import { pageInfoOf } from "../../renderer/view/View"
-import { mergeHeads } from "../../screen/page/Head"
-import type { DocumentHead } from "../../screen/page/Head"
+import { fallbackHeads, screenHead } from "../../dom/outlet/ScreenHead"
 import { collectConfig } from "../../screen/PublicConfig"
 import type { InvalidPages } from "../../screen/page/Page"
 import type { ViewTools } from "../../dom/DomView"
@@ -77,18 +85,6 @@ import type { BuiltPayload } from "./PublicJournal"
 import * as Shell from "./Shell"
 import { DocumentShell } from "./Shell"
 import { Beyond, failedScreen, failureAt, nothingMore, sameKey, statusOf } from "./ScreenOutcome"
-
-/** The title of a screen that has no page of its own to say one: the heading its
- * fallback view shows. A screen still loading says nothing yet. */
-const fallbackHead = (screen: ServerPayload["screen"]): Option.Option<DocumentHead> =>
-  Match.value(screen).pipe(
-    Match.when("NotFound", () => Option.some({ title: "Page not found" })),
-    Match.when(
-      (kind) => kind === "Failed" || kind === "Invalid",
-      () => Option.some({ title: "This page could not be opened" }),
-    ),
-    Match.orElse(() => Option.none<DocumentHead>()),
-  )
 
 /**
  * The page for a request, run in the request's scope, with its history and its store.
@@ -160,46 +156,6 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           ),
         ),
       )
-    const headOf = (
-      screen: AppScreen,
-      servicesOf: (part: { readonly matchId: MatchId }) => Context.Context<never>,
-    ): Effect.Effect<DocumentHead | undefined> => {
-      // A failed page has no head of its own: its layouts' heads, and the failure's title.
-      if (screen._tag !== "Ready" && screen._tag !== "Failed") return Effect.succeed(undefined)
-      const href = tools.url.pathname + tools.url.search
-      const under = pageInfoOf({ routeId: screen.routeId, href, params: screen.params })
-      const parts = screen._tag === "Ready" ? [...screen.layouts, screen] : screen.layouts
-      const fallback = Option.toArray(fallbackHead(screen._tag))
-      return Effect.try(() => {
-        const collected: Array<DocumentHead> = []
-        for (const part of parts) {
-          const headSpec = Option.flatMap(lookup(part.routeId), (drawn) => drawn.head)
-          if (Option.isSome(headSpec)) {
-            collected.push(
-              headSpec.value.evaluate(
-                {
-                  data: part.data,
-                  params: part.params,
-                  search: part.search,
-                  url: tools.url,
-                  href,
-                  under,
-                },
-                servicesOf(part),
-              ),
-            )
-          }
-        }
-        collected.push(...fallback)
-        return collected.length > 0 ? mergeHeads(collected) : undefined
-      }).pipe(
-        Effect.catchCause(
-          unlessInterrupted((cause) =>
-            Effect.as(Effect.logWarning("The head could not be evaluated on the server.", cause), undefined),
-          ),
-        ),
-      )
-    }
     const config = collectConfig(typeof options.config === "function" ? options.config(request) : options.config)
     /** The client will load its own data. A marked shell can still have the screen drawn. */
     const clientOnly = (
@@ -223,7 +179,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         pending: [],
         ...(config !== undefined ? { config } : {}),
       }
-      const head = Option.getOrUndefined(fallbackHead(screen))
+      const head = fallbackHeads[screen]
       return Match.valueTags(shell, {
         Marked: (marked) =>
           Effect.map(
@@ -266,10 +222,24 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       Option.map(contractAt(at), (query) => ({ at, query }))
     const keyAt = ({ at }: Queried) => dataKeyOf(at, url)
 
+    const deferred = (page: DecodedAddress) =>
+      clientOnly(
+        200,
+        "Loading",
+        page.route.id,
+        Option.some({
+          _tag: "Loading",
+          routeId: page.route.id,
+          params: page.params,
+          search: page.search,
+          layouts: [],
+        }),
+      )
+
     // Authorize and build the branch before the first byte or load. A redirect
     // is a 302 unless it said another status. Guard refusals yield 403 and service failures yield 500.
-    type DecodedChain = Pick<Chain, "layouts"> & { readonly page: DecodedMatch }
-    const enter = Effect.fnUntraced(function* (chain: DecodedChain) {
+    type DecodedChain<A extends DecodedAddress> = { readonly layouts: ReadonlyArray<A>; readonly page: A }
+    const enter = Effect.fnUntraced(function* (chain: DecodedChain<DecodedAddress>) {
       const branch = [...chain.layouts, chain.page]
       // Without this fiber's Scope and span, as the router keeps them: a load they are
       // provided to runs in its own scope, under its own span.
@@ -292,7 +262,15 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
             Option.none(),
           ),
         ),
-        Match.tag("Open", () => queried(chain, branch, given)),
+        Match.tag("Open", () =>
+          Bool.match(
+            branch.some(({ route }) => route.ssr === false),
+            {
+              onTrue: () => deferred(chain.page),
+              onFalse: () => queried(chain, given),
+            },
+          ),
+        ),
         Match.exhaustive,
       )
     })
@@ -300,11 +278,12 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     // A missing public contract or a redacted schema defers the entire branch
     // to the client before any loader runs, so no work is paid for twice.
     const queried = Effect.fnUntraced(function* (
-      chain: DecodedChain,
-      branch: ReadonlyArray<DecodedMatch>,
+      addresses: DecodedChain<DecodedAddress>,
       given: ReadonlyMap<MountedRoute, Context.Context<never>>,
     ) {
-      const { page } = chain
+      const layouts = yield* Effect.forEach(addresses.layouts, (address) => prepareAddress(address, url))
+      const page = yield* prepareAddress(addresses.page, url)
+      const branch = [...layouts, page]
       const queries = branch.map(queriedAt)
       const blocked = Arr.zip(branch, queries)
         .filter(([, query]) => Option.isNone(query))
@@ -324,20 +303,8 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       return yield* Option.match(
         Option.filter(Option.all(queries), () => secrets.length === 0),
         {
-          onNone: () =>
-            clientOnly(
-              200,
-              "Loading",
-              page.route.id,
-              Option.some({
-                _tag: "Loading",
-                routeId: page.route.id,
-                params: page.params,
-                search: page.search,
-                layouts: [],
-              }),
-            ),
-          onSome: (levels) => rendered(chain, levels, given),
+          onNone: () => deferred(page),
+          onSome: (levels) => rendered({ layouts, page }, levels, given),
         },
       )
     })
@@ -345,7 +312,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     // Every route of the screen has a public contract: loaded here, and drawn whether it is
     // Ready or Failed (its error view, with the status the app says).
     const rendered = Effect.fnUntraced(function* (
-      chain: DecodedChain,
+      chain: DecodedChain<DecodedMatch>,
       branch: ReadonlyArray<Queried>,
       given: ReadonlyMap<MountedRoute, Context.Context<never>>,
     ) {
@@ -353,7 +320,10 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const drawing: Renderer.RendererShape = { show: (_, apply) => apply, prepare: views.prepare }
       // The resources that are queries start as soon as their route's data is here,
       // beside a slower layout: whatever is fresh when the screen is drawn goes with it.
-      const started = new Map<DataKey, Fiber.Fiber<Store.CacheRead, typeof LoadError.Type>>()
+      const started = new Map<
+        DataKey,
+        { asked: AnyRouteQuery; fiber: Fiber.Fiber<Store.CacheRead, typeof LoadError.Type> }
+      >()
       // The resource can finish while a slower layout is still loading. Time its
       // fiber, not the later join that writes the document.
       const clock = yield* Clock.Clock
@@ -373,11 +343,12 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const router = yield* makeInitial(app.tree, {
         prepared: chain,
         given,
-        onResourceStarted: (key, answer) => {
-          started.set(key, answer)
+        resourceStarted: (key) => started.get(key),
+        onResourceStarted: (key, asked, answer) => {
+          started.set(key, { asked, fiber: answer })
           const start = clock.monotonicTimeNanosUnsafe()
           answer.addObserver(() => {
-            durations.set(key, Number((clock.monotonicTimeNanosUnsafe() - start) / 1_000_000n))
+            durations.set(key, Math.trunc(elapsedMillis(start, clock.monotonicTimeNanosUnsafe())))
           })
         },
         onScreenReads: (screenId, reads) => readsOf.set(screenId, reads),
@@ -441,7 +412,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           Effect.flatMap(Clock.currentTimeMillis, (now) =>
             Effect.sync(() =>
               Option.flatMap(
-                Option.flatMapNullishOr(Option.fromNullishOr(started.get(key)), (fiber) => fiber.pollUnsafe()),
+                Option.flatMapNullishOr(Option.fromNullishOr(started.get(key)?.fiber), (fiber) => fiber.pollUnsafe()),
                 (exit) =>
                   // Its response let it be kept, and it is still fresh: it goes with the screen,
                   // whether the request's cache kept it or not.
@@ -490,7 +461,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           query,
           elapsed: () => durations.get(key),
           read: resourceAnswer(
-            Option.match(Option.fromNullishOr(started.get(key)), {
+            Option.match(Option.fromNullishOr(started.get(key)?.fiber), {
               onSome: Fiber.join,
               onNone: () => router.readResource(part, name, key),
             }),
@@ -584,7 +555,18 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           screenBuiltins,
           Option.getOrElse(router.servicesOf(part), () => Context.empty()),
         )
-      const head = yield* headOf(screen, servicesFor)
+      const head = yield* Effect.try(() =>
+        screenHead(screen, url, lookup, servicesFor, tools.services).evaluate(),
+      ).pipe(
+        Effect.catchCause(
+          unlessInterrupted((cause) =>
+            Effect.as(
+              Effect.logWarning("The head could not be evaluated on the server.", cause),
+              fallbackHeads[screen._tag],
+            ),
+          ),
+        ),
+      )
       const written = yield* Match.valueTags(shell, {
         Marked: (marked) =>
           Effect.gen(function* () {
@@ -675,7 +657,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       })
     })
 
-    const found = yield* matchChain(rootsOf(app.tree), url)
+    const found = yield* addressChain(rootsOf(app.tree), url)
     return yield* Option.match(found, {
       onNone: () =>
         clientOnly(

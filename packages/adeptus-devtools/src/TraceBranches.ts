@@ -5,6 +5,7 @@ import type { TraceSpan } from "./Trace"
 import type { TimelineEntry } from "./Timeline"
 
 const phases = {
+  query: "Server queries",
   "ssr-seed": "Initial data",
   "first-screen-check": "Initial data",
   "views-queue": "Views",
@@ -26,6 +27,7 @@ const family = Match.fn((span: TraceSpan, _delivered: boolean) => span.raw[0]).p
   Match.when({ _tag: "TransportRecorded", phase: "activity" }, () => "Message windows"),
   Match.tags({
     RouterPhaseRecorded: ({ phase }) => phases[phase],
+    LoadJoined: () => "Shared loads",
     CacheHit: () => "Cache reads",
     ResourceReadRecorded: (event) =>
       Bool.match(event.source === "history", {

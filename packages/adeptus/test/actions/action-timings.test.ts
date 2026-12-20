@@ -46,6 +46,32 @@ it("requires a local socket, matching port, explicit request and same origin", (
   for (const host of [true, "0.0.0.0", "::", "dev.local", "localhost.example.com"]) expect(localHost(host)).toBe(false)
 })
 
+it("allows only direct same-origin query reads, independently of action timings", () => {
+  const field = "x-adeptus-query-timing"
+  const get = (headers: Record<string, string> = {}) =>
+    new Request(origin + "/data", {
+      headers: {
+        host: "localhost:5173",
+        accept: "application/json",
+        "sec-fetch-site": "same-origin",
+        [field]: "1",
+        ...headers,
+      },
+    })
+  expect(unlessEligible(get(), { socket }, false, true).headers.has(field)).toBe(true)
+  expect(unlessEligible(get(), { socket }, true).headers.has(field)).toBe(false)
+  expect(
+    unlessEligible(get(), { socket: { ...socket, remoteAddress: "192.0.2.4" } }, false, true).headers.has(field),
+  ).toBe(false)
+  for (const [key, value] of Object.entries({
+    origin: "https://other.test",
+    "sec-fetch-site": "cross-site",
+    forwarded: "for=localhost",
+    host: "localhost:1234",
+  }))
+    expect(unlessEligible(get({ [key]: value }), { socket }, false, true).headers.has(field)).toBe(false)
+})
+
 it("discards malformed, oversized or non-numeric timing metadata", () => {
   const phase = { phase: "handler", startMs: 0, durationMs: 1 }
   const encode = (part: object) => JSON.stringify({ totalMs: 1, phases: [{ ...phase, ...part }] })

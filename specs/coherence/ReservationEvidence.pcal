@@ -1,0 +1,65 @@
+----------------------- MODULE ReservationEvidence -----------------------
+(* One page reserved with Input@0, a tag and a query family. Input depends
+   on Source and has its own tag. One external event can occur before
+   preparation or during encoding. The event history is an oracle only. *)
+EXTENDS Naturals
+CONSTANT Fault
+Indirect == {"source", "inputTag"}
+Known == {"pageTag", "family"}
+Events == Indirect \cup Known \cup {"replace", "revoke", "expire", "localInput", "other"}
+Local == Known \cup {"localInput"}
+
+(* --algorithm Evidence
+variables policy \in {"store", "deliver"}, repeated \in SUBSET Known,
+          phase = "reserved", payload = (policy = "store"),
+          edges = Indirect, revision = 0, expired = {}, event = "none";
+
+define
+  Pending == phase \in {"reserved", "encoding"}
+  Valid(names) ==
+    /\ (revision = 0 \/ (Fault = "ignore" /\ policy = "deliver"))
+    /\ expired \intersect (names \cup {"expire"}) = {}
+end define;
+
+process Collector = "collector"
+begin
+  Collect: while TRUE do
+    await Pending /\ payload;
+    payload := FALSE;
+    if Fault = "forget" then edges := {} end if;
+  end while;
+end process;
+
+process Writer = "writer"
+begin
+  Change: while TRUE do
+    await Pending /\ event = "none";
+    with e \in Events do
+      event := e;
+      revision := IF e \in edges \cup {"replace", "revoke", "expire"} THEN 1 ELSE 0;
+      expired := IF e \in Known \cup {"expire", "localInput", "other"} THEN {e} ELSE {};
+    end with;
+  end while;
+end process;
+
+process Publisher = "publisher"
+begin
+  Prepare: while TRUE do
+    await phase = "reserved";
+    if Valid(Local) then
+      phase := "encoding";
+      Publish: with names = IF Fault = "omit" /\ policy = "store" THEN repeated ELSE Local do
+        phase := IF Valid(names) THEN "accepted" ELSE "rejected";
+      end with;
+    else
+      phase := "rejected";
+    end if;
+  end while;
+end process;
+end algorithm *)
+
+PendingGraph == phase = "accepted" /\ policy = "store" => event \notin Indirect
+KnownAtPublication == phase = "accepted" => event \notin Local
+CurrentDelivery == phase = "accepted" /\ policy = "deliver" => revision = 0
+UnchangedCanPublish == event \in {"none", "other"} => phase # "rejected"
+=========================================================================

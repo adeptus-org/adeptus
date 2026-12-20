@@ -8,6 +8,7 @@
 
 import { Cause, Schema } from "effect"
 import { LoadDefect } from "../core/errors"
+import { ChaosError } from "../core/inspector/Chaos"
 import type { AnyRoute } from "../core/route/Route"
 import type { RouterState } from "../core/router/screen/State"
 
@@ -72,6 +73,13 @@ export const forward = (
     for (const { href, defect } of defectsOf(state)) {
       if (reported.has(defect)) continue
       reported.add(defect)
+      // Keep the simulated failure visible in the app and console without covering it with Vite's overlay.
+      const { reasons } = defect.cause
+      if (
+        reasons.length > 0 &&
+        reasons.every((reason) => Cause.isDieReason(reason) && reason.defect instanceof ChaosError)
+      )
+        continue
       hot.send(event, { routeId: defect.routeId, href, cause: Cause.pretty(defect.cause) })
     }
   })

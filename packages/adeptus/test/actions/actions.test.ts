@@ -21,12 +21,14 @@ function fixture() {
   const note = Route.define({
     id: "note",
     params,
-    key: ({ params }) => `note:${params.n}`,
-    load: ({ params }) =>
-      Effect.sync(() => {
-        loads.push(`note ${params.n}`)
-        return server.get(params.n) ?? ""
-      }).pipe(Effect.delay("5 millis")),
+    load: {
+      key: ({ params }) => `note:${params.n}`,
+      run: ({ params }) =>
+        Effect.sync(() => {
+          loads.push(`note ${params.n}`)
+          return server.get(params.n) ?? ""
+        }).pipe(Effect.delay("5 millis")),
+    },
     actions: ({ action }) => ({
       append: action({
         input: Schema.Struct({ text: Schema.String.check(Schema.isNonEmpty()) }),
@@ -44,13 +46,15 @@ function fixture() {
   })
   const list = Route.define({
     id: "list",
-    load: () =>
-      Effect.sync(() => {
-        loads.push("list")
-        return [...server.values()]
-      }),
-    tags: () => [notesTag],
-    staleTime: "1 hour",
+    load: {
+      tags: () => [notesTag],
+      staleTime: "1 hour",
+      run: () =>
+        Effect.sync(() => {
+          loads.push("list")
+          return [...server.values()]
+        }),
+    },
   })
   return {
     server,

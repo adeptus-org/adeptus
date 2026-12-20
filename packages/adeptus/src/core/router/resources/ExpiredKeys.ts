@@ -1,10 +1,12 @@
-import { Context, Effect, MutableRef, PubSub, Scope } from "effect"
+import { Boolean as Bool, Context, Effect, MutableRef, Option, PubSub, Scope } from "effect"
+import { originOf } from "../../cache/Invalidation"
 import { fromPorts } from "../../store/Store"
 import { detached } from "../../effect/services"
 import { reportBackground } from "../Background"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import { Lifetimes } from "../session/Generations"
 import { Refresh, Refreshing } from "./Refresh"
+import { ScreenRefresh } from "./Refreshes"
 import { KeysShown } from "./KeysShown"
 import type { Shown } from "./KeysShown"
 import type { Batch, Expiration } from "../../journal/Operations"
@@ -29,7 +31,7 @@ export interface Expired {
 }
 
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
-  const { visibleKey, shownNow } = yield* KeysShown
+  const { owner, visibleKey, shownNow } = yield* KeysShown
   const { refreshBehind } = yield* Refreshing
   const { releaseExpired: expired } = yield* ShippedAnswers
   const journal = yield* JournalWriter
@@ -57,6 +59,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         const operation = yield* journal.operations.expiration(event)
         return yield* Effect.map(expired(event.keys), (pending) => ({
           ...event,
+          origin: Option.getOrUndefined(Option.filter(originOf(event), (value) => value instanceof ScreenRefresh)),
           operation,
           keys: [...event.keys, ...pending],
         })).pipe(
@@ -82,7 +85,16 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     // made it old (an action's `invalidates`, a query's `invalidate`, a changed input):
     // what was made old on purpose, past what HTTP caches hold of it.
     const keys = new Set(visible.flatMap((event) => event.keys))
-    const request = Refresh.Keys({ keys, force: visible.some((event) => event.cause === "explicit"), batch: visible })
+    // A later expiry supersedes an earlier write's producer cutoff.
+    const origin = visible.at(-1)?.origin
+    const request = Bool.match(
+      visible.some((event) => event.origin?.owner === owner),
+      {
+        onTrue: () => Refresh.Screen({ batch: visible, origin }),
+        onFalse: () =>
+          Refresh.Keys({ keys, force: visible.some((event) => event.cause === "explicit"), batch: visible, origin }),
+      },
+    )
     const refresh = Effect.when(
       Effect.forkIn(refreshBehind(request), generation().scope),
       Effect.succeed(visible.length > 0),

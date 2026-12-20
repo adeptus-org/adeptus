@@ -188,7 +188,7 @@ export type NavigatorOf<Rt extends AnyRoute, Services, Reads, Layouts extends An
 /** The identity in the graph of the renderer's face (`Drawing`) of the router `Self`:
  * what its `Drawing` key is provided as.
  *
- * @since 0.1.0
+ * @since 0.2.0
  * @category Navigation
  */
 export interface DrawingOf<in out Self> {
@@ -198,7 +198,7 @@ export interface DrawingOf<in out Self> {
 /** The identity in the graph of the server's face (`FirstScreenHost`) of the router
  * `Self`: what its `FirstScreen` key is provided as.
  *
- * @since 0.1.0
+ * @since 0.2.0
  * @category Navigation
  */
 export interface FirstScreenOf<in out Self> {
@@ -208,7 +208,7 @@ export interface FirstScreenOf<in out Self> {
 /** What a router's Layer provides: its `Navigator` under its own class (`Self`), its
  * `Drawing` and its `FirstScreenHost` under the keys it carries.
  *
- * @since 0.1.0
+ * @since 0.2.0
  * @category Navigation
  */
 export type Faces<Self> = Self | DrawingOf<Self> | FirstScreenOf<Self>

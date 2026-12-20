@@ -269,8 +269,8 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make", { captureStackTrace: f
     Wiring.add(ResourceStart.piece),
     Wiring.add(Resources.piece),
     Wiring.add(ResourceRevalidation.piece),
-    Wiring.add(Refresh.piece),
     Wiring.add(KeysShown.piece),
+    Wiring.add(Refresh.piece),
     Wiring.add(Following.piece),
     Wiring.add(Optimism.piece),
     Wiring.add(ExpiredKeys.piece),
@@ -620,19 +620,19 @@ export declare namespace Router {
   /** What a router's Layer provides: its `Navigator` under its own class (`Self`), its
    * `Drawing` and its `FirstScreenHost` under the keys it carries.
    *
-   * @since 0.1.0
+   * @since 0.2.0
    * @category Navigation
    */
   export type Faces<Self> = RouterFaces<Self>
   /** The identity in the graph of the router `Self`'s renderer face: `Self.Drawing`.
    *
-   * @since 0.1.0
+   * @since 0.2.0
    * @category Navigation
    */
   export type DrawingOf<Self> = RouterDrawingOf<Self>
   /** The identity in the graph of the router `Self`'s host face: `Self.FirstScreen`.
    *
-   * @since 0.1.0
+   * @since 0.2.0
    * @category Navigation
    */
   export type FirstScreenOf<Self> = RouterFirstScreenOf<Self>

@@ -333,11 +333,11 @@ describe("devtools architecture suite", () => {
 
     // A new project exports `app` from src/app.ts, and its tests live in test/.
     const starter = Replay.toVitest(recording)
-    expect(starter).toContain(`import { app } from "../src/app"`)
-    expect(starter).toContain("Router.make({ routes: app.tree })")
+    expect(starter).toContain(`import * as application from "../src/app"`)
+    expect(starter).toContain("Router.make({ routes: app.tree, hydrate })")
     const code = Replay.toVitest(recording, { appImport: "./routes", appExport: "appTree", routes: "appTree" })
-    expect(code).toContain(`import { appTree } from "./routes"`)
-    expect(code).toContain("Router.make({ routes: appTree })")
+    expect(code).toContain(`import * as application from "./routes"`)
+    expect(code).toContain("Router.make({ routes: appTree, hydrate })")
     expect(code).toContain("Replay.drive(recording")
     expect(code).toContain("Replay.answers(recording)")
     expect(code).toContain("TestClock.layer()")

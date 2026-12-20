@@ -37,9 +37,8 @@ const home = Page.define({ path: "/", view: (_, { el }) => el("h1", {}, "Trails"
 const trail = Page.define({
   path: "/trails/:name",
   params: { name: Schema.String },
-  load: ({ params }) => Effect.flatMap(Notes, (notes) => notes.read(params.name)),
+  load: { success: Schema.String, run: ({ params }) => Effect.flatMap(Notes, (notes) => notes.read(params.name)) },
   ssr: true,
-  dataSchema: Schema.String,
   actions: { save },
   view: (page, { el }) => el("article", {}, el("h1", {}, page.params.name), el("p", {}, page.data)),
 })
@@ -124,6 +123,22 @@ describe("Testing.router", () => {
 })
 
 describe("Testing.server", () => {
+  it.effect("serves the same Unicode address that the app links to and navigates to", () =>
+    Effect.gen(function* () {
+      const cafe = Page.define({ path: "/café", view: (_, ui) => ui.el("h1", {}, "Café") })
+      const site = App.define({ pages: [home, cafe] })
+      const href = site.href(cafe)
+      const server = yield* Testing.server(site)
+      const response = yield* server.fetch(href)
+      const html = yield* Effect.promise(() => response.text())
+      expect(response.status).toBe(200)
+      expect(html).toMatch(/<h1\b[^>]*>Café<\/h1>/)
+      const router = yield* Testing.router(site)
+      yield* router.navigate(href)
+      expect((yield* router.state).screen).toMatchObject({ _tag: "Ready", routeId: "/café", href: "/caf%C3%A9" })
+    }),
+  )
+
   it.effect("draws a document with what its pages load", () =>
     Effect.gen(function* () {
       const server = yield* Testing.server(app, { services: Notes.memory })

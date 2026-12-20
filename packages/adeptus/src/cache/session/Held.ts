@@ -1,11 +1,9 @@
-import { Effect, Option, Schema } from "effect"
-import { InvalidCacheWrite } from "../../core/cache/CacheKey"
+import { Option } from "effect"
 import type { Landed } from "../../core/cache/CachePort"
-import type { Codec, Lifetime } from "../../core/cache/CacheContract"
+import type { Lifetime } from "../../core/cache/CacheContract"
 import type { Held } from "./State"
 
-// A value held in memory as a read sees it: how long it has left, and whether it is of
-// the type it is read with.
+// A value held in memory as a read sees it, with the time it has left.
 
 /** A time that ends, or None for ever. */
 export const ending = (n: number): Option.Option<number> => Option.liftPredicate(n, Number.isFinite)
@@ -27,21 +25,3 @@ export const readHeld = (held: Held, at: number, builtFrom: ReadonlyArray<string
   at,
   builtFrom,
 })
-
-/** Whether a value is of a schema's type, where there is one to ask. */
-export const fits = (schema: Option.Option<Codec>, data: unknown): Effect.Effect<boolean> =>
-  Option.match(schema, {
-    onNone: () => Effect.succeed(true),
-    onSome: (schema) => Effect.isSuccess(Schema.decodeUnknownEffect(Schema.toType(schema))(data)),
-  })
-
-/** A value must fit the schema its key is read with, if it has one: a defect if not. */
-export const fitting = (name: string, schema: Option.Option<Codec>, data: unknown): Effect.Effect<void> =>
-  Option.match(schema, {
-    onNone: () => Effect.void,
-    onSome: (schema) =>
-      Schema.decodeUnknownEffect(Schema.toType(schema))(data).pipe(
-        Effect.catch((error) => Effect.die(new InvalidCacheWrite({ key: name, issue: error.message }))),
-        Effect.asVoid,
-      ),
-  })

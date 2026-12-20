@@ -245,7 +245,7 @@ export const detail = Page.define({
   params: { id: TaskId },
   query: ({ params }: QueryContext<{ readonly id: string }>) => Route.query(TaskById, params),
   actions: { edit: editTask, remove: removeTask },
-  head: (page) => ({ title: page.data.title }),
+  head: (page) => (page._tag === "Ready" ? { title: page.data.title } : {}),
   screens: {
     error: ({ error }, ui) =>
       ui.el(
@@ -287,13 +287,15 @@ export const detail = Page.define({
 export const workspace = App.layout({
   path: "/tasks",
   guard: () => requireViewer,
-  load: () =>
-    Effect.map(
-      signedIn,
-      Option.getOrElse(() => ""),
-    ),
+  load: {
+    success: Schema.String,
+    run: () =>
+      Effect.map(
+        signedIn,
+        Option.getOrElse(() => ""),
+      ),
+  },
   ssr: true,
-  dataSchema: Schema.String,
   actions: { signOut },
   pages: [list, detail],
   view: (page, ui) =>

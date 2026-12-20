@@ -22,8 +22,7 @@ it.effect("does not revive a retired screen when a query change was decided befo
     const list = Route.define({
       id: "list",
       search: Schema.Struct({ q: Schema.optionalKey(Schema.String) }),
-      key: () => "list",
-      load: () => Effect.succeed("list"),
+      load: { key: () => "list", run: () => Effect.succeed("list") },
     })
     const other = Route.define({ id: "other", load: () => Effect.succeed("other") })
     const routes = Route.tree([

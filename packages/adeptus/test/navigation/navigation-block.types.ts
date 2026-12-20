@@ -7,7 +7,7 @@ import type { App } from "../../src/web"
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 
-const home = Route.define({ id: "home", dataSchema: Schema.String, load: () => Effect.succeed("home") })
+const home = Route.define({ id: "home", load: { success: Schema.String, run: () => Effect.succeed("home") } })
 const routes = Route.tree([{ path: "/", route: home }])
 declare const router: Effect.Success<ReturnType<typeof Router.make<typeof home, never, never, never>>>
 

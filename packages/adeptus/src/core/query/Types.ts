@@ -5,6 +5,7 @@
  */
 import type { Context, Effect, Layer, Option, Schema, Scope } from "effect"
 import type { DataKey } from "../Ids"
+import type { ReadContract } from "../ResultContract"
 import type { Cache } from "../cache/CachePort"
 import type { InvalidQueryArgs } from "../errors"
 import type { FreshnessMode } from "../cache/Freshness"
@@ -58,11 +59,8 @@ export type ArgsSchema<Args> = Args extends Schema.Top
  * @since 0.1.0
  * @category Data
  */
-export interface Metadata<A = unknown, E = unknown> {
-  readonly name: string
+export interface Metadata<A = unknown, E = unknown> extends ReadContract<A, E> {
   readonly args: Schema.Codec<unknown, unknown>
-  readonly success: Schema.Codec<A, unknown>
-  readonly error: Schema.Codec<E, unknown>
   readonly staleMillis: number
   readonly freshness: FreshnessMode
   /** `wait`: a stale entry is never drawn; its read waits for the load. */

@@ -1,0 +1,68 @@
+------------------------ MODULE FamilyRetention --------------------------
+(* A reserves a page on a family with one member. B can have an empty
+   session. C only sees committed facts. Model a single source, a member
+   tag, and a replacement that may have detached both before reservation. *)
+EXTENDS Naturals
+CONSTANT Fault
+
+(* --algorithm Family
+variables backend \in {"atomic", "memory", "none"}, warm \in BOOLEAN,
+          linked \in BOOLEAN, payload = (backend # "none"), localEdge = linked,
+          sharedEdge = (linked \/ Fault = "stale"), phase = "reserved",
+          event = "none", marker = 0, accepted = FALSE, reused = FALSE;
+
+define
+  SeesMember == IF backend # "atomic" THEN localEdge
+                ELSE (warm /\ localEdge) \/ (Fault # "localOnly" /\ sharedEdge)
+end define;
+
+process Collector = "collector"
+begin
+  Collect: while TRUE do
+    await phase # "done" /\ (payload \/ localEdge);
+    payload := FALSE;
+    if Fault = "forget" then localEdge := FALSE end if;
+  end while;
+end process;
+
+process Writer = "writer"
+begin
+  Change: while TRUE do
+    await event = "none" /\ phase # "done";
+    with e \in {"source", "tag", "member", "other"} do
+      event := e;
+      marker := IF e = "member" \/ (SeesMember /\ e \in {"source", "tag"}) THEN 1 ELSE 0;
+    end with;
+  end while;
+end process;
+
+process Publisher = "publisher"
+begin
+  Prepare: while TRUE do
+    await phase = "reserved";
+    if marker = 0 then
+      phase := "prepared";
+      Commit: accepted := (marker = 0 \/ Fault = "early");
+      phase := IF accepted /\ backend # "none" THEN "published" ELSE "done";
+    else
+      phase := "done";
+    end if;
+  end while;
+end process;
+
+process Reader = "reader"
+begin
+  Read: while TRUE do
+    await phase = "published";
+    phase := "done";
+    reused := (marker = 0);
+  end while;
+end process;
+end algorithm *)
+
+Obsolete == event = "member" \/ (linked /\ event \in {"source","tag"})
+PendingSafe == phase = "prepared" /\ Obsolete => ~ENABLED (Commit /\ accepted')
+StoredSafe == reused => ~Obsolete
+Independent == phase = "done" /\ ~Obsolete => accepted /\ (backend = "none" \/ reused)
+PayloadReleased == phase # "done" /\ payload => ENABLED (Collect /\ ~payload')
+==========================================================================

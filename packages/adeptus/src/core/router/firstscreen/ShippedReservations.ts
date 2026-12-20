@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Match, Option } from "effect"
+import { Array as Arr, type Scope, Effect, Match, Option } from "effect"
 import { LoadFailed } from "../../errors"
 import type { DataKey, RouteId } from "../../Ids"
 import { allowsNoStore, readsOnServer, type AnyRouteQuery } from "../../query/RouteQuery"
@@ -35,23 +35,33 @@ export interface Reservations {
     asked: AnyRouteQuery,
     routeId: RouteId,
     bound: () => boolean,
+    fallback?: (waiting: (query: AnyRouteQuery) => boolean) => Effect.Effect<void>,
   ) => Effect.Effect<Arrival>
 }
 
 /** Index only pending keys. Reader effects capture their reservation before
  * the screen starts any jobs. A later navigation cannot look up a spent answer. */
 export const make = (
-  store: Pick<StoreShape, "version" | "expire" | "snapshot">,
+  owner: Scope.Scope,
+  store: Pick<StoreShape, "reserve" | "expire" | "snapshot" | "ports">,
   take: Late.Take,
   onSettled: (info: Late.LateSettledInfo) => Effect.Effect<void>,
 ): Reservations => {
   const reserved = new Map<DataKey, Late.Reservation>()
-  const reserve = Effect.fnUntraced(function* (key: DataKey, query: string, mine: Effect.Effect<boolean>) {
-    const current = (): boolean => reserved.get(key) === reservation
-    const release = () => current() && reserved.delete(key)
-    const reservation = yield* Late.make({ key, query, store, mine, current, release, take, onSettled })
-    reserved.set(key, reservation)
-  })
+  const reserve = Effect.fnUntraced(
+    function* (key: DataKey, query: string, mine: Effect.Effect<boolean>) {
+      // Two partitions can have the same revision, including the empty one.
+      const session = store.ports.cache.current()
+      const current = (): boolean => reserved.get(key) === reservation && session === store.ports.cache.current()
+      const release = () => reserved.get(key) === reservation && reserved.delete(key)
+      const previous = reserved.get(key)
+      if (previous) yield* previous.cancel
+      const reservation = yield* Late.make({ owner, key, query, store, mine, current, release, take, onSettled })
+      if (session !== store.ports.cache.current()) return yield* reservation.cancel
+      reserved.set(key, reservation)
+    },
+    (effect) => Effect.ignore(effect),
+  )
   const reservationOf = (key: DataKey, query: string) =>
     Option.filter(Option.fromUndefinedOr(reserved.get(key)), (reservation) => reservation.query === query)
   const isReserved = (key: DataKey, query: string) => Option.isSome(reservationOf(key, query))
@@ -101,13 +111,14 @@ export const make = (
     asked: AnyRouteQuery,
     routeId: RouteId,
     bound: () => boolean,
+    fallback?: (waiting: (query: AnyRouteQuery) => boolean) => Effect.Effect<void>,
   ): Effect.Effect<Arrival> =>
     Option.match(
       Option.filter(reservationOf(key, asked.source.definition.name), () => readsOnServer(asked)),
       {
         onNone: () => Effect.succeed(missing),
         onSome: (reservation) =>
-          Effect.map(reservation.bind(asked, bound), (result: LateDecision) =>
+          Effect.map(reservation.bind(asked, bound, fallback), (result: LateDecision) =>
             Match.value(result).pipe(
               Match.tag("Failed", ({ error }): Arrival => ({
                 _tag: "Failed",

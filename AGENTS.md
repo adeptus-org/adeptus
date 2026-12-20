@@ -13,6 +13,17 @@ read `node_modules/effect/AGENTS.md` in full and follow the links relevant to
 the task. For APIs or concepts the guide does not cover, search the installed
 source in `node_modules/effect/src`.
 
+## Building Adeptus applications
+
+Before creating or changing an app, including a showcase under `examples/`, read
+`packages/adeptus/AGENTS.md` and `.agents/skills/adeptus-core/SKILL.md`. Start
+with the page API in that skill. Existing showcases may demonstrate the
+lower-level API for their own requirements. Choose a state owner before
+adding interactions. For browser integrations read the skill's
+`references/interactive-pages.md`. Use `adeptus-verify` for tests and MCP,
+`adeptus-fullstack` for server data and actions, and `adeptus-ui` for headless controls.
+Edit the source skills under `packages/`. The workspace entries link to them.
+
 ## Workspace
 
 The framework lives in `packages/adeptus`. Applications in `examples/` import its public package exports. Use the project-local Vite+ CLI and keep its configuration in `vite.config.ts`. The matching toolchain reference ships in `node_modules/vite-plus/docs/`.
@@ -39,7 +50,8 @@ Core, ui and devtools are consumed through their built `dist`: after changing on
 - One module does one thing; services expose intent-named operations, not their Refs or Maps.
 - Parse untrusted data with `Schema`. Typed errors are `Schema.TaggedError` with a real `message`.
 - `Effect.run*`, `Promise` and `try/catch` belong only at runtime edges (Node, Vite, Workers, DOM callbacks). Keep mutable state inside Effect (`Ref`, `SubscriptionRef`, `Deferred`, `PubSub`), not in module-level `let` or global counters.
-- Use a plain `if` for a guard and `Match` for a tagged union. Do not write `Bool.match(x, { onFalse: constVoid, ... })` or loop over `Option.toArray` as an `if` (`scripts/lint/conditionals.mjs` fails the lint on both, and on a match whose value is dropped). Keep `Bool.match` and `Option.match` for when both branches give a value that is used.
+- Follow [Effect branching](packages/adeptus/AGENTS.md#branch-with-effect) in code and examples. Prefer `Match` for tagged unions and multi-way choices over `if` chains or nested ternaries. Keep a plain `if` for a simple guard.
+- Use the value a match returns. `scripts/lint/conditionals.mjs` rejects discarded calls such as `Option.match(...)`, `Bool.match` with a `constVoid` branch and loops over `Option.toArray` used as guards.
 - No `any`, `@ts-ignore` or lint disables. An `as` cast or `!` needs a comment saying why it holds.
 - Every fix gets a regression test that fails without it; type changes get a `*.types.ts` test.
 - Commit messages describe the behaviour change in the imperative, like the existing history.

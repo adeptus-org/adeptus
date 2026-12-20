@@ -13,6 +13,7 @@ import {
 } from "effect"
 import type { Scope, Types } from "effect"
 import { ActionFailed, InvalidDeclaration, validationIssues } from "../core/errors"
+import { serviceSuffix } from "../core/effect/services"
 import {
   actionMediaType,
   formDestination,
@@ -731,7 +732,7 @@ function writer(api: GroupApi, handlers: Writers<FormPage, unknown>, name: strin
  * })
  * ```
  *
- * @since 0.1.0
+ * @since 0.1.1
  * @category Actions
  */
 export function forPage<P extends FormPage, const H extends Writers<NoInfer<P>, unknown>>(
@@ -763,7 +764,7 @@ function keyFor(page: FormPage) {
   // Named by the page, so a missing writer says whose it is; made unique by a random
   // suffix, so two pages at the same path never share one, with no counter to keep.
   const key = Context.Service<Provider<FormPage>, Writers<FormPage, never>>(
-    "adeptus/server/actions:" + String(page.id) + "#" + crypto.randomUUID(),
+    "adeptus/server/actions:" + String(page.id) + "#" + serviceSuffix(),
   )
   keys.set(page, key)
   return key
@@ -772,7 +773,7 @@ function keyFor(page: FormPage) {
 /** Register `bindings` once. Supply the page's writers with `Layer.succeed(Key, ...)`
  * or build them from per-request services in `Layer.effect`.
  *
- * @since 0.1.0
+ * @since 0.1.1
  * @category Actions
  */
 export function service<P extends FormPage>(

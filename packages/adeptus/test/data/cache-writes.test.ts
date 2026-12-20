@@ -8,7 +8,9 @@ import { SessionStorage } from "../../src/cache/session/Durable"
 import type { Storage } from "../../src/cache/session/Durable"
 import * as Entries from "../../src/cache/session/Entries"
 import { SessionInputs } from "../../src/cache/session/Inputs"
-import { entryOf } from "../../src/cache/session/State"
+import { makeState, entryOf } from "../../src/cache/session/State"
+import * as Publication from "../../src/cache/session/Publication"
+import * as Starts from "../../src/cache/session/Starts"
 import * as Writes from "../../src/cache/session/Writes"
 
 type Asked = readonly [string, ...ReadonlyArray<unknown>]
@@ -18,7 +20,14 @@ const recording = (asked: Array<Asked>): Storage => {
   const versions = new Map<string, string>()
   const version = (name: string) => Effect.sync(() => versions.get(name) ?? "")
   return {
+    transact: (prepare) => prepare,
+    afterCommit: (change) => change,
+    atomic: false,
+    storedReadsCurrent: () => Effect.succeed(true),
     version,
+    observeInput: version,
+    checked: () => Effect.succeed(true),
+    capture: () => Effect.succeed({ version: "", token: "", epochs: {} }),
     nextVersion: (name) =>
       Effect.map(version(name), (previous) => ({ previous, token: `${(Number.parseInt(previous, 10) || 0) + 1}.t` })),
     setVersion: (name, token) =>
@@ -26,27 +35,16 @@ const recording = (asked: Array<Asked>): Storage => {
         versions.set(name, token)
         asked.push(["setVersion", name, token])
       }),
-    versionIs: (name, expected) =>
-      Effect.map(version(name), (current) =>
-        Option.match(expected, { onNone: () => true, onSome: (v) => v === current }),
-      ),
     epochsOf: () => Effect.succeed({}),
-    currentEpochs: () => Effect.succeed(true),
-    storedReadsCurrent: () => Effect.succeed(true),
+    isCurrent: () => Effect.succeed(true),
     fromStore: () => Effect.succeedNone,
     unstore: (name) =>
       Effect.sync(() => {
         asked.push(["unstore", name])
       }),
-    forget: (name) =>
-      Effect.sync(() => {
-        asked.push(["forget", name])
-      }),
-    nextEpoch: () => Effect.succeed({ previous: "", token: "1.t" }),
-    setEpoch: () => Effect.void,
+    advanceEpochs: () => Effect.succeed({}),
     ownEpoch: () => Effect.succeed(false),
-    expiries: Effect.succeed(""),
-    expired: Effect.void,
+    observe: () => Effect.succeed({ version: "", token: "", epochs: {} }),
     save: (name, value) =>
       Effect.sync(() => {
         asked.push(["save", name, value.value])
@@ -58,6 +56,8 @@ const recording = (asked: Array<Asked>): Storage => {
 /** `Writes` over real entries, its storage the recording one, its changes told on `changed`. */
 const writing = (asked: Array<Asked>, changed: PubSub.PubSub<string>) =>
   Writes.layer.pipe(
+    Layer.provide(Publication.layer),
+    Layer.provide(Starts.layer),
     Layer.provideMerge(Entries.layer),
     Layer.provideMerge(
       Layer.mergeAll(
@@ -66,6 +66,7 @@ const writing = (asked: Array<Asked>, changed: PubSub.PubSub<string>) =>
           SessionInputs,
           Effect.gen(function* () {
             return {
+              state: yield* makeState(),
               clock: yield* Clock.Clock,
               consumers: new Set<(key: string) => boolean>(),
               changed,
@@ -79,11 +80,11 @@ const writing = (asked: Array<Asked>, changed: PubSub.PubSub<string>) =>
     ),
   )
 
-const written = <A>(
+const written = <A, E>(
   body: (
     asked: Array<Asked>,
     told: Array<string>,
-  ) => Effect.Effect<A, never, Writes.SessionWrites | Entries.SessionEntries>,
+  ) => Effect.Effect<A, E, Writes.SessionWrites | Entries.SessionEntries>,
 ) => {
   const asked: Array<Asked> = []
   const told: Array<string> = []
@@ -106,7 +107,7 @@ it.effect("writes a key to memory only, when nothing asked to store its value", 
         return { held, entry: entryOf(yield* Ref.get(state), "a") }
       }),
     )
-    expect(result.held.data).toBe(1)
+    expect(Option.map(result.held, (held) => held.data)).toEqual(Option.some(1))
     expect(Option.map(result.entry.held, (held) => held.data)).toEqual(Option.some(1))
     // A new version, and nothing saved: the entry has no schema to store it with.
     expect(asked).toEqual([["setVersion", "a", "1.t"]])
@@ -140,12 +141,12 @@ it.effect("marks a no-store answer: a new version, nothing held, nothing stored"
         const { write, revoked } = yield* Writes.SessionWrites
         const { state } = yield* Entries.SessionEntries
         yield* write("k", "old", 10_000, 20_000)
-        const revision = yield* revoked("k")
+        const revision = Option.getOrThrow(yield* revoked("k"))
         return { revision, entry: entryOf(yield* Ref.get(state), "k") }
       }),
     )
     expect(result.revision).toEqual({ previous: "1.t", token: "2.t" })
-    expect(result.entry.once).toBe(true)
+    expect(result.entry.onceVersion).toBe(result.revision.token)
     expect(Option.isNone(result.entry.held)).toBe(true)
     expect(asked).toEqual([
       ["setVersion", "k", "1.t"],

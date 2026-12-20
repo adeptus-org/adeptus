@@ -105,6 +105,20 @@ export async function runPackagedDemo(name, tarball, scripts, { siblings = {}, p
     // Have the package manager check version ranges on the installed peer edges.
     if (archives.size > 1) run(vp, "pm", "ls", "--depth", "1", "--", ...peers)
     for (const script of scripts) run(join(directory, "node_modules/vite-plus/bin/vp"), "run", script)
+    if (name === "docs" && scripts.includes("build")) {
+      // The reference must keep namespace members outside the workspace too.
+      for (const [module, path] of [
+        ["core/index", "Route.define"],
+        ["core/web", "App.layout"],
+        ["ui/switch", "Switch.local"],
+        ["devtools/index", "Devtools.layer"],
+      ]) {
+        const file = join(directory, "src/generated/api", module + ".json")
+        const { symbols } = JSON.parse(await readFile(file, "utf8"))
+        const member = symbols.flatMap((symbol) => symbol.members ?? []).find((entry) => entry.path === path)
+        assert.ok(member?.summary && member.since, `Missing documentation for ${path} in the packaged site`)
+      }
+    }
   } finally {
     await rm(sandbox, { recursive: true, force: true })
   }

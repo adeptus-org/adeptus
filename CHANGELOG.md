@@ -12,11 +12,137 @@ Adeptus is pre-1.0. Until 1.0:
 - A patch release (`0.2.1`) only fixes bugs, improves documentation or adds APIs. The 0.1.x patches did not follow this rule yet: 0.1.2 and 0.1.3 changed some form and action APIs.
 - Install the four packages with the same exact version. Each one requires its siblings at that version.
 - Effect is a peer dependency pinned to the 4.2 line. A change of the supported Effect version is a minor release.
-- Supported runtimes: Node.js `^22.18.0 || ^24.11.0 || >=26.0.0` (the Cloudflare starter follows the `cf` CLI: `^22.23.0 || ^24.22.0 || ^26.12.0`), current Chromium and WebKit, and Cloudflare Workers.
+- Supported runtimes: Node.js `^22.18.0 || ^24.11.0 || >=26.15.1` (the Cloudflare starter requires `^22.23.0 || ^24.22.0 || ^26.15.1`), current Chromium and WebKit, and Cloudflare Workers.
 - `@adeptus/core/advanced`, `@adeptus/core/web/advanced` and the DevTools wire formats are for adapter authors and can change in any minor release.
 - `@adeptus/core/internal` is the framework's own and is not public API: it can change in any release.
 
 ## [Unreleased]
+
+### Fixed
+
+- Chaos Lab loader failures no longer open Vite's error overlay over the app's error screen. Real loader defects still open the overlay.
+
+## [0.6.0] - 2026-12-20
+
+### Added
+
+- The guides show how to size and style the wrapper of `ui.stream` with its third argument and how to scroll a streamed region inside a height-constrained panel.
+- The guides explain which forms and feedback keep working without JavaScript: keep them outside `ui.stream` and read their data in the page's `query` or `load`.
+- The guides and skills show how to branch with Effect: `Match` for tagged unions and several conditions, `Option.match`, `Result.match`, `Boolean.match` and `Exit.match`.
+
+### Changed
+
+- **Breaking**. `Page.define`, `App.layout` and `Page.head` now pass a `Ready` or `Failed` state to `head`. Replace `head: ({ data }) => ({ title: data.title })` with `head: (page) => page._tag === "Ready" ? { title: page.data.title } : { title: "Page unavailable" }`. Return `{}` on failure to keep the default error title. Static callbacks work unchanged.
+- The guides, starter and `createServerEntry` documentation say that `appLayer` is built once per server entry. In Vite dev, a reloaded entry can build its own while the old one finishes open responses.
+
+### Fixed
+
+- Failed destinations use the same title on the server, during hydration and on browser navigation, including Back. A failure that stays at the origin keeps its title.
+- `SegmentedControl.Input`, `RadioGroup.Input` and `Rating.Input` submit the rendered selection before hydration and without JavaScript, even when the initial value differs. A form reset restores the control's own default.
+- A `Drawer`, `Dialog` or `AlertDialog` rendered open without a mounted trigger, such as one controlled by the URL, draws its content on the server and in the browser and can be dismissed and opened again.
+- `Page.define` infers an unannotated `head` alongside callback actions instead of requiring an actions record.
+
+## [0.5.0] - 2026-12-19
+
+### Added
+
+- Export `routes` from `src/app.server.ts` as an Effect HttpRouter Layer to serve extra HTTP endpoints without replacing the generated server entry. Custom entries can pass `routes` to `createServerEntry`.
+- The full-stack skill includes a working example of typed server-sent events, browser reconnection and cleanup when a page closes.
+
+### Changed
+
+- The `app`, `spa` and `cloudflare` starters install `@adeptus/ui` in `dependencies` so controls remain available in production. DevTools stays in `devDependencies`.
+- `adeptus sync` warns when it cannot find a `ServerCheck` in a manual server entry.
+
+### Removed
+
+- **Breaking**. Replace `mount`, `mounts` and `Mounted` from `@adeptus/core/server/http` with native route Layers. Combine them with `Layer.mergeAll` and export `apiPrefixes` for paths outside `/api` and `/_data`. Leave the Web handler and its disposal to the entry.
+- **Breaking**. Replace `eventRoute`, `EventRequest`, `ServerEvent` and `EventRouteOptions` with `HttpApiSchema.StreamSse` from `effect/http-api`. Use `events` for named events with IDs, read `request.headers["last-event-id"]` on reconnect and configure `keepAlive` and response headers explicitly.
+
+### Fixed
+
+- DevTools `get_dom` skips controls hidden by CSS, even when the selector points inside a `display: none` container.
+- On insecure origins such as LAN addresses over plain HTTP, the app mounts and DevTools logs a warning instead of starting the browser inspector.
+- Textarea submit shortcuts activate the default button so the POST includes its action intent. The router warns when a POST reaches a route with actions without an intent.
+- `createServerEntry` infers services from an inline `Layer.effect` in `appLayer`. Type errors now suggest where to read route services, when to pass a capture to `Page.ref` and when to omit link arguments.
+- `Button.Root` respects the handle's `type`, including `"submit"` and `"reset"`. The default stays `"button"`. An explicit `attrs.type` still wins.
+- `Field.Error` follows the SDK's visibility and matching rules in server HTML and on redraw. Its return type now includes the empty fragment when no error is shown.
+- Manual server entries can import `actions` from `./.adeptus/actions.server` even when the project has no action modules.
+
+## [0.4.2] - 2026-12-18
+
+### Added
+
+- New projects link the installed Adeptus skills for coding agents during npm prepare. Existing projects can run `npx adeptus init`. Core now includes focused skills for routing, data and interactions.
+
+### Changed
+
+- On Node.js 26, use 26.15.1 or later for the [JSON.parse security fix](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability). The minimum versions for Node.js 22 and 24 are unchanged.
+
+### Fixed
+
+- Generated projects ignore skill links and their target files in Git, including directory junctions on Windows.
+
+## [0.4.1] - 2026-12-17
+
+### Fixed
+
+- DevTools Vitest exports restore the initial history operation and reusable first-screen cache entries. They compare client decisions before the router closes, leaving server spans, hydration and rendering to browser diagnostics.
+- MCP traces and causal chains encode unbounded cache lifetimes as JSON so the agent can inspect initial cache hits.
+- Replay consumes recorded loader answers once and advances the test clock through the session. Missing initial fixtures produce an `IncompleteRecording` error. Record again from page load if an older export lacks those values.
+
+### Added
+
+- Apps can export a `replayLayer()` factory alongside `app` to supply typed test services. The Weather example demonstrates offline replay.
+
+## [0.4.0] - 2026-12-17
+
+### Added
+
+- `Cache.atomic(Cache.indexedDB(name))` commits a value, its revision and its dependencies in one transaction across tabs. Use a dedicated database. `Cache.atomicMemory` supports shared tests and `Cache.AtomicStorage` supports custom transactional backends.
+- `store.mutations.set` and `update` report acceptance. `store.mutations.expire` returns `Some(localMatches)` on acceptance and `None` on rejection. Atomic storage errors reach the Effect error channel. Text adapters provide best-effort coordination and acknowledge local changes only.
+
+### Changed
+
+- **Breaking for adapter authors.** Replace `adopt(key, data, { ifVersion, ...options })` and `store.revoke` with `const pending = yield* store.reserve(key, observations)` inside `Effect.scoped` before fetching. Call `pending.adopt(data, options)` or `pending.revoke()` once. Handle `Stored`, `Delivered` and `Rejected` on adoption. A custom cache session now implements `begin(key)` with scoped cleanup, and cache ports supply `reserve` and `mutations`.
+- **Breaking for custom keys.** Rename any loader key beginning with `query-family:`. Use `query.invalidateAll` to invalidate a family. Persisted entries use a new format. The first read after upgrade starts cold and leaves older records untouched.
+- Memory-only clients omit the storage listener and the code that restores persisted answers.
+
+### Fixed
+
+- Reservations retain dependency evidence through idle collection and recheck known inputs and tags at publication. One-shot delivery rejects superseded inputs.
+- A family expiry reaches a pending first member and its projections. Changing an individual member invalidates observers of its family while preserving unrelated siblings. Publishing a circular dependency is rejected.
+- Reservations track parameterized tag groups through publication. Revocation checks late inputs against family changes, and unrelated expirations preserve known input revisions.
+- A replacement is rejected if publishing it would invalidate one of its own stored inputs.
+- Cancelling an atomic expiry during dependency traversal leaves storage and subscribers untouched. Refreshing a member with unchanged dependencies avoids rewriting shared reverse edges.
+
+## [0.3.0] - 2026-12-16
+
+### Added
+
+- `Journal.LoadJoined` reports a reader joining a compatible load in progress. Update exhaustive event handlers to handle it. `CacheHit` now means a retained answer.
+- The API reference includes descriptions of journal fields. Documentation checks now compile standalone examples and verify namespace members in sites built from npm archives.
+
+### Changed
+
+- **Breaking:** In `Page.define`, `App.layout` and `Route.define`, replace `load: read, dataSchema: A, errorSchema: E` with `load: { run: read, success: A, error: E }`. Move `key`, `tags`, `staleTime` and `freshness` into `load` too. Use `load: read` for a client loader without options. For `ssr: true`, cover every typed failure except redirects with `load.error` or handle it inside `run`.
+- `ssr: false` on a page or layout defers the matched branch to the browser, including queries. Queries render by default. Effect loaders require explicit `ssr: true` and `load.success`.
+- Saving an action without `invalidates` revalidates the queries used to build the screen, including nested `.get()` calls. An explicit list targets only those entries and their dependents. `[]` skips additional invalidation. Optimistic changes always reconcile their own key.
+- **Breaking for adapter authors:** `Loads.LoadSession` now requires `acquire` to join compatible work or register a producer before starting a read. Use the framework's load session to manage replacement. The optional `onJoin` callback observes joins separately from `onLoad`. A load's `execution` stays stable across replacement fibers.
+- Independent writes no longer prepare unrelated query arguments. A loader result outside its declared schema is a contract defect in both SSR and client navigation.
+
+### Removed
+
+- **Breaking for adapter authors:** `Loads.BeforeRefresh` is no longer exported from `@adeptus/core/advanced`. Remove any explicit provision of this context reference. The store tracks which reads predate a write.
+
+### Fixed
+
+- Library builds preserve native ES module namespaces. Apps using just `Page.define` or `Query.client` can now drop unused methods when bundling.
+- Router, server and DevTools timings use the Effect clock so simulated time works consistently in tests.
+- `Cache.none` now tracks invalidations across retries, including parent keys such as `list` for `list#summary`. All cache backends return direct matches from `expire` and notify subscribers of affected dependents.
+- A save prepares resource arguments once per mounted level, even when a newer save replaces the load in flight. An independent `Store.set` during the save can still reuse fresh resources.
+- Concurrent reads share compatible work across routers. A failed query can be retried through a composed loader. With `Cache.none`, sequential reads fetch again even during a save.
+- History restores persisted resources only when their keys match the current arguments, including on pages without a persisted loader value.
 
 ## [0.2.0] - 2026-12-15
 
@@ -49,7 +175,7 @@ Adeptus is pre-1.0. Until 1.0:
 ### Changed
 
 - The starters test with `it.effect` from `@effect/vitest`, which gives each test a `Scope` and Effect's `TestClock` and interrupts it when Vitest cancels it: `src/app.test.ts` and `src/server.test.ts` no longer pipe `Effect.scoped` and `Effect.runPromise`. A new project installs `@effect/vitest` 4.2.1 and `vitest` 5.1.2, the Vitest that Vite+ runs, so both register their tests with one copy. The guides, the `adeptus-verify` skill and the testing pages use it too.
-- Effect is 4.2.1 in the starters, the examples and the packages' own development; the packages still accept `^4.2.0`.
+- Effect is 4.2.1 in the starters, the examples and the packages' own development. The packages now require `~4.2.0` as a peer, matching the supported 4.2 line.
 - A cache adapter implements `CacheStorage` from `@adeptus/core/cache`, a storage port of four members: `get`, `set` and `remove` of text by `DataKey`, all Effects that fail with `CacheStorageError`, and `changes`, a scoped Effect that starts listening when it runs and gives a `Stream` of the keys another writer changes from then on, so none is missed before the stream is read. Versions, locks, read contracts, expiry and retention are the framework's, layered over it, the same for every storage. Put the framework's cache on a storage with `Cache.over(storageLayer)`; `Cache.memoryStorage` and `Cache.keyValueStorage` (over any Effect `KeyValueStore`) are the bundled adapters, and `Cache.storage(kvLayer)` keeps working. `Cache.layer` now needs a `CacheStorage` instead of a `KeyValueStore`: write `Cache.over(Cache.keyValueStorage)`. `Cache.make` no longer needs `Persistence`.
 - `Cache.localStorage` and `Cache.localStorageOf(window)` hear the `storage` events of the other tabs: memory lets go of a value another tab wrote since, and the next read finds what that tab kept.
 - A server document costs less to draw: the router a request makes builds its pieces without a Layer each (no MemoMap entry, scope or finalizer apiece), the request's history and store and the views' static `RouterStatus` start no fibers, and the spans of every request and navigation capture no stack trace at each call.
@@ -88,6 +214,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- Links, navigation and SSR agree on static paths with spaces or Unicode characters, such as `/café`. A tree rejects two pages that declare the same address as `/café` and `/caf%C3%A9`.
+- `ServerActions.service` can be declared at module scope in a Cloudflare Worker, before a request allows Web Crypto randomness.
 - In Firefox, a page under the dev server no longer freezes when it leaves for another document that is slow to answer. Firefox closes Vite's socket as soon as the page starts leaving; DevTools then reported the error Vite logs for a message it could not send with another message, without end, and the page never reached the new document. The bridge sends nothing while Vite's socket is closed.
 - On Windows, a project with no `index.html` of its own builds: `vp build` stopped at `[UNRESOLVED_ENTRY] Cannot resolve entry module index.html`. Vite names that entry with the platform's separators, and the `adeptus()` plugin looked for the page it generates under forward slashes alone.
 - On Windows, the `adeptus()` plugin recognizes a project's files however Vite writes its root: with an 8.3 short name expanded (`RUNNER~1`) or either case of drive letter. A project under such a path kept serving an action module that had been moved, and skipped the generated entry's transform.
@@ -175,7 +303,13 @@ Adeptus is pre-1.0. Until 1.0:
 
 0.1.0 was published from the same integration a few hours earlier. Its differences from 0.1.1 were not recorded.
 
-[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/adeptus-org/adeptus/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/adeptus-org/adeptus/compare/v0.4.2...v0.5.0
+[0.4.2]: https://github.com/adeptus-org/adeptus/compare/v0.4.1...v0.4.2
+[0.4.1]: https://github.com/adeptus-org/adeptus/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/adeptus-org/adeptus/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/adeptus-org/adeptus/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/adeptus-org/adeptus/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/adeptus-org/adeptus/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/adeptus-org/adeptus/compare/v0.1.1...v0.1.2

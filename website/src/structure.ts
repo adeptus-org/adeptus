@@ -5,7 +5,7 @@ export const structure: Article = {
   project: "trail-notes",
   title: "Directory structure",
   summary:
-    "A new `app` project keeps its application code in one file. See where each piece lives, how a URL change flows through the app, and where to put new features, server services or a custom entry.",
+    "The `app` starter defines both pages in `src/app.ts` and keeps server services in `src/app.server.ts`. See where each piece lives, how a URL change flows through the app, and where to put new features, server services or a custom entry.",
   group: "Getting started",
   sections: [
     {
@@ -16,6 +16,7 @@ export const structure: Article = {
       code: `trail-notes/
 ├── AGENTS.md          instructions for coding agents
 ├── CLAUDE.md          imports AGENTS.md
+├── .gitignore        local dependencies, builds and generated files
 ├── .mcp.json          the DevTools MCP endpoint of the dev server
 ├── README.md
 ├── package.json
@@ -25,6 +26,7 @@ export const structure: Article = {
     ├── app.ts         pages and the app
     ├── app.server.ts  server-only services
     ├── app.test.ts    a navigation test
+    ├── server.test.ts  a server rendering test
     └── style.css`,
     },
     {
@@ -67,14 +69,20 @@ export const app = App.define({ pages: [guide] })`,
     {
       id: "server-entry",
       title: "The server entry",
-      body: "The default server entry renders `src/app.ts` for each request. Export `queries` from that module to connect the browser to the corresponding endpoints. You can add browser services with `export const client = { provide: myLayer }`. The generated client makes the query services available to your layer and keeps the other queries connected if you override one. For dependencies, export them from `src/app.server.ts`: `appLayer` for services built once for the server, such as a database pool, and `services`, a Layer or a function from `Request` to a Layer, for those built for each request, such as the session. Add [form handlers](/docs/actions#action-writers) in `src/**/*.actions.server.ts`. A [custom server entry](/docs/server-rendering#handle-a-request) in `src/entry.server.ts` takes precedence.\n\nKeep database clients and secrets in modules imported only by the server entry. In [Effect HTTP](/docs/http#share-a-contract), `src/title.ts` holds the shared query contract while the server supplies the real implementation and the browser talks to it over an endpoint.",
+      body: "The default server entry renders `src/app.ts` for each request. Export `queries` from that module to connect the browser to the corresponding endpoints. You can add browser services with `export const client = { provide: myLayer }`. The generated client makes the query services available to your layer and keeps the other queries connected if you override one. For dependencies, export them from `src/app.server.ts`: `appLayer` for services built once per server entry, such as a database pool, and `services`, a Layer or a function from `Request` to a Layer, for those built for each request, such as the session. Add [form handlers](/docs/actions#action-writers) in `src/**/*.actions.server.ts`. For extra HTTP routes, export `routes` from `src/app.server.ts` as [an Effect HttpRouter Layer](/docs/http#live-events). Use `Layer.mergeAll` to combine routes and `apiPrefixes` to declare custom paths. This keeps the generated service checks and action bindings. A [custom server entry](/docs/server-rendering#handle-a-request) in `src/entry.server.ts` takes precedence.\n\nKeep database clients and secrets in modules imported only by the server entry. In [Effect HTTP](/docs/http#share-a-contract), `src/title.ts` holds the shared query contract while the server supplies the real implementation and the browser talks to it over an endpoint.",
+    },
+    {
+      id: "server-reloads",
+      subsection: true,
+      title: "Server entries can overlap in development",
+      body: "When Vite replaces the server entry after an edit, the next request can build a new `appLayer` while the old entry still serves requests. The old entry keeps its services and scoped fibers until its last response ends or disconnects. An open [SSE stream](/docs/http#live-events) can delay `dispose` indefinitely.\n\nFor exclusive access to a log directory, run one process outside Vite that loads the files and serializes writes. Give each entry a client in `appLayer` and send reads and writes through it. A lock created inside `appLayer` only coordinates requests to that entry.",
     },
     {
       id: "tests-and-builds",
       title: "Tests and build output",
       body: "Place [route and rendering tests](/docs/testing#test-urls) in `test/` next to `src/` and add it to `tsconfig.json`.\n\n`npm run build` writes the browser assets to `dist/client/` and the server to `dist/server/`. Keep the server files and the raw document shell private. See [Build and deploy](/docs/deployment#build-both-entries).",
       file: "tsconfig.json · include",
-      code: `"include": ["src", "test", "vite.config.ts"]`,
+      code: `"include": ["src", "src/.adeptus/*.ts", "test", "*.ts"]`,
     },
   ],
 }

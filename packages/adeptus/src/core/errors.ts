@@ -179,7 +179,7 @@ export class QueryKeyDefect
 }
 
 /** A route's own `key` named its data with a prefix the framework keeps for other
- * names (`query:`, `tag:`, `route:`): it would be read as a query's entry, a tag or
+ * names (`query:`, `query-family:`, `tag:`, `route:`): it would be read as a query's entry, a tag or
  * another route's address. A bug of the app's; the router dies with it.
  *
  * @since 0.2.0

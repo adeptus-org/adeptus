@@ -2,6 +2,7 @@
 import { adeptus, startSsr } from "../../src/vite"
 
 adeptus()
+adeptus({ devtools: { queries: true } })
 adeptus({ adapter: "cloudflare", devtools: true, scriptNonce: false })
 adeptus({ output: "static", prerender: ["/"], hydrate: false, sitemap: { origin: "https://trails.test" } })
 adeptus({ output: "spa", devtools: true, spaDev: true })

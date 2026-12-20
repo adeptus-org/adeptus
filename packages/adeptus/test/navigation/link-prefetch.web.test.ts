@@ -15,9 +15,11 @@ const setup = (links: ReadonlyArray<readonly [string, Record<string, string>]>) 
   const item = Page.define({
     path: "/items/:id",
     params: { id: Schema.String },
-    dataSchema: Schema.String,
-    staleTime: "1 minute",
-    load: ({ params }) => Effect.sync(() => (loaded.push(params.id), "Item " + params.id)),
+    load: {
+      success: Schema.String,
+      staleTime: "1 minute",
+      run: ({ params }) => Effect.sync(() => (loaded.push(params.id), "Item " + params.id)),
+    },
     view: (page, ui) => ui.el("h1", {}, page.data),
   })
   return { loaded, app: App.define({ pages: [home, item] }) }

@@ -1,11 +1,12 @@
-import { Array as Arr, Effect, Match, Option, type Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Effect, Match, Option, type Scope } from "effect"
 import { changesFragment, Navigation, navigateOptions, RouterInfo } from "../../Navigation"
 import { fromPorts } from "../../store/Store"
+import { ExpiryOrigin } from "../../cache/Invalidation"
 import { reportBackground } from "../Background"
-import { ShippedAnswers } from "../firstscreen/Shipped"
 import { RouterNavigations } from "../navigation/Navigations"
 import { KeysShown } from "../resources/KeysShown"
 import { Refresh, Refreshing } from "../resources/Refresh"
+import { RefreshPolicy } from "../resources/Refreshes"
 
 interface Save {
   readonly done: Effect.Effect<void>
@@ -24,10 +25,10 @@ interface Save {
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const backend = yield* Navigation
   const navigations = yield* RouterNavigations
-  const { visibleKeys } = yield* KeysShown
+  const { owner, visibleKeys, visibleKey } = yield* KeysShown
+  const { refreshBehind } = yield* Refreshing
+  const { origin } = yield* RefreshPolicy
   const store = yield* fromPorts
-  const refreshing = yield* Refreshing
-  const shipped = yield* ShippedAnswers
 
   const expire = (keys: ReadonlyArray<string>) =>
     Arr.match(keys, {
@@ -39,20 +40,31 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     const targets = [...Option.toArray(own), ...Option.getOrElse(named, () => [])]
     const expireHere = (keys: ReadonlyArray<string>) => Effect.asVoid(Effect.when(expire(keys), Effect.sync(isCurrent)))
 
-    const revalidate = Effect.gen(function* () {
-      const expired = yield* expire(targets)
-      yield* done
-      // Following already refreshes expired keys. Release late SSR answers
-      // before refreshing the rest of the screen in the background.
-      const except = new Set([...Option.toArray(own), ...expired])
-      const refresh = Effect.suspend(() =>
-        Effect.andThen(shipped.releaseExpired(visibleKeys()), refreshing.refreshBehind(Refresh.AllExcept({ except }))),
-      )
-      yield* Effect.when(
-        Effect.forkIn(refresh, scope),
-        Effect.sync(() => isCurrent() && Option.isNone(named)),
-      )
-    })
+    // Refreshing is not eviction. Preserve the displayed base for store.update
+    // while reads are in flight. An optimistic key does need expiration: when
+    // visible, its expiration starts the single refresh for the whole screen.
+    const revalidate = Effect.suspend(() =>
+      Option.match(named, {
+        onSome: () => Effect.andThen(expireHere(targets), done),
+        onNone: () =>
+          Bool.match(isCurrent() && Option.exists(own, visibleKey), {
+            onTrue: () =>
+              store
+                .expire(targets)
+                .pipe(Effect.provideService(ExpiryOrigin, origin(owner, visibleKeys())), Effect.andThen(done)),
+            onFalse: () =>
+              Effect.andThen(
+                Effect.andThen(expireHere(targets), done),
+                Effect.asVoid(
+                  Effect.when(
+                    Effect.forkIn(refreshBehind(Refresh.Screen({ batch: [] })), scope),
+                    Effect.sync(isCurrent),
+                  ),
+                ),
+              ),
+          }),
+      }),
+    )
 
     const follow = (to: URL) => {
       // A POST can delete the page we are leaving. Wait for the destination
@@ -65,7 +77,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       return Effect.asVoid(
         Effect.forkIn(
           navigations
-            .afterAction(to)
+            .afterAction(to, Option.isNone(named))
             .pipe(
               Effect.ensuring(expireLeft),
               Effect.catchCause(reportBackground("Could not follow a successful form submission")),

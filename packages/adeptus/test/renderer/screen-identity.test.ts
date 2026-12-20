@@ -94,9 +94,14 @@ it.effect("preserves page and layout service owners when only the search changes
     const journal = yield* Journal.make()
     const search = Schema.Struct({ tab: Schema.String })
     const provides = Layer.effectDiscard(Effect.void)
-    const page = Route.define({ id: "page", search, provides, key: () => "page", load: () => Effect.void })
-    const layout = Route.define({ id: "layout", search, provides, key: () => "layout", load: () => Effect.void })
-    const index = Route.define({ id: "index", key: () => "index", load: () => Effect.void })
+    const page = Route.define({ id: "page", search, provides, load: { key: () => "page", run: () => Effect.void } })
+    const layout = Route.define({
+      id: "layout",
+      search,
+      provides,
+      load: { key: () => "layout", run: () => Effect.void },
+    })
+    const index = Route.define({ id: "index", load: { key: () => "index", run: () => Effect.void } })
     const routes = Route.tree([
       { path: "/page", route: page },
       { path: "/group", layout, index },

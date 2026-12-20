@@ -3,8 +3,27 @@
 This guide matches the installed version. The task skills next to it go deeper, each with compiled examples:
 
 - `skills/adeptus-core/SKILL.md`: pages, routes, queries, links, navigation policy and components.
+- `skills/adeptus-routing/SKILL.md`: typed destinations, history and navigation policy.
+- `skills/adeptus-data/SKILL.md`: loaders, caching and refresh.
+- `skills/adeptus-interactions/SKILL.md`: UI state, browser integration and cleanup.
 - `skills/adeptus-fullstack/SKILL.md`: server rendering, server services, form actions and HTTP queries.
 - `skills/adeptus-verify/SKILL.md`: Vitest navigation tests and the DevTools MCP of a running app.
+
+## Start a website from a brief
+
+Read [the core skill](skills/adeptus-core/SKILL.md) first. For a direct npm install, [the first-site guide](skills/adeptus-core/references/first-site.md) includes the Vite setup, a minimal application and a browser check. Use the project’s existing design and delivery requirements. Read the specialized skills when their features are needed.
+
+## Branch with Effect
+
+- Prefer `Match` over `if` chains and nested ternaries. Keep a plain `if` for a simple guard. For a tagged union, use `Match.valueTags` with one handler per tag, as in [form feedback](skills/adeptus-fullstack/references/actions.md#show-the-actions-progress).
+- For multiple conditions, start with `Match.value(input)` or `Match.type<T>()` for a reusable function. Pipe through `Match.tag` or `Match.when` and finish with `Match.exhaustive`. Use `Match.orElse` only when the remaining cases share a fallback.
+- Use `Option.match` for absence and `Result.match` for success or failure. This project uses Effect 4, where `Result` replaces `Either`.
+- To choose between two Effects, use `Boolean.match` on the boolean and return or yield the selected Effect. When the condition is itself an Effect that yields a boolean, `Effect.when(work, condition)` gives `Some(value)` if the work succeeds or `None` if skipped.
+- Inspect a completed computation with `Exit.match`. Its failure handler receives a `Cause`: use `Cause.findErrorOption` for a typed error and `Cause.hasInterruptsOnly` for cancellation. Do not assume every failure contains a typed error.
+
+## Choose controls before drawing the view
+
+Use the matching `@adeptus/ui` control whenever available, including buttons and inputs. Read the installed UI package's `AGENTS.md` and `skills/adeptus-ui/SKILL.md`. Import `@adeptus/ui/layer.css` once in the app stylesheet. Use `ui.el` for semantic structure, anchors, forms and elements the package does not cover. If the project needs controls and lacks `@adeptus/ui`, install it in `dependencies` at the exact version of `@adeptus/core`.
 
 ## Choose how to declare pages
 
@@ -15,22 +34,25 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 1. Describe the destination screen before splitting it into components.
 2. Put identity in path params and shareable controls in `search`. Decode both with Effect Schema.
 3. `Query.define` describes a reusable read. `Route.query` selects its arguments.
-4. Load the primary data once. Stream slower reads as `resources`.
+4. Load the primary data once. Use `load: read` for a client Effect or `ssr: true` and `load: { run: read, success, error }` for an SSR loader. Put `key`, `tags`, `staleTime` and `freshness` inside `load`. Queries supply their own contract and render by default. `ssr: false` on any page or layout defers the branch to the browser. Stream slower reads as `resources`.
 5. Allocate branch services in `provides` for the lifetime of their owner.
 6. Decide what stays visible during navigation with `commit` and `onLoadError`.
-7. The view draws loaded data. `Page.component` owns local interactions.
+7. The view draws loaded data. `Page.component` owns local interactions. For shared client state or a persistent browser widget, read [the ownership guide](skills/adeptus-core/references/shared-state.md).
 8. `Testing.router` and `TestClock` drive the same navigation in Vitest; `Testing.server` answers its requests.
+
+`ui.stream(resource, branches, attrs)` draws each branch inside `<div data-router-region>`. In flex and grid layouts, style that wrapper through `attrs`. See [the scrolling panel example](skills/adeptus-fullstack/references/queries-and-streaming.md#scroll-inside-a-panel).
 
 ## Stop before translating a React or Next.js pattern
 
-| Avoid                                             | Use instead                                                                   |
-| ------------------------------------------------- | ----------------------------------------------------------------------------- |
-| fetch on component mount                          | A page `load`, `query` or `resources`                                         |
-| Shareable tab or filter in `ui.state`             | A `search` schema and typed links                                             |
-| Mock `window.history` or happy-dom for navigation | `Testing.router` and `TestClock`                                              |
-| A loading spinner component                       | `commit: "immediate"` with `screens.loading`, or the default `"when-ready"`   |
-| Mutate the store for instant feedback             | `action({ ...form, optimistic })` with the form bound by `ServerActions.bind` |
-| Browser service in a loader                       | `Page.ref` for client-only ClientNeeds                                        |
+| Avoid                                             | Use instead                                                                                                                                          |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| fetch on component mount                          | A page `load`, `query` or `resources`                                                                                                                |
+| Shareable tab or filter in `ui.state`             | A `search` schema and typed links                                                                                                                    |
+| Mock `window.history` or happy-dom for navigation | `Testing.router` and `TestClock`                                                                                                                     |
+| A loading spinner component                       | `commit: "immediate"` with `screens.loading`, or the default `"when-ready"`                                                                          |
+| Mutate the store for instant feedback             | `action({ ...form, optimistic })` with the form bound by `ServerActions.bind`                                                                        |
+| Write streamed data into the DOM from a ref       | [A service with `SubscriptionRef`, given with `provides` and drawn by components that follow it](skills/adeptus-fullstack/references/live-events.md) |
+| Browser service in a loader                       | `Page.ref` for an element-bound widget, a page service for a live feed                                                                               |
 
 ## Public imports
 
@@ -39,9 +61,9 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 - `@adeptus/core/web`: App, Page, Form, WebRouter, Motion, Navigator, RouterStatus, PublicConfig, start
 - `@adeptus/core/server`: createServerEntry, createFetchHandler, ServerRouter (`handler`, and `routes` for Effect's HttpRouter), CurrentRequest, DocumentShell, ServerActions, ResponseHeaders, KeptDocuments, signedCookieSession, SignedSession
 - `@adeptus/core/testing`: Testing (`router` over a history in memory, `server` in process)
-- `@adeptus/core/advanced`: Renderer, Store and the other ports for adapters and hand-built routers. `@adeptus/core/cache`: the cache layers and `CacheStorage`, the storage port an adapter implements (`Cache.over(storage)`)
+- `@adeptus/core/advanced`: Renderer, Store and the other ports for adapters and hand-built routers. `@adeptus/core/cache`: use `Cache.atomic(Cache.indexedDB(name))` for concurrent tabs. Text adapters (`Cache.over`, `Cache.storage`, Web Storage) coordinate writers on a best-effort basis. For custom hydration use `store.reserve` inside `Effect.scoped` before the request. Use `store.mutations` to observe rejection or atomic storage errors.
 - `@adeptus/core/node`: serve, dispatch, requestOf, send. `@adeptus/core/worker`: createWorker
-- `@adeptus/core/server/http`: queryRoute, eventRoute, mount, mounts
+- `@adeptus/core/server/http`: queryRoute for an Effect HTTP server. Export native Effect routes from `src/app.server.ts`. Combine them with `Layer.mergeAll`. Use `HttpApiSchema.StreamSse` for [live events](skills/adeptus-fullstack/references/live-events.md).
 - `@adeptus/core/vite`: adeptus, routerPlugin
 - `effect`: Effect, Schema, Layer, Context, SubscriptionRef. `effect/testing`: TestClock
 
@@ -49,8 +71,10 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 
 Mark the heading that should receive focus after a navigation with `data-router-focus`. Give it `tabindex: -1` so it can take focus.
 
+Use one `head` callback for both states. Match before reading `data` (`Ready` only) or `error` (`Failed` only, `LoadError<E>`). Both states expose `params`, `search`, `url`, `href` and `under`. Return `{}` from `Failed` to keep the generic failure title. For a fixed title in both states, use `head: () => ({ title: "Projects" })`.
+
 ```ts
-import { Effect, Schema } from "effect"
+import { Effect, Match, Schema } from "effect"
 import { Query, Route } from "@adeptus/core"
 import { App, Page } from "@adeptus/core/web"
 
@@ -63,7 +87,11 @@ const project = Page.define({
   path: "/projects/:id",
   params: { id: Schema.String },
   query: ({ params }) => Route.query(Project, params),
-  head: (page) => ({ title: page.data }),
+  head: (page) =>
+    Match.valueTags(page, {
+      Ready: ({ data }) => ({ title: data }),
+      Failed: () => ({}),
+    }),
   view: (page, { el }) => el("h1", { tabindex: -1, "data-router-focus": "" }, page.data),
 })
 const home = Page.define({
@@ -110,7 +138,7 @@ const report = Page.define({
 export const app = App.define({ pages: [trail, report] })
 ```
 
-A declared error says its own HTTP status. A query's `error`, a route's `errorSchema` and a form's `error` answer the server-rendered document, the query endpoint and the action alike with the `httpApiStatus` annotation of the member the value is, or 422 without one. A failure the schema does not declare, or a defect, is a 500. Annotate a class through its third argument or any schema with `.annotate({ httpApiStatus })`: the key Effect's `HttpApiSchema.status` and `HttpApiError` classes set. A status outside 400 to 599 throws `InvalidDeclaration` where the schema is declared. When the status depends on a field of one class, give the union one member per status, refined with `Schema.makeFilter`: the first member a value is says its status. `options.status` in `src/app.server.ts` still overrides a document's.
+A declared error says its own HTTP status. A query's `error`, a route's `load.error` and a form's `error` answer the server-rendered document, the query endpoint and the action alike with the `httpApiStatus` annotation of the member the value is, or 422 without one. A failure the schema does not declare, or a defect, is a 500. Annotate a class through its third argument or any schema with `.annotate({ httpApiStatus })`: the key Effect's `HttpApiSchema.status` and `HttpApiError` classes set. A status outside 400 to 599 throws `InvalidDeclaration` where the schema is declared. When the status depends on a field of one class, give the union one member per status, refined with `Schema.makeFilter`: the first member a value is says its status. `options.status` in `src/app.server.ts` still overrides a document's.
 
 ```ts
 import { Schema } from "effect"
@@ -181,9 +209,15 @@ it.effect("keeps the trail list until the notes arrive", () =>
 
 Adeptus runs its work in Effect spans: each document (`Adeptus.document`) and action (`Adeptus.action` and its stages), the router's loads, decisions and renders, and each step of the router's own work, each in a span named `Router.` followed by what it does (`load`, `decide`, `render`, `screen-prepare`, `screen-publish` and the others). Provide a tracer, such as an OpenTelemetry exporter, in the server entry's `appLayer` or the browser's layers to export them. They do not need DevTools or the journal: the journal only records events for DevTools and replay, so leave it off in production. `References.TracerEnabled` set to `false` turns the spans off.
 
+## Share services across requests
+
+`appLayer` belongs to one server entry. In Vite dev, the next request after a server reload can build a new `appLayer` while an open SSE response keeps the old one alive. For an exclusive resource such as a log directory, [use one owner outside the reloaded entry](skills/adeptus-fullstack/SKILL.md#own-exclusive-resources-across-server-reloads).
+
 ## Save a form on the server
 
-Put each `FormAction.define` contract in the page's `actions` object. Render submit buttons with `page.intent(name)`. Default-export `ServerActions.forPage(page, handlers)` from a `src/**/*.actions.server.ts` module. The plugin discovers these modules. Provide their dependencies from `src/app.server.ts`: `appLayer` is built once for the server and released on shutdown (pools, clients), and `services`, a Layer or a function of the `Request`, is built for each request over it. Run `adeptus sync` before `tsc --noEmit` and include `src/.adeptus/*.ts` in `tsconfig.json`: it also checks that the browser entry provides every service its pages read. The starter's `npm run typecheck` already does both. An action that did not save is `Invalid` with `issues` (the fields the input schema refused), `Refused` with its declared `error`, typed, or `Failed` with a `message` (no answer, a guard, a defect); spread `Form.field(action, { name, id }).control` on an input for `aria-invalid` and `aria-describedby`. Without JavaScript the server draws the posted page again with that status, which the page keeps once hydrated, and a 422 (or, for a refusal, its error's `httpApiStatus`); its `input` holds only the fields the binding lists in `fields`. Set cookies and headers from an action through `ResponseHeaders`, and keep a signed session with `signedCookieSession`.
+For a form that works without JavaScript, render the form and its validation or refusal messages in the initial HTML. Load required data with the page's `query` or an SSR `load`. A late `ui.stream` patch needs JavaScript, so a form inside `ready` can stay hidden behind `loading` even after the server answers a native POST.
+
+Put each `FormAction.define` contract in the page's `actions` object. Render submit buttons with `page.intent(name)`. Default-export `ServerActions.forPage(page, handlers)` from a `src/**/*.actions.server.ts` module. The plugin discovers these modules. Provide their dependencies from `src/app.server.ts`: `appLayer` is built once per server entry (pools, clients), and `services`, a Layer or a function of the `Request`, is built for each request over it. Run `adeptus sync` before `tsc --noEmit` and include `src/.adeptus/*.ts` in `tsconfig.json`: it also checks that the browser entry provides every service its pages read. The starter's `npm run typecheck` already does both. An action that did not save is `Invalid` with `issues` (the fields the input schema refused), `Refused` with its declared `error`, typed, or `Failed` with a `message` (no answer, a guard, a defect); spread `Form.field(action, { name, id }).control` on an input for `aria-invalid` and `aria-describedby`. Without JavaScript the server draws the posted page again with that status, which the page keeps once hydrated, and a 422 (or, for a refusal, its error's `httpApiStatus`); its `input` holds only the fields the binding lists in `fields`. Set cookies and headers from an action through `ResponseHeaders`, and keep a signed session with `signedCookieSession`.
 
 For text fields use `Schema.Trim.check(Schema.isNonEmpty({ message }))`: `Schema.Trim` removes surrounding spaces while decoding, so `"Atlas "` arrives as `"Atlas"` and a blank value is `Invalid` with that message. `Schema.Trimmed` only accepts values that are already trimmed, so it refuses `"Atlas "`.
 
@@ -195,9 +229,29 @@ The callback form `actions: ({ action }) => ({ ... })` builds client actions. **
 
 ```ts
 // src/app.ts
-import { Effect, Schema } from "effect"
-import { FormAction, Query, Route, type QueryContext } from "@adeptus/core"
+import { Effect, Match, Schema } from "effect"
+import { FormAction, Query, Route } from "@adeptus/core"
 import { App, Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
+
+const Fields = Page.component(
+  {
+    state: () => ({
+      field: Input.local({ id: "edit-title" }),
+      submit: Button.local({ id: "save-title", type: "submit" }),
+    }),
+  },
+  (intent: { name: "intent"; value: "rename" }, _, ui) => {
+    const { field, submit } = ui.state.value
+    return ui.el(
+      "div",
+      {},
+      field.render({}, () => Input.Root(ui, field, { attrs: { name: "title", "aria-label": "Title" } })),
+      submit.render({}, () => Button.Root(ui, submit, { attrs: intent }, "Rename")),
+    )
+  },
+)
 
 export const rename = FormAction.define({
   input: Schema.Struct({ title: Schema.Trim.check(Schema.isNonEmpty({ message: "Enter a title" })) }),
@@ -212,18 +266,17 @@ const Project = Query.define("app/Project", {
 export const editor = Page.define({
   path: "/projects/:id",
   params: { id: Schema.String },
-  query: ({ params }: QueryContext<{ readonly id: string }>) => Route.query(Project, params),
+  query: ({ params }) => Route.query(Project, params),
   actions: ({ action }) => ({
     rename: action({ ...rename, optimistic: ({ data, input }) => ({ ...data, title: input.title }) }),
   }),
-  view: (page, { el }) =>
-    el(
-      "form",
-      { method: "post" },
-      el("h1", {}, page.data.title),
-      el("input", { name: "title", "aria-label": "Title" }),
-      el("button", page.intent("rename"), "Rename"),
-    ),
+  head: (page) =>
+    Match.valueTags(page, {
+      Ready: ({ data }) => ({ title: data.title }),
+      Failed: () => ({}),
+    }),
+  view: (page, ui) =>
+    ui.el("form", { method: "post" }, ui.el("h1", {}, page.data.title), Fields(ui, page.intent("rename"))),
 })
 export const app = App.define({ pages: [editor] })
 ```
@@ -237,7 +290,7 @@ import { editor, rename } from "./app"
 export default [ServerActions.bind(editor, "rename", rename, ({ input }) => Effect.succeed(input.title))]
 ```
 
-The optimistic data shows at once and is withdrawn if the server refuses. Add `invalidates` to the action to say which other reads the change made stale. `Page.define` cannot infer `data` for the callback while the loader's `params` are still untyped, so annotate the loader's parameter as above.
+The optimistic data shows at once and is withdrawn if the server refuses. Omit `invalidates` to revalidate the screen and its nested reads. Name changed queries or tags to refresh only those and their dependents. `invalidates: () => []` skips additional invalidation; an optimistic change still reconciles its own key.
 
 ## Expose the same read to SSR and browser code
 
@@ -269,8 +322,7 @@ import { Motion, Page, WebRouter } from "@adeptus/core/web"
 
 const home = Route.define({
   id: "home",
-  dataSchema: Schema.String,
-  load: () => Effect.succeed("Home"),
+  load: { success: Schema.String, run: () => Effect.succeed("Home") },
 })
 const tree = Route.tree([{ path: "/", route: home }])
 class AppRouter extends Router.Service<AppRouter>()("app/Router", tree) {}
@@ -287,6 +339,8 @@ export const app = WebRouter.define({
 ```
 
 ## Focus a heading on mount
+
+Without props the ref receives `(element, tools, signal)`. With props it receives `(element, props, tools, signal)`. Keep application content in the view.
 
 ```ts
 import { Effect } from "effect"

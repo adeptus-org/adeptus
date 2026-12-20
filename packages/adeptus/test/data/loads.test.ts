@@ -3,6 +3,8 @@
 import { Deferred, Effect, Exit, Fiber, MutableRef, Option } from "effect"
 import { describe, expect, it } from "@effect/vitest"
 import type { Landed } from "../../src/core/cache/Cache"
+import { Producing } from "../../src/core/loads/Execution"
+import { revalidation } from "../../src/core/loads/Revalidation"
 import * as Loads from "../../src/core/loads/Loads"
 import { DataKey, spent } from "../../src/core/store/Store"
 
@@ -20,6 +22,40 @@ const landed = (data: unknown): Landed => ({
 })
 
 describe("Loads", () => {
+  it.effect("a replacement keeps the execution identity only for readers following that load", () =>
+    Effect.gen(function* () {
+      const loads = yield* Loads.session
+      const started = yield* Deferred.make<symbol | undefined>()
+      const acquire = (run: Effect.Effect<Landed>) =>
+        loads.acquire(
+          key,
+          Effect.void,
+          () => run,
+          { ...starting, force: true },
+          () => true,
+        )
+      const producer = yield* acquire(
+        Effect.gen(function* () {
+          yield* Deferred.succeed(started, yield* Producing)
+          return yield* Effect.never
+        }),
+      )
+      expect(yield* Deferred.await(started)).toBe(producer.execution)
+      const other = yield* acquire(Effect.die("must join"))
+      expect(other).toBe(producer)
+      const waiting = yield* Effect.forkChild(producer.await(Option.none()), { startImmediately: true })
+      const joining = yield* Effect.forkChild(other.await(Option.none()), { startImmediately: true })
+      yield* Fiber.interrupt(joining)
+      const next = yield* acquire(Effect.succeed(landed("new"))).pipe(revalidation(loads)(true))
+      expect(next).not.toBe(producer)
+      expect(next.execution).toBe(producer.execution)
+      expect((yield* Fiber.join(waiting)).data).toBe("new")
+      const independent = yield* acquire(Effect.succeed(landed("later")))
+      expect(independent.execution).not.toBe(next.execution)
+      expect((yield* independent.await(Option.none())).data).toBe("later")
+    }),
+  )
+
   it.effect("one load per key, joined by whoever asks while it runs", () =>
     Effect.gen(function* () {
       const loads = yield* Loads.session
@@ -46,7 +82,13 @@ describe("Loads", () => {
       const first = yield* loads.start(key, Effect.void, () => Effect.as(Effect.never, landed("first")), starting)
       const waiting = yield* Effect.forkChild(first.await(Option.none()))
       const gate = yield* Deferred.make<void>()
-      yield* loads.start(key, Effect.void, () => Effect.as(Deferred.await(gate), landed("second")), starting)
+      const next = yield* loads.start(
+        key,
+        Effect.void,
+        () => Effect.as(Deferred.await(gate), landed("second")),
+        starting,
+      )
+      expect(next.execution).toBe(first.execution)
       yield* Effect.yieldNow
       yield* Deferred.succeed(gate, undefined)
       expect((yield* Fiber.join(waiting)).data).toBe("second")

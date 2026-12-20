@@ -41,21 +41,17 @@ const canonicalNumber = (n: number): Option.Option<string> =>
     Bool.match(Object.is(finite, -0), { onTrue: () => "-0", onFalse: () => String(finite) }),
   )
 
-/** The tag every entry of a query answers to, for `invalidateAll` and an action's `invalidates`. */
+/** Family names are opaque. A JSON suffix belongs to arguments only in the entry namespace. */
+export const familyPrefix = "query-family:"
 const prefix = "query:"
-export const tagOf = (name: string) => `${prefix}${name}`
-
-/** A family carries no exact argument or durable revision. */
+export const tagOf = (name: string) => familyPrefix + name
 export const queryNameOfTag = (key: string) =>
-  Option.map(
-    Option.liftPredicate(key, (key) => key.startsWith(prefix) && Option.isNone(queryNameOfKey(key))),
-    (tag) => tag.slice(prefix.length),
-  )
+  key.startsWith(familyPrefix) ? Option.some(key.slice(familyPrefix.length)) : Option.none<string>()
 
 const decodeJson = /*#__PURE__*/ Schema.decodeUnknownOption(/*#__PURE__*/ Schema.fromJsonString(Schema.Unknown))
 
 /** A query key ends in a complete JSON value. Names and string arguments
- * can both contain colons. A query tag alone has no encoded argument. */
+ * can both contain colons. Family tags never enter this parser. */
 export const queryNameOfKey = (key: string): Option.Option<string> => {
   if (!key.startsWith(prefix)) return Option.none()
   for (let colon = key.indexOf(":", prefix.length); colon !== -1; colon = key.indexOf(":", colon + 1)) {
@@ -74,7 +70,7 @@ export const entryKey = (definition: Metadata, args: unknown): Effect.Effect<Dat
     Effect.flatMap((encoded) =>
       Option.match(canonical(encoded), {
         onNone: () => Effect.fail(new InvalidQueryArgs({ query: definition.name, issue: "not JSON" })),
-        onSome: (text) => Effect.succeed(DataKey.make(`${tagOf(definition.name)}:${text}`)),
+        onSome: (text) => Effect.succeed(DataKey.make(`${prefix}${definition.name}:${text}`)),
       }),
     ),
   )

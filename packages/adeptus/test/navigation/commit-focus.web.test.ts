@@ -17,12 +17,14 @@ it("moves the focus to the page, but not out of a field typed in while the page 
   const item = Page.define({
     path: "/items/:id",
     params: { id: Schema.String },
-    dataSchema: Schema.String,
-    load: ({ params }) =>
-      Effect.as(
-        Effect.promise(() => gate(params.id).promise),
-        "Item " + params.id,
-      ),
+    load: {
+      success: Schema.String,
+      run: ({ params }) =>
+        Effect.as(
+          Effect.promise(() => gate(params.id).promise),
+          "Item " + params.id,
+        ),
+    },
     view: (page, ui) => ui.el("h1", { tabindex: -1, "data-router-focus": "" }, page.data),
   })
   const shell = App.layout({

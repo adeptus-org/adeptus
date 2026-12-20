@@ -26,7 +26,7 @@ it.effect("two updates of one key, one held at the version, both count", () =>
         get: (name) =>
           kv.get(name).pipe(
             Effect.tap(() => {
-              if (!armed || name !== "adeptus:version:counter") return Effect.void
+              if (!armed || name !== "adeptus-v3:0::version:counter") return Effect.void
               armed = false
               return Effect.andThen(Deferred.succeed(held, undefined), Deferred.await(release))
             }),

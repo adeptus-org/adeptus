@@ -1,3 +1,4 @@
+import { version } from "./version"
 import { groups } from "./article-model"
 import { welcome } from "./welcome"
 import { structure } from "./structure"
@@ -50,16 +51,17 @@ const chapters: ReadonlyArray<Article> = [
     slug: "api-reference",
     title: "Where imports live",
     summary:
-      "A map of where every import lives across `@adeptus/core`, `@adeptus/ui`, and `@adeptus/devtools`. The generated [API reference](/api) lists every export of each entry point with its declaration.",
+      "Find the imports for common tasks in `@adeptus/core`, `@adeptus/ui` and `@adeptus/devtools`. Browse the [API reference](/api) for public TypeScript exports.",
     group: "Reference",
     sections: [
       {
         id: "install-the-package",
         title: "Install the packages",
-        body: "`@adeptus/core` requires Effect 4.2 as a peer. Add `@adeptus/ui` for headless controls, and `@adeptus/devtools` with its peer `@adeptus/ui` for the live inspector. Install the Adeptus packages at the same exact version. The Vite adapters require Vite 8. To install without the npm registry, see [offline archives](/docs/quick-start#offline).",
+        body: "`@adeptus/core` requires Effect 4.2 as a peer. Add `@adeptus/ui` for headless controls, and `@adeptus/devtools` with its peer `@adeptus/ui` for the live inspector. Install the Adeptus packages at the same exact version. The Vite adapters require Vite 8. To download the three libraries from this site, see [framework archives](/docs/quick-start#offline).",
         file: "Terminal",
-        code: `npm install @adeptus/core effect@^4.2
-npm install -D @adeptus/devtools @adeptus/ui`,
+        code: `npm install --save-exact @adeptus/core@${version} effect@~4.2.0
+npm install --save-exact @adeptus/ui@${version}
+npm install -D --save-exact @adeptus/devtools@${version}`,
       },
       {
         id: "core",
@@ -144,20 +146,23 @@ import type { DataOf, ParamsOf, SearchOf } from "@adeptus/core"`,
         id: "metadata",
         subsection: true,
         title: "Document metadata",
-        body: "The [starter](/docs/quick-start) passes `head` directly to `Page.define`. In a `WebRouter.define` view table, put `head` next to `views` and use `Page.head` to access the same loaded data and decoded URL parameters. Layout and page metadata merge from the outside in. This version adds a description to the detail page.",
+        body: "The [starter](/docs/quick-start) passes `head` directly to `Page.define`. In a `WebRouter.define` view table, put `Page.head` next to `views`. Layout and page metadata merge from the outside in.\n\nBoth callbacks receive a page tagged `Ready` with `data` or `Failed` with `error` (`LoadError<E>`). Both states expose `params`, `search`, `url`, `href` and `under`. On failure, return metadata for the error screen or `{}` to use the framework fallback.",
         file: 'WebRouter.define · pages["/trails/:name"]',
         code: `"/trails/:name": {
   views: { ready: detail },
-  head: Page.head(trail, ({ data }) => ({
-    title: data + " · Trail notes",
-    meta: [{ name: "description", content: data }],
-  })),
+  head: Page.head(trail, (page) => {
+    if (page._tag === "Failed") return { title: "Trail unavailable" }
+    return {
+      title: page.data + " · Trail notes",
+      meta: [{ name: "description", content: page.data }],
+    }
+  }),
 }`,
       },
       {
         id: "cache",
         title: "Cache and session identity",
-        body: "The browser uses `Cache.memory` for each mount. Choose `Cache.none` for in-flight deduplication only. Read [Caching and invalidation](/docs/cache) before persisting data across reloads. For signed-in apps, use `Session.fixed(id)` on the server and `Session.fromRef(ref)` in the browser to isolate accounts. See [Sessions and config](/docs/sessions).",
+        body: "The browser uses `Cache.memory` for each mount. Choose `Cache.none` to share work in flight without retaining answers for later visits. Read [Caching and invalidation](/docs/cache) before persisting data across reloads. For signed-in apps, use `Session.fixed(id)` on the server and `Session.fromRef(ref)` in the browser to isolate accounts. See [Sessions and config](/docs/sessions).",
         file: "@adeptus/core/cache",
         code: `import * as Cache from "@adeptus/core/cache"
 import { Session } from "@adeptus/core"`,
@@ -165,7 +170,7 @@ import { Session } from "@adeptus/core"`,
       {
         id: "server",
         title: "HTTP rendering",
-        body: "Server-side rendering built directly on Web `Request` and `Response`. Unknown routes return `404`, bad URLs return `400`, and failed loads return `500`. Pass a `status` callback to map typed errors to custom HTTP status codes.",
+        body: "Server-side rendering uses Web `Request` and `Response`. Unknown routes return `404` and invalid addresses return `400`. A declared failure uses its schema's `httpApiStatus`, or `422` without one. Undeclared failures and defects return `500`. The `status` callback can override a document's status.",
         table: {
           headers: ["Export", "What it does"],
           rows: [
@@ -193,11 +198,11 @@ import { Session } from "@adeptus/core"`,
         id: "http-contracts",
         subsection: true,
         title: "Query endpoints and server actions",
-        body: "Give a query a same-origin URL and browser fetcher with `Query.endpoint`, or call an existing Effect `HttpApi` from its fetcher with `Query.fromHttpApi`, then register it on Effect's `HttpRouter` with `queryRoute(endpoint)` and export `handleRequest` / `dispose` from `mount`. For mutations, share input, success, and error schemas via `FormAction.define`, bind them on the server with `ServerActions.bind`, and dispatch POSTs with `ServerActions.handler(tree, bindings)`. Network or response-format failures in the browser surface as `FormRequestError`.",
+        body: "Give a query a same-origin URL and browser fetcher with `Query.endpoint`, or call an existing Effect `HttpApi` from its fetcher with `Query.fromHttpApi`, then expose it through `queries`. For native Effect HTTP composition, export a `routes` Layer from `src/app.server.ts`. Use `queryRoute(endpoint)` to register a query on that router and `HttpApiSchema.StreamSse` for [live updates](/docs/http#live-events). For mutations, share input, success, and error schemas via `FormAction.define`, bind them on the server with `ServerActions.bind`, and dispatch POSTs with `ServerActions.handler(tree, bindings)`. Network or response-format failures in the browser surface as `FormRequestError`.",
         file: "HTTP contract imports",
         code: `import { FormAction, FormRequestError, Query } from "@adeptus/core"
 import { ServerActions } from "@adeptus/core/server"
-import { mount, queryRoute } from "@adeptus/core/server/http"`,
+import { queryRoute } from "@adeptus/core/server/http"`,
       },
       {
         id: "renderers",

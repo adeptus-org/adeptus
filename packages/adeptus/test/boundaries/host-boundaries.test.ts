@@ -28,6 +28,7 @@ const adapters = new Map(
   [
     // The cache's Layers over the page's Web Storage (`sessionStorageOf(window)`).
     ["cache/index.ts", "Web Storage"],
+    ["cache/storage/IndexedDB.ts", "IndexedDB transactions"],
     // A query's Effect HTTP calls over the runtime's own `fetch` when no layer gives one.
     ["core/query/HttpClient.ts", "the runtime's fetch"],
     // The node predicates the DOM host and the template's DOM writing share.

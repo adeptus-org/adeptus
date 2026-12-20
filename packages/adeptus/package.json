@@ -1,6 +1,6 @@
 {
   "name": "@adeptus/core",
-  "version": "0.2.0",
+  "version": "0.6.0",
   "description": "A full-stack router for Effect with typed routes, queries, SSR and browser navigation.",
   "keywords": [
     "adeptus",
@@ -131,7 +131,7 @@
     "vitest": "5.1.2"
   },
   "peerDependencies": {
-    "effect": "^4.2.0",
+    "effect": "~4.2.0",
     "vite": "^8.0.0"
   },
   "peerDependenciesMeta": {
@@ -140,6 +140,6 @@
     }
   },
   "engines": {
-    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+    "node": "^22.18.0 || ^24.11.0 || >=26.15.1"
   }
 }

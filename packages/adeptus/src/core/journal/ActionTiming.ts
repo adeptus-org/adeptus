@@ -6,6 +6,7 @@ export const Phase = /*#__PURE__*/ Schema.Literals([...stages, "service", "datab
 export type Phase = typeof Phase.Type
 export const limit = 32
 export const header = "x-adeptus-action-timing"
+export const queryHeader = "x-adeptus-query-timing"
 const ms = /*#__PURE__*/ Schema.Finite.check(/*#__PURE__*/ Schema.isBetween({ minimum: 0, maximum: 3_600_000 }))
 export const ServerTiming = /*#__PURE__*/ Schema.Struct({
   totalMs: ms,

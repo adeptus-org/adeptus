@@ -6,13 +6,14 @@
  * @category DevTools
  */
 
-import { Clock, Deferred, Effect, Exit, Fiber, Option, String as Str } from "effect"
+import { Deferred, Effect, Exit, Fiber, Option, String as Str } from "effect"
 import type { Scope } from "effect"
 import { Inspector, Replay } from "@adeptus/core"
 import * as ChannelProtocol from "./ChannelProtocol"
 import type { Journal } from "@adeptus/core"
 import * as Channel from "./Channel"
 import * as Panel from "./Panel"
+import { instanceId } from "./InstanceId"
 import { popoutFeed } from "./PopoutFeed"
 
 /**
@@ -63,7 +64,7 @@ const connectPanel = Effect.fnUntraced(function* (
   options: PopoutOptions,
   port: Channel.ChannelPort,
 ) {
-  const popoutId = `popout-${yield* Clock.currentTimeMillis}-${Math.random().toString(36).slice(2, 6)}`
+  const popoutId = yield* instanceId("popout")
 
   let keptEvents: Array<Journal.RouterEvent> = []
   const diffCache = new Map<string, ReadonlyArray<Inspector.StateDiffEntry>>()

@@ -37,18 +37,17 @@ export const inspection = (cache: object): Option.Option<MemoryInspection> =>
  * says how long an entry nothing uses stays, and whether it then leaves the storage
  * too (a storage that is only memory).
  */
-export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
+const assemble = /*#__PURE__*/ Effect.fnUntraced(function* (
   loads: () => Pick<LoadSession, "loading" | "size">,
   retention: Retention,
-): Effect.fn.Return<CacheShape, never, Scope.Scope | CacheStorage> {
+  storage: Generation.OpenStorage,
+): Effect.fn.Return<CacheShape, never, Scope.Scope> {
   const clock = yield* Clock.Clock
   const scope = yield* Scope.Scope
-  const storage = yield* CacheStorage
-  const random = yield* Random.Random
   const consumers = new Set<(key: string) => boolean>()
   const changed = yield* PubSub.unbounded<string>()
   const batches = yield* PubSub.unbounded<ExpiryBatch>()
-  const shared = { clock, storage, random, consumers, changed, batches, loads, retention }
+  const shared = { clock, storage, consumers, changed, batches, loads, retention }
   const acquire = Effect.fnUntraced(function* (id: string) {
     const child = yield* Scope.fork(scope)
     const service = yield* Generation.open(id, shared).pipe(
@@ -62,7 +61,13 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
   const service = () => MutableRef.get(current).service
   // Delegate when an Effect runs, so one prepared before a rotation still reads the
   // current session. An operation already in progress retains its original one.
+  const mutations: CacheShape["mutations"] = {
+    set: (key, data) => Effect.suspend(() => service().mutations.set(key, data)),
+    update: (key, change) => Effect.suspend(() => service().mutations.update(key, change)),
+    expire: (keys) => Effect.suspend(() => service().mutations.expire(keys)),
+  }
   const cache: CacheShape = {
+    mutations,
     current: service,
     claim: (...args) => Effect.suspend(() => service().claim(...args)),
     peek: (name) => service().peek(name),
@@ -70,12 +75,13 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
     holds: (...args) => Effect.suspend(() => service().holds(...args)),
     snapshot: (...args) => service().snapshot(...args),
     adopt: (...args) => Effect.suspend(() => service().adopt(...args)),
-    revoke: (...args) => Effect.suspend(() => service().revoke(...args)),
-    set: (key, data) => Effect.suspend(() => service().set(key, data)),
-    update: (key, change) => Effect.suspend(() => service().update(key, change)),
+    reserve: (...args) => Effect.suspend(() => service().reserve(...args)),
+    set: (key, data) => Effect.ignore(mutations.set(key, data)),
+    update: (key, change) => Effect.ignore(mutations.update(key, change)),
     invalidate: (key) => Effect.suspend(() => service().invalidate(key)),
     version: (key) => Effect.suspend(() => service().version(key)),
-    expire: (keys) => Effect.suspend(() => service().expire(keys)),
+    expire: (keys) =>
+      mutations.expire(keys).pipe(Effect.orElseSucceed(Option.none), Effect.map(Option.getOrElse(() => []))),
     inspect: Effect.suspend(() => service().inspect ?? Effect.succeed([])),
     dependentsOf: (names) => Effect.suspend(() => service().dependentsOf?.(names) ?? Effect.succeed([...names])),
     // Moved only to another session: two routers over one cache that follow one
@@ -112,4 +118,18 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
   }
   inspections.set(cache, { dependencies: (key) => Effect.suspend(() => service().dependencies(key)) })
   return cache
+})
+
+type Loading = () => Pick<LoadSession, "loading" | "size">
+
+/** Private memory has no text adapter or external storage requirements. */
+export const local = (loads: Loading, idleMillis: number) =>
+  assemble(loads, { idleMillis, forgetsStored: true }, Generation.local)
+
+/** Bind the persistent adapter only when a shared cache was selected. */
+export const make = /*#__PURE__*/ Effect.fnUntraced(function* (loads: Loading, idleMillis: number) {
+  const storage = yield* CacheStorage
+  const random = yield* Random.Random
+  const clock = yield* Clock.Clock
+  return yield* assemble(loads, { idleMillis, forgetsStored: false }, Generation.persistent(storage, clock, random))
 })

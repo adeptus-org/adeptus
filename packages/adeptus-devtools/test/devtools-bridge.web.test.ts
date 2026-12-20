@@ -10,6 +10,7 @@ import { BRIDGE_EVENTS, BRIDGE_PATHS } from "../src/BridgeProtocol"
 import { bridgeHandler, maxBody } from "../src/vite/BridgeHttp"
 import { createBridgeSessions, createBridgeStore, type BridgeSessions } from "../src/vite/BridgeSessions"
 import { connect } from "./support/mcp"
+import { browserContext } from "./support/browserContext"
 
 const { RouterChaos, RouterInspector } = Inspector
 const snapshot = (href: string) => ({
@@ -71,6 +72,44 @@ const call = async (sessions: BridgeSessions, name: string, args: Record<string,
   (await client(sessions)).call(name, args, error)
 
 describe("Vite bridge sessions", () => {
+  it("routes SSE chaos to the selected socket without sending a router rule", async () => {
+    const sessions = createBridgeSessions()
+    const app = browser(sessions)
+    app.hot.send(BRIDGE_EVENTS.snapshot, { tabId: "a", streamId: crypto.randomUUID(), payload: snapshot("/") })
+    const rule = { target: "sse", match: "/api/turns/:id/events" }
+    expect(await call(sessions, "set_chaos_rule", { ...rule, hold: true })).toMatchObject({ tabId: "a" })
+    expect(await call(sessions, "set_chaos_rule", { ...rule, drop: true, failNextReconnect: 502 })).toMatchObject({
+      dropped: 0,
+    })
+    await call(sessions, "set_chaos_rule", { ...rule, drop: true, failNextReconnect: 200 }, true)
+    await call(sessions, "set_chaos_rule", { match: "*", drop: true }, true)
+    expect(app.client.send).not.toHaveBeenCalled()
+  })
+
+  it("round-trips unbounded cache lifetimes through MCP traces and causal chains", async () => {
+    const sessions = createBridgeSessions()
+    const app = browser(sessions)
+    app.connect("catalog", "/")
+    const payload = {
+      _tag: "CacheHit",
+      seq: 1,
+      at: 1,
+      operationId: "read",
+      key: "items",
+      route: "catalog",
+      stale: false,
+      data: [],
+      seed: { query: "items", lifetime: { freshFor: null, usableFor: null } },
+    }
+    app.hot.send(BRIDGE_EVENTS.event, { tabId: "catalog", payload })
+    for (const result of [
+      await call(sessions, "get_trace"),
+      await call(sessions, "get_chain", { operationId: "read" }),
+    ]) {
+      expect(result).toMatchObject({ events: [payload] })
+    }
+  })
+
   it("keeps server timings in both action reports without forwarding form fields from older clients", async () => {
     const sessions = createBridgeSessions()
     const app = browser(sessions)
@@ -313,6 +352,34 @@ describe("Vite bridge sessions", () => {
     expect(navigation).toBe(2)
   })
 
+  it("returns Advisor findings only for the selected tab and marks a stale snapshot", async () => {
+    const sessions = createBridgeSessions()
+    const app = browser(sessions)
+    app.connect("slow", "/orders")
+    browser(sessions).connect("fast", "/")
+    app.hot.send(BRIDGE_EVENTS.event, {
+      tabId: "slow",
+      payload: {
+        _tag: "LoaderEnded",
+        seq: 2,
+        at: 935,
+        route: "orders",
+        key: "orders",
+        millis: 935,
+        outcome: "success",
+      },
+    })
+    await call(sessions, "get_findings", {}, true)
+    expect(await call(sessions, "get_findings", { tabId: "slow", timeoutMillis: 20 })).toMatchObject({
+      tabId: "slow",
+      fresh: false,
+      findings: [
+        { severity: "problem", title: expect.stringContaining("935ms"), targetSeq: 2, targetOrigin: "client" },
+      ],
+    })
+    expect(await call(sessions, "get_findings", { tabId: "fast", timeoutMillis: 20 })).toMatchObject({ findings: [] })
+  })
+
   it("preserves unframed single-tab clients and measures only the latest navigation to commit", async () => {
     const sessions = createBridgeSessions()
     const { hot, client } = browser(sessions)
@@ -376,6 +443,30 @@ describe("Vite bridge sessions", () => {
     expect(store.getRecording().events).toEqual([synthetic])
   })
 
+  it.live("leaves the router uninstrumented in an insecure browser context", () =>
+    Effect.gen(function* () {
+      const { hot } = browser(createBridgeSessions())
+      const on = vi.spyOn(hot, "on")
+      const warnings: string[] = []
+      yield* Effect.gen(function* () {
+        expect((yield* RouterInspector).enabled).toBe(false)
+        expect(document.querySelector("[data-adeptus-devtools]")).toBeNull()
+        expect(on).not.toHaveBeenCalled()
+      }).pipe(
+        Effect.provide(Devtools.layer({ bridge: hot, open: true, webMcp: true })),
+        Effect.provideService(Dom, { document: browserContext(false), base: () => new URL("http://192.168.1.2/") }),
+        Effect.provide(
+          Logger.layer([
+            Logger.make(({ logLevel, message }) => {
+              if (logLevel === "Warn") warnings.push(String(message))
+            }),
+          ]),
+        ),
+      )
+      expect(warnings).toEqual([expect.stringContaining("HTTPS or on localhost")])
+    }),
+  )
+
   it.live("synchronizes a live Lab with MCP rule changes in both directions and unregisters on teardown", () =>
     Effect.gen(function* () {
       const sessions = createBridgeSessions()
@@ -409,11 +500,26 @@ describe("Vite bridge sessions", () => {
             Effect.promise(() => call(sessions, name, args, error))
           yield* ask("set_chaos_rule", { match: "my-route", delayMillis: 100 })
           yield* Effect.promise(() => vi.waitFor(() => expect(root.textContent).toContain("my-route")))
+          yield* ask("set_chaos_rule", { target: "action", match: "reply", fail: "offline" })
+          yield* ask("set_chaos_rule", { target: "invalid", match: "*", hold: true }, true)
+          expect(yield* chaos.rules).toMatchObject([
+            { target: "loader", match: "my-route" },
+            { target: "action", match: "reply" },
+          ])
+          yield* chaos.intercept("loader", "reply", "key")(Effect.void)
+          expect(yield* Effect.flip(chaos.intercept("action", "thread", "reply")(Effect.void))).toMatchObject({
+            target: "action",
+            message: "offline",
+          })
           // The snapshot is asked of the tab, not read from what it last sent.
           yield* chaos.setRule({ id: "local", target: "loader", match: "unseen", delayMillis: 5 })
           expect(yield* ask("get_snapshot")).toMatchObject({
             fresh: true,
-            snapshot: { rules: [{ match: "my-route" }, { match: "unseen" }], pending: null, origin: null },
+            snapshot: {
+              rules: [{ match: "my-route" }, { match: "reply" }, { match: "unseen" }],
+              pending: null,
+              origin: null,
+            },
           })
           yield* chaos.removeRule("local")
           click("Clear all")
@@ -432,7 +538,14 @@ describe("Vite bridge sessions", () => {
           const page = document.createElement("main")
           page.innerHTML = `<h1>Orders</h1><a href="/orders/1">First order</a>
         <label for="email">Email</label><input id="email" type="email" value="private@example.com">
-        <button disabled>Save</button>`
+        <button disabled>Save<span style="display:none">draft</span></button>
+        <button title="Publish"> <span style="display:none">draft</span> </button>
+        <button><svg role="img"><title>Print</title></svg></button>
+        <button><svg><text>Share</text></svg></button>
+        <span hidden id="close-label">Close</span><button aria-labelledby="close-label"></button>
+        <style>.topbar { display: none }</style>
+        <div class="topbar"><button id="threads">Threads</button></div>
+        <div style="visibility:hidden"><button>Changes</button><button style="visibility:visible">Help</button></div>`
           document.body.append(page)
           console.error("Adeptus could not load route orders", new Error("boom"))
           expect(yield* ask("get_console")).toMatchObject({
@@ -445,12 +558,23 @@ describe("Vite bridge sessions", () => {
           expect(outline).toContain(`- link "First order" /orders/1`)
           expect(outline).toContain(`- textbox "Email" [type=email]`)
           expect(outline).toContain(`- button "Save" [disabled]`)
+          expect(outline).toContain(`- button "Publish"`)
+          expect(outline).toContain(`- button "Print"`)
+          expect(outline).toContain(`- button "Share"`)
+          expect(outline).toContain(`- button "Help"`)
+          expect(outline).toContain(`- button "Close"`)
+          expect(outline).not.toMatch(/Threads|Changes|draft/)
+          expect(yield* ask("get_dom", { selector: "#threads" })).toMatchObject({
+            outline: "",
+            nodes: 0,
+            truncated: false,
+          })
           expect(outline).not.toContain("private@example.com")
           expect(yield* ask("get_dom", { selector: "#nowhere" }, true)).toContain("#nowhere")
           page.remove()
         }).pipe(
           Effect.provide(Devtools.layer({ bridge: hot, open: true, channel: false })),
-          Effect.provideService(Dom, { document, base: () => new URL("https://test.local/") }),
+          Effect.provideService(Dom, { document: browserContext(true), base: () => new URL("https://test.local/") }),
         ),
       )
       expect(sessions.listTabs()).toEqual([])
@@ -487,7 +611,7 @@ describe("Vite bridge sessions", () => {
           yield* Effect.promise(() => vi.waitFor(() => expect(warnings).toEqual(["This tab cannot run Back"])))
         }).pipe(
           Effect.provide(Devtools.layer({ bridge: hot, open: true, channel: false })),
-          Effect.provideService(Dom, { document, base: () => new URL("https://test.local/") }),
+          Effect.provideService(Dom, { document: browserContext(true), base: () => new URL("https://test.local/") }),
           Effect.provide(
             Logger.layer([
               Logger.make(({ message }) => {
@@ -526,7 +650,7 @@ describe("Vite bridge sessions", () => {
           expect(document.body.style.cursor).toBe("progress")
         }).pipe(
           Effect.provide(Devtools.layer({ bridge: hot, open: true, channel: false })),
-          Effect.provideService(Dom, { document, base: () => new URL("https://test.local/") }),
+          Effect.provideService(Dom, { document: browserContext(true), base: () => new URL("https://test.local/") }),
         ),
       )
       document.body.style.cursor = ""

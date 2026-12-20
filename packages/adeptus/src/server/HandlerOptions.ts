@@ -68,4 +68,6 @@ export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, Cac
    * stages, read from their spans. For a development server that lets only its own
    * loopback requests ask: the plugin's generated entry sets it with `devtools.actions`. */
   readonly actionTimings?: boolean
+  /** Report query stages only on a private dev host that filters timing requests. */
+  readonly queryTimings?: boolean
 }

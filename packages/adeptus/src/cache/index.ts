@@ -11,11 +11,14 @@
  *   storage or in the storage every tab of the origin shares.
  * - `over(storage)` keeps them in any `CacheStorage`, the port a storage adapter
  *   implements: text by key, and the keys another writer changed. `storage(layer)`
- *   does so over any Effect `KeyValueStore`.
+ *   does so over any Effect `KeyValueStore`. These text adapters provide best-effort
+ *   coordination across writers.
+ * - `atomic(indexedDB(name))` checks revisions and publishes all changes in a
+ *   single transaction across tabs. Use a database dedicated to this cache.
  *
- * Versions, locks, read contracts, expiry and what a read may reuse are the
- * framework's, the same over every storage. The web platform selects its default
- * here. The router core depends only on the `Cache` service.
+ * Text stores acknowledge local mutations. Two sessions can accept the same
+ * revision or overwrite newer bytes. Choose atomic storage when multiple
+ * writers require a single winner. The router depends only on `Cache`.
  */
 import { Duration, Effect, Layer, Queue, Stream } from "effect"
 import type { Scope } from "effect"
@@ -26,7 +29,7 @@ import * as Loads from "../core/loads/Loads"
 import * as Store from "../core/store/Store"
 import * as Memory from "./Memory"
 import { IDLE_MILLIS } from "./session/Collection"
-import type { Retention } from "./session/Inputs"
+import * as Atomic from "./storage/Atomic"
 import * as KeyValue from "./storage/KeyValue"
 import * as InMemory from "./storage/Memory"
 
@@ -35,19 +38,8 @@ export type { CacheKey } from "../core/cache/Cache"
 export { CacheStorage, CacheStorageError } from "../core/cache/CacheStorage"
 export type { CacheStorageShape } from "../core/cache/CacheStorage"
 
-/** A storage of the platform keeps what memory forgets, for the next document. */
-const stored: Retention = { idleMillis: IDLE_MILLIS, forgetsStored: false }
-
-/** The memory cache over the `CacheStorage` provided, and the loads it is read
- * through, keeping what nothing uses as `retention` says. */
-const kept = (retention: Retention): Layer.Layer<Cache, never, CacheStorage | Loads.Loads> =>
-  Layer.effect(
-    Cache,
-    Effect.flatMap(Loads.Loads, (loads) => Memory.make(() => loads.current(), retention)),
-  )
-
 /** A storage that is only memory: what it keeps lasts as long as its Layer, and nobody
- * else writes it. What `memory` keeps behind its memory.
+ * else writes it. Use with `over` for an explicitly shared text store.
  *
  * @since 0.2.0
  * @category Cache
@@ -68,12 +60,15 @@ export const keyValueStorage: Layer.Layer<CacheStorage, never, KeyValueStore.Key
  * @since 0.1.0
  * @category Cache
  */
-export const layer: Layer.Layer<Cache, never, CacheStorage | Loads.Loads> = kept(stored)
+export const layer: Layer.Layer<Cache, never, CacheStorage | Loads.Loads> = /*#__PURE__*/ Layer.effect(
+  Cache,
+  /*#__PURE__*/ Effect.flatMap(Loads.Loads, (loads) => Memory.make(() => loads.current(), IDLE_MILLIS)),
+)
 
 /** The memory cache, kept besides memory in the `CacheStorage` Layer given (the app's
  * own adapter, `keyValueStorage`, `memoryStorage`), and the loads it is read through.
- * What memory forgets stays in the storage; what another writer changed in it, memory
- * lets go of.
+ * Reads validate stored revisions. Concurrent writers can race between
+ * validation and persistence. Use `atomic` for conditional writes across sessions.
  *
  * @example
  * ```ts
@@ -94,7 +89,7 @@ export const over = <E, R>(storage: Layer.Layer<CacheStorage, E, R>): Layer.Laye
   layer.pipe(Layer.provide(storage))
 
 /** The memory cache, kept besides memory over the `KeyValueStore` Layer given, and
- * the loads it is read through. What memory forgets stays in the storage.
+ * the loads it is read through. This text adapter has no cross-session transaction or change stream.
  *
  * @since 0.1.0
  * @category Cache
@@ -105,7 +100,8 @@ export const storage = <E, R>(
 
 /** What is read is kept in memory, for as long as the page or the request lasts, and
  * let go of once nothing has read, loaded, shown or been built from it for
- * `idleTime`: its value and its version leave memory altogether.
+ * `idleTime`. Pending reservations keep revisions, tags and dependency edges
+ * until release, even when collection discards the values.
  *
  * @example
  * ```ts
@@ -120,8 +116,11 @@ export const storage = <E, R>(
  * @category Cache
  */
 export const memoryWith = (options: { readonly idleTime: Duration.Input }): Layer.Layer<Cache, never, Loads.Loads> =>
-  kept({ idleMillis: Duration.toMillis(Duration.fromInputUnsafe(options.idleTime)), forgetsStored: true }).pipe(
-    Layer.provide(memoryStorage),
+  Layer.effect(
+    Cache,
+    Effect.flatMap(Loads.Loads, (loads) =>
+      Memory.local(() => loads.current(), Duration.toMillis(Duration.fromInputUnsafe(options.idleTime))),
+    ),
   )
 
 /** What is read is kept in memory, for as long as the page or the request lasts, and
@@ -167,8 +166,8 @@ const webStorage = (window: Window, area: (window: Window) => Storage): Layer.La
 export const sessionStorageOf = (window: Window): Layer.Layer<Cache, never, Loads.Loads> =>
   over(webStorage(window, (window) => window.sessionStorage))
 
-/** A window's storage of every tab of its origin, which outlives the browser. What
- * another tab writes there, this one's memory lets go of.
+/** The window's shared local storage. Notifications help retire stale
+ * entries. Concurrent writes across tabs are best effort.
  *
  * @since 0.1.0
  * @category Cache
@@ -185,8 +184,8 @@ export const sessionStorage: Layer.Layer<Cache, never, Loads.Loads> = /* @__PURE
   /* @__PURE__ */ Effect.sync(() => sessionStorageOf(globalThis.window)),
 )
 
-/** The page's storage of every tab, which outlives the browser. What another tab
- * writes there, this one's memory lets go of.
+/** Shared local storage with best-effort coordination. Use
+ * `atomic(indexedDB(name))` when tabs must commit conditional writes atomically.
  *
  * @since 0.1.0
  * @category Cache
@@ -204,7 +203,7 @@ export const localStorage: Layer.Layer<Cache, never, Loads.Loads> = /* @__PURE__
 export const make: Effect.Effect<Store.StoreShape, never, Scope.Scope | KeyValueStore.KeyValueStore> =
   /*#__PURE__*/ Effect.gen(function* () {
     const loads = yield* Loads.make
-    const cache = yield* Memory.make(() => loads.current(), stored).pipe(
+    const cache = yield* Memory.make(() => loads.current(), IDLE_MILLIS).pipe(
       Effect.provideServiceEffect(
         CacheStorage,
         Effect.map(KeyValueStore.KeyValueStore, (kvs) => KeyValue.make(kvs)),
@@ -212,3 +211,29 @@ export const make: Effect.Effect<Store.StoreShape, never, Scope.Scope | KeyValue
     )
     return Store.over(cache, loads)
   })
+
+export { indexedDB } from "./storage/IndexedDB"
+export { AtomicStorage, atomicMemory, nextMarker, type AtomicBatch } from "./storage/Atomic"
+
+/**
+ * Reuse eligible answers across sessions with atomic conditional publication.
+ * A rejected batch never updates the session or its subscribers. The backend
+ * reports storage errors separately from conflicts. Use store.mutations.set
+ * or store.mutations.update for a boolean acknowledgement. An accepted
+ * store.mutations.expire returns Some of the matching local keys. A rejected
+ * batch returns None. Publication errors use the Effect error channel.
+ * Custom adapters must apply nextMarker to each key in AtomicBatch.advance inside commit.
+ *
+ * @example
+ * ```ts
+ * import * as Cache from "@adeptus/core/cache"
+ *
+ * export const shared = Cache.atomic(Cache.indexedDB("my-app-cache"))
+ * ```
+ *
+ * @since 0.4.0
+ * @category Cache
+ */
+export const atomic = <E, R>(
+  storage: Layer.Layer<Atomic.AtomicStorage, E, R>,
+): Layer.Layer<Cache, E, R | Loads.Loads> => over(Atomic.adapter.pipe(Layer.provide(storage)))

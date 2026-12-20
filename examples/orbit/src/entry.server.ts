@@ -1,10 +1,9 @@
 import { Effect, Layer } from "effect"
-import { HttpRouter } from "effect/http"
 import { Session } from "@adeptus/core"
 import * as Cache from "@adeptus/core/cache"
 import * as Templates from "@adeptus/core/renderer/template"
-import { DocumentShell, ServerRouter } from "@adeptus/core/server"
-import { mount, mounts, queryRoute } from "@adeptus/core/server/http"
+import { createServerEntry, DocumentShell, ServerRouter } from "@adeptus/core/server"
+import { queryRoute } from "@adeptus/core/server/http"
 import { app } from "./app"
 import { cacheRoutes } from "./cache/server"
 import { attitudeApi, missionApi, passesApi, spectrumApi, thermalApi } from "./data"
@@ -21,17 +20,16 @@ const routes = Layer.mergeAll(
   queryRoute(attitudeApi),
   queryRoute(thermalApi),
   queryRoute(spectrumApi),
-).pipe(
-  HttpRouter.provideRequest(reads.pipe(Layer.provide(silent))),
-  Layer.merge(cacheRoutes()),
-  Layer.merge(traces.route),
+  cacheRoutes(),
+  traces.route,
+  telemetryRoute,
 )
 
-export const { handleRequest, dispose, apiPrefixes } = mounts(
-  mount("/lab-api", HttpRouter.toWebHandler(routes, { disableLogger: true })),
-  // The live telemetry: one feed of Server-Sent Events, on whatever host serves the entry.
-  mount(eventsPath, HttpRouter.toWebHandler(telemetryRoute, { disableLogger: true })),
-)
+export const { handleRequest, dispose, apiPrefixes } = createServerEntry(app, {
+  routes,
+  apiPrefixes: ["/lab-api", eventsPath],
+  requestLayer: () => reads.pipe(Layer.provide(silent)),
+})
 
 export function render(request: Request, template: string) {
   return Effect.runPromise(

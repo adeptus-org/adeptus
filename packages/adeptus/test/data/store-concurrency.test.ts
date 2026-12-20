@@ -80,8 +80,8 @@ it.effect.each(caches)("a defect registering the producer releases its key befor
   }).pipe(Effect.provide(layer)),
 )
 
-// Stops the next version read, after the network has supplied a result and before
-// memory has been updated. Existing read-vs-write tests stop the network itself.
+// Pause the version read at either boundary of a network request. The startup
+// read happens before the loader runs, the landing read under the key lock.
 const gatedStore = Effect.gen(function* () {
   const backing = yield* KeyValueStore.KeyValueStore
   const inside = yield* Deferred.make<void>()
@@ -92,7 +92,7 @@ const gatedStore = Effect.gen(function* () {
     get: (name) =>
       backing.get(name).pipe(
         Effect.tap(() => {
-          if (!armed || name !== "adeptus:version:counter") return Effect.void
+          if (!armed || name !== "adeptus-v3:0::version:counter") return Effect.void
           armed = false
           return Effect.andThen(Deferred.succeed(inside, undefined), Deferred.await(release))
         }),
@@ -109,13 +109,17 @@ const gatedStore = Effect.gen(function* () {
   }
 })
 
-it.effect("a set concurrent with a network commit wins after its version write", () =>
+it.effect.each(["start", "landing"])("a local set wins while a load checks its version at %s", (phase) =>
   persisted(
     Effect.gen(function* () {
       const { store, inside, release, arm } = yield* gatedStore
-      arm()
+      if (phase === "start") arm()
+      const load = Effect.sync(() => {
+        if (phase === "landing") arm()
+        return 1
+      })
       const old = yield* Effect.forkChild(
-        store.read(shared.name, { ...timing, schema: Schema.Number, force: true, load: Effect.succeed(1) }),
+        store.read(shared.name, { ...timing, schema: Schema.Number, force: true, load }),
       )
       yield* Deferred.await(inside)
       const edit = yield* Effect.forkChild(store.set(shared, 2), { startImmediately: true })
@@ -142,7 +146,7 @@ it.effect.each(["set", "update", "expire"] as const)(
             Effect.andThen(
               backing.set(name, value),
               Effect.suspend(() => {
-                if (!armed || name !== "adeptus:version:counter") return Effect.void
+                if (!armed || name !== "adeptus-v3:0::version:counter") return Effect.void
                 armed = false
                 return Effect.andThen(Deferred.succeed(wroteVersion, undefined), Deferred.await(release))
               }),

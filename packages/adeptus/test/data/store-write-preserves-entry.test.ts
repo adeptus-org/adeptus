@@ -27,7 +27,7 @@ it.effect("a write waiting on its version keeps the schema a read installed mean
         get: (name) =>
           backing.get(name).pipe(
             Effect.tap(() => {
-              if (!armed || name !== "adeptus:version:counter") return Effect.void
+              if (!armed || name !== "adeptus-v3:0::version:counter") return Effect.void
               armed = false
               return Effect.andThen(Deferred.succeed(inside, undefined), Deferred.await(release))
             }),
@@ -59,9 +59,7 @@ it.effect("validates shared in-memory data without making it persistent", () =>
       const store = yield* Caches.make
       const route = Route.define({
         id: "memory",
-        key: () => "count",
-        dataSchema: Schema.Number,
-        load: () => Effect.succeed(42),
+        load: { key: () => "count", success: Schema.Number, run: () => Effect.succeed(42) },
       })
       const router = yield* Router.make({ routes: Route.tree([{ path: "/", route }]) }).pipe(
         Store.provide(store),

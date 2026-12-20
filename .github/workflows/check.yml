@@ -53,7 +53,7 @@ jobs:
           if [[ "$REF" != refs/tags/* ]]; then
             if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
               models=true
-            elif git diff --name-only "$BASE" HEAD | grep -qE '^(specs/|tear/|packages/adeptus/src/core/router/|packages/adeptus/src/cache/|scripts/check-models\.mjs$|\.github/workflows/models\.yml$)'; then
+            elif git diff --name-only "$BASE" HEAD | grep -qE '^(specs/|tear/|packages/adeptus/src/core/router/|packages/adeptus/src/cache/|packages/adeptus/src/core/cache/|packages/adeptus/src/core/store/|scripts/check-models\.mjs$|\.github/workflows/models\.yml$)'; then
               models=true
             fi
           fi
@@ -93,6 +93,7 @@ jobs:
           npm run typecheck --prefix examples/infra
       - run: npm run check
       - run: npm run test:memory
+      - run: npm run qa:cache
 
   browser:
     name: Browser tests (${{ matrix.suite }})
@@ -114,8 +115,11 @@ jobs:
       # The Playground's e2e drives Chromium and WebKit, and Firefox outside pull requests.
       - run: npm exec -- playwright install --with-deps chromium webkit ${{ matrix.suite == 'playground' && github.event_name != 'pull_request' && 'firefox' || '' }}
       - if: matrix.suite == 'docs'
+        env:
+          DOCS_ORIGIN: https://adeptus.run
         run: |
           npm run build:docs
+          npm run typecheck --workspace adeptus-website
           npm run qa:docs
       - if: matrix.suite == 'market'
         run: |
@@ -178,6 +182,7 @@ jobs:
       - run: npm ci
       - run: npm exec -- playwright install --with-deps chromium webkit
       - run: npm run qa:package
+      - run: npm run qa:first-site
       - run: npm run pack:release
       - run: npm run qa:starters
       - run: npm run qa:application
@@ -201,7 +206,7 @@ jobs:
       # A pull request runs the oldest supported Node on Linux: the packages job already
       # ran them on the current one. Outside pull requests: the whole matrix.
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"ubuntu-latest","node":22}]' || '[{"os":"ubuntu-latest","node":22},{"os":"ubuntu-latest","node":26},{"os":"macos-latest","node":24},{"os":"windows-latest","node":24}]') }}
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"ubuntu-latest","node":22}]' || '[{"os":"ubuntu-latest","node":22},{"os":"ubuntu-latest","node":"26.15.1"},{"os":"macos-latest","node":24},{"os":"windows-latest","node":24}]') }}
     env:
       ADEPTUS_RELEASE_DIR: dist/release
     steps:

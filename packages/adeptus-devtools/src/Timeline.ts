@@ -154,7 +154,15 @@ const sequences = (list: BoundedLog<TimelineEntry>) =>
   Array.from(list, (e) => e.journalSeq).filter((seq): seq is number => seq !== undefined && seq > 0)
 
 const keyOfEvent = Match.type<Journal.RouterEvent>().pipe(
-  Match.tag("LoaderStarted", "LoaderEnded", "CacheHit", "OptimisticUpdated", "LateEntrySettled", (event) => event.key),
+  Match.tag(
+    "LoaderStarted",
+    "LoaderEnded",
+    "LoadJoined",
+    "CacheHit",
+    "OptimisticUpdated",
+    "LateEntrySettled",
+    (event) => event.key,
+  ),
   Match.tag("KeysExpired", (event) => event.keys[0]),
   Match.orElse(constUndefined),
 )

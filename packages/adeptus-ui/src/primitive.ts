@@ -71,7 +71,7 @@ const partRef = <E extends HTMLElement, CN>(
   part: Part,
   active: Activation,
   author: RefBinding<E, CN> | undefined,
-  commit: (() => void) | undefined,
+  commit: ((element: E) => void) | undefined,
 ): RefBinding<E, CN> => {
   const sdk = bindPartRef({ part, active })
   return Option.match(Option.fromUndefinedOr(author), {
@@ -90,7 +90,7 @@ const partRef = <E extends HTMLElement, CN>(
         definition,
         capture: bound.capture,
         commit: (element) => {
-          commit?.()
+          commit?.(element)
           bound.commit?.(element)
         },
         run: (element, tools, signal) =>
@@ -153,13 +153,31 @@ const mergeAttributes = <E extends HTMLElement, CN>(
     (name) => userAttrs[name] !== undefined,
     (name) => userAttrs[name],
   )
+  // HTML has only one checked attribute. Submit the preview before hydration,
+  // then separate the live value from the SDK's native reset default on commit.
+  const radio = rawCore.type === "radio" && userAttrs.checked === undefined
+  const selected = () => part.store.get().value === part.key
   return {
     ...rawCore,
+    ...(radio ? { checked: selected() } : {}),
     ...userAttrs,
     style: combineStyle(rawCore.style, userAttrs.style),
     class: combineClass(rawCore.class, userAttrs.class),
     on: mergeHandlers(part, userAttrs.on),
-    ref: partRef(part, active, userAttrs.ref, commit),
+    ref: partRef(
+      part,
+      active,
+      userAttrs.ref,
+      radio
+        ? (element) => {
+            commit?.()
+            if (element instanceof HTMLInputElement) {
+              element.checked = selected()
+              element.defaultChecked = rawCore.checked !== undefined
+            }
+          }
+        : commit,
+    ),
   }
 }
 

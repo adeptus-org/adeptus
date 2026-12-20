@@ -35,6 +35,17 @@ const decision = {
   at: epoch + 27,
 } as const
 
+it("shows a shared load separately from a hit on retained data", () => {
+  const event = Journal.LoadJoined.make({
+    route: RouteId.make("reports"),
+    key: Store.DataKey.make("query:reports:{}"),
+    seq: 1,
+    at: epoch,
+  })
+  const { spans } = Trace.collapseSpans([event])
+  expect(spans[0]?.chips.map((chip) => chip.text)).toContain("joined in flight")
+})
+
 it("unions concurrent waits through adoption, ignoring user idle time, server spans and display rounding", () => {
   const wait = { _tag: "RouterPhaseRecorded", phase: "views-queue", seq: 0, navigation } as const
   const events: Array<Journal.RouterEvent> = [

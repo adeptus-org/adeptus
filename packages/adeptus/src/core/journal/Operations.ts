@@ -15,6 +15,7 @@ export interface Operations {
   readonly current: Effect.Effect<Operation | undefined>
   readonly start: Within
   readonly load: (key: DataKey) => Within
+  readonly join: (producer: Operation | undefined) => Within
   readonly resume: (operation: Operation | undefined) => Within
   readonly expiration: (message: object) => Effect.Effect<Operation | undefined>
   readonly refresh: (batch: Batch) => Effect.Effect<During>
@@ -27,6 +28,7 @@ const disabled: Operations = {
   start: identity,
   load: () => identity,
   resume: () => identity,
+  join: () => identity,
   expiration: () => Effect.succeed(undefined),
   refresh: () => untracked,
 }
@@ -75,6 +77,14 @@ const make = /*#__PURE__*/ Effect.fnUntraced(function* (): Effect.fn.Return<Oper
           },
         ),
       ),
+    join: (producer) => (work) =>
+      Effect.gen(function* () {
+        const reader = yield* active
+        const parents = new Set<string>()
+        if (Option.isSome(reader)) parents.add(reader.value.operation.operationId)
+        if (producer && owns(producer)) parents.add(producer.operationId)
+        return yield* ordinary(yield* create([...parents]))(work)
+      }),
     resume: (operation) => Option.match(local(operation), { onNone: () => identity, onSome: ordinary }),
     expiration: (message) => Effect.suspend(() => child(local(operationOf(message)))),
     refresh: makeRefresh(local, create),

@@ -2,10 +2,12 @@ import { Boolean as Bool, Cause, Effect, Exit, Fiber, MutableHashMap, MutableRef
 import { IncompatibleLoadFailure } from "../cache/CacheContract"
 import type { LentLoad } from "../cache/CacheContract"
 import type { Landed } from "../cache/CachePort"
+import type { Intent } from "./Revalidation"
 import { DataKey } from "../Ids"
 
 /** A reader holds the producer it joined even after the key has changed hands. */
 export interface Producer extends LentLoad {
+  readonly intent: Intent
   readonly fiber: Fiber.Fiber<Landed, unknown>
   readonly await: (owner: Option.Option<object>) => Effect.Effect<Landed, unknown>
 }
@@ -26,7 +28,7 @@ interface Active extends Producer {
 
 /** What becomes of a load its last reader stopped waiting for while it ran: `end`
  * ends it, unless a reader is waiting for it again by then. */
-export type Abandon = (end: Effect.Effect<void>) => Effect.Effect<void>
+export type Abandon = (id: number, end: Effect.Effect<void>) => Effect.Effect<void>
 
 /** Only the current producer is indexed. A replaced one points to its exact successor
  * until its last reader leaves, even if that successor has already finished. */
@@ -40,7 +42,8 @@ export const make = (accepting: () => boolean, abandon: Abandon) => {
       Option.filter((active) => active !== producer),
     )
 
-  const install = (key: DataKey, fiber: Producer["fiber"], owner: Option.Option<object>): Producer => {
+  const install = (key: DataKey, fiber: Producer["fiber"], owner: Option.Option<object>, intent: Intent): Producer => {
+    const previous = get(key)
     const successor = MutableRef.make(Option.none<Producer>())
     // The readers awaiting it now, and whether it was ended for want of any.
     const waiting = MutableRef.make(0)
@@ -69,6 +72,9 @@ export const make = (accepting: () => boolean, abandon: Abandon) => {
         })
     const producer: Active = {
       fiber,
+      intent,
+      // A replacement inherits exactly the identity its waiting readers follow.
+      execution: Option.isSome(previous) ? previous.value.execution : Symbol(),
       replace: (next) => {
         MutableRef.set(successor, Option.some(next))
         // Request interruption in the same step as publication. The session's
@@ -83,7 +89,7 @@ export const make = (accepting: () => boolean, abandon: Abandon) => {
           () =>
             Effect.suspend(() =>
               MutableRef.decrementAndGet(waiting) === 0 && fiber.pollUnsafe() === undefined
-                ? abandon(producer.abandon)
+                ? abandon(fiber.id, producer.abandon)
                 : Effect.void,
             ),
         ).pipe(Effect.flatMap(settle(reader))),
@@ -96,7 +102,6 @@ export const make = (accepting: () => boolean, abandon: Abandon) => {
         fiber.interruptUnsafe()
       }),
     }
-    const previous = get(key)
     MutableHashMap.set(current, key, producer)
     fiber.addObserver(() => forget(key, producer))
     // Interrupting the previous producer can itself start another read.

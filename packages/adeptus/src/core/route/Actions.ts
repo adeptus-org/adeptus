@@ -1,5 +1,6 @@
 import { Effect, Predicate, Schema, Option } from "effect"
 import type { Codec } from "../cache/CacheContract"
+import type { ResultContract } from "../ResultContract"
 import type { Values } from "./Schemas"
 import type { Invalidated } from "../query/RouteQuery"
 import type { FormRequestError } from "./FormAction"
@@ -35,10 +36,8 @@ export const formOf = (intent: string, fields: FormFields): FormData => {
 export const contractOf = Symbol("adeptus/FormAction")
 
 /** The shared codecs are also the identity of a native/enhanced form contract. */
-export interface FormContract {
+export interface FormContract extends ResultContract<Codec, Codec> {
   readonly input: Schema.Codec<unknown, ActionFields>
-  readonly success: Codec
-  readonly error: Codec
 }
 export const formContractOf = (spec: {
   readonly [contractOf]?: FormContract
@@ -108,8 +107,9 @@ export const issuesOf = (issues: ReadonlyArray<FieldIssue>, name: string): Reado
  *   query with its arguments (`Route.query(ProjectById, { id })`, that entry), or by
  *   name a tag that routes and queries give their data (`projects`) or a key. What of it is on
  *   screen is loaded again at once, and only that; the rest is loaded again before it
- *   is drawn next. An action without it (or whose `invalidates` throws) loads the whole
- *   screen again, as it cannot say what it changed.
+ *   is drawn next. Omit it to revalidate the screen and the queries read to
+ *   build it. Return [] to skip additional invalidation. An optimistic action
+ *   always reconciles its own key.
  */
 export interface ActionSpec<Params, Data, I, A, E, R, Search = {}> {
   readonly [contractOf]?: FormContract
@@ -124,6 +124,9 @@ export interface ActionSpec<Params, Data, I, A, E, R, Search = {}> {
     readonly url: URL
     readonly intent: string
   }) => Effect.Effect<A, E, R>
+  /** Omit to revalidate the screen and its nested reads after success.
+   * Return targets to expire them and their dependents, or [] to skip
+   * additional invalidation. Optimistic updates reconcile their own key. */
   readonly invalidates?:
     | ((context: {
         readonly input: I

@@ -4,20 +4,35 @@ import type { DataKey, RouteId } from "../Ids"
 import { LoadDefect } from "../errors"
 import { entryKey } from "../query/Key"
 import type { AnyRouteQuery } from "../query/RouteQuery"
-import type { ErasedSpec, LoadContext, QueryContext } from "./Spec"
+import type { Options as LoaderOptions } from "./Loader"
+import type { QueryContext } from "./Spec"
 
 interface Loader {
   readonly _tag: "Effect"
-  readonly load: (context: LoadContext) => Effect.Effect<unknown, unknown, unknown>
+  readonly loader: LoaderOptions
+}
+
+interface Empty {
+  readonly _tag: "Empty"
 }
 
 /** Pick the route's source at declaration, before there is any request to run. */
-export type Source = Loader | { readonly _tag: "Query"; readonly query: (address: QueryContext) => AnyRouteQuery }
+export type Source =
+  | Empty
+  | Loader
+  | { readonly _tag: "Query"; readonly query: (address: QueryContext) => AnyRouteQuery }
 
-export const sourceOf = (spec: ErasedSpec, empty: () => AnyRouteQuery): Source =>
-  Option.match(Option.fromUndefinedOr(spec.load), {
-    onSome: (load): Source => ({ _tag: "Effect", load }),
-    onNone: (): Source => ({ _tag: "Query", query: spec.query ?? empty }),
+export const sourceOf = (
+  loader: LoaderOptions | undefined,
+  query: ((address: QueryContext) => AnyRouteQuery) | undefined,
+): Source =>
+  Option.match(Option.fromUndefinedOr(loader), {
+    onSome: (loader): Source => ({ _tag: "Effect", loader }),
+    onNone: () =>
+      Option.match(Option.fromUndefinedOr(query), {
+        onNone: (): Source => ({ _tag: "Empty" }),
+        onSome: (query): Source => ({ _tag: "Query", query }),
+      }),
   })
 
 interface PreparedQuery {
@@ -28,10 +43,11 @@ interface PreparedQuery {
 
 /** One match owns its description and encoding, including a failed attempt.
  * Neither the route nor a query shared by several matches owns it. */
-export type Prepared = Result.Result<Loader | PreparedQuery, LoadDefect>
+export type Prepared = Result.Result<Empty | Loader | PreparedQuery, LoadDefect>
 
 export const prepare = (source: Source, address: QueryContext, routeId: RouteId): Effect.Effect<Prepared> =>
   Match.valueTags(source, {
+    Empty: (empty) => Effect.succeed(Result.succeed(empty)),
     Effect: (loader) => Effect.succeed(Result.succeed(loader)),
     Query: ({ query }) =>
       Effect.try({ try: () => query(address), catch: identity }).pipe(

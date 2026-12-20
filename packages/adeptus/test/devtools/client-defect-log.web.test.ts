@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 // A loader that dies while the browser navigates is a bug: the screen says the page
 // failed, and the browser's log says which route and why, with the whole cause.
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
-import { Route } from "../../src"
+import { Inspector, Route } from "../../src"
 import * as Navigation from "../../src/navigation"
 import { start, WebRouter } from "../../src/web"
 import { DevDefects } from "../../src/web/advanced"
@@ -46,6 +46,28 @@ it("logs a loader's defect with its route and cause, once", async () => {
     expect(report).toContain("reading 'price'")
     expect(logged.filter((line) => line.includes("could not load route broken"))).toHaveLength(1)
   } finally {
+    await running.dispose()
+  }
+})
+
+it("keeps Chaos Lab failures on the error screen without opening Vite's overlay", async () => {
+  const chaos = await Effect.runPromise(Inspector.makeChaos)
+  await Effect.runPromise(chaos.setRule({ id: "down", target: "loader", match: "broken", fail: "thread down" }))
+  const running = await start(app, {
+    root: document.createElement("main"),
+    navigation: Navigation.layerMemory("https://app.test/"),
+    devtools: Layer.succeed(Inspector.RouterChaos, chaos),
+  })
+  const send = vi.fn()
+  const stop = DevDefects.forward(running, { send })
+  try {
+    await running.navigate("/broken").catch(() => undefined)
+    await expect.poll(() => running.snapshot().screen._tag).toBe("Failed")
+    await running.navigate("/")
+    expect(running.snapshot().screen.href).toBe("/")
+    expect(send).not.toHaveBeenCalled()
+  } finally {
+    stop()
     await running.dispose()
   }
 })

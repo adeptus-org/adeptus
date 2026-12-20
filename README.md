@@ -13,7 +13,7 @@ Define each page once: its URL, typed data loader, and HTML view. On a direct vi
 ## Why Adeptus
 
 - **Typed end to end.** Route params, links (`page.href`), loaders, queries, and actions are type-checked from the same page definition.
-- **Explicit server-to-browser boundary.** Only data declared in `dataSchema` is serialized for hydration; server services and secrets stay on the server by default.
+- **Explicit server-to-browser boundary.** A query or SSR loader declares which data and errors can reach the browser during hydration.
 - **Static, SSR, streaming, or SPA.** Built on Web Standards, so the same app targets zero-JS static sites, Node.js, Cloudflare Workers, or any Fetch runtime (such as Bun or Deno) with one Vite plugin.
 - **No UI framework required.** Ships its own template renderer and optional headless controls (`@adeptus/ui`) instead of React. The browser runs Effect and the router: a starter app's client is about 150 KB of gzipped JavaScript.
 - **Testable without a browser.** `Testing.router` and `Testing.server` from `@adeptus/core/testing` run an app's router and server in memory, on Effect's `TestClock`.
@@ -30,7 +30,7 @@ npm install
 npm run dev
 ```
 
-> Requires Node.js 22.18+, 24.11+ or 26 with npm (the `cloudflare` template follows the `cf` CLI: 22.23+, 24.22+ or 26.12+). For other Fetch runtimes (such as Bun or Deno), see the [`fetch` adapter](packages/adeptus/README.md#one-vite-plugin).
+> Requires Node.js 22.18+, 24.11+ or 26.15.1+ with npm (the `cloudflare` template requires 22.23+, 24.22+ or 26.15.1+). For other Fetch runtimes (such as Bun or Deno), see the [`fetch` adapter](packages/adeptus/README.md#one-vite-plugin).
 
 Open the URL printed by Vite and click **Calima**. Reload the page with JavaScript disabled. You still get **Notes for Calima** and a working **All trails** link.
 
@@ -41,16 +41,19 @@ Open `src/app.ts` in your new project to start editing. The starter already wire
 Replace `src/app.ts` with this minimal two-page app:
 
 ```ts
-import { Effect, Schema } from "effect"
+import { Effect, Match, Schema } from "effect"
 import { App, Page } from "@adeptus/core/web"
 
 const trail = Page.define({
   path: "/trails/:name",
   params: { name: Schema.String },
-  load: ({ params }) => Effect.succeed("Notes for " + params.name),
+  load: { success: Schema.String, run: ({ params }) => Effect.succeed("Notes for " + params.name) },
   ssr: true,
-  dataSchema: Schema.String,
-  head: (page) => ({ title: page.data }),
+  head: (page) =>
+    Match.valueTags(page, {
+      Ready: ({ data }) => ({ title: data }),
+      Failed: () => ({}),
+    }),
   view: (page, { el }) => el("article", {}, el("h1", {}, page.data), el("a", { href: "/" }, "All trails")),
 })
 
@@ -64,8 +67,9 @@ export const app = App.define({ pages: [home, trail] })
 
 What this gives you out of the box:
 
-- **Type-safe links:** Change `"Calima"` to `"Dapa"` and TypeScript validates the params passed to `page.href`; the loader result feeds both the heading and `<title>`.
-- **Safe hydration:** `dataSchema` defines the exact payload the server is allowed to send to the browser.
+- **Type-safe links:** Change `"Calima"` to `"Dapa"` and TypeScript validates the params passed to `page.href`.
+- **Page titles:** One `head` callback handles `Ready` with `data` and `Failed` with `error` (`LoadError<E>`). Both share `params`, `search`, `url`, `href` and `under`. Return `{}` on failure to keep the generic failure title, or use `head: () => ({ title: "Trails" })` for the same title in both states.
+- **Safe hydration:** `load.success` describes the public result. For a fallible SSR loader, `load.error` describes its public failures.
 - **Per-request server services:** Keep databases, tokens, and write operations in server layers (see the [server guide](packages/adeptus/README.md#add-server-services-when-a-page-needs-them)).
 
 ## Choose a template
@@ -85,14 +89,17 @@ Every template includes `npm run typecheck`, `npm test` and `npm run preview`. I
 
 Each package ships a guide matching the installed version in `node_modules/@adeptus/*/AGENTS.md`. `@adeptus/core` and `@adeptus/ui` also ship [Agent Skills](https://agentskills.io) in `node_modules/@adeptus/*/skills/`:
 
-| Skill               | Use it when                                                                                       |
-| ------------------- | ------------------------------------------------------------------------------------------------- |
-| `adeptus-core`      | Adding pages, routes, queries, links, navigation policy or components                             |
-| `adeptus-fullstack` | Adding server rendering, server services, form actions or HTTP queries                            |
-| `adeptus-verify`    | Testing an app with `@adeptus/core/testing`, or inspecting a running app through the DevTools MCP |
-| `adeptus-ui`        | Composing `@adeptus/ui` controls                                                                  |
+| Skill                  | Use it when                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------- |
+| `adeptus-core`         | Adding pages, routes, queries, links, navigation policy or components                             |
+| `adeptus-routing`      | Choosing URL state, layouts, links and navigation behavior                                        |
+| `adeptus-data`         | Planning reads, cache reuse, refresh and invalidation                                             |
+| `adeptus-interactions` | Sharing UI state and managing browser widgets                                                     |
+| `adeptus-fullstack`    | Adding server rendering, server services, form actions or HTTP queries                            |
+| `adeptus-verify`       | Testing an app with `@adeptus/core/testing`, or inspecting a running app through the DevTools MCP |
+| `adeptus-ui`           | Composing `@adeptus/ui` controls                                                                  |
 
-Projects created with `create-adeptus` include an `AGENTS.md` that points to them, a `CLAUDE.md` that imports it, and, for the `app` and `spa` templates, a `.mcp.json` that registers the DevTools MCP endpoint of `npm run dev`. Run `npx skills sync -y` in your project to link the installed skills into `.agents/skills/` and `.claude/skills/`. To install them from this repository instead, run `npx skills add adeptus-org/adeptus`.
+Projects created with `create-adeptus` include an `AGENTS.md` that points to them, a `CLAUDE.md` that imports it, and, for the `app` and `spa` templates, a `.mcp.json` that registers the DevTools MCP endpoint of `npm run dev`. The starter links installed Adeptus skills into `.agents/skills/` and `.claude/skills/` during npm prepare. In existing projects or after skipping install scripts, run `npx adeptus init` once from the project root. To install them from this repository instead, run `npx skills add adeptus-org/adeptus`.
 
 ## Packages
 

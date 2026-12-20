@@ -1,5 +1,4 @@
-// The memory cache lets go of what nothing uses: memory alone keeps nothing for a
-// later document, so the value and its version leave the storage under memory too.
+// Only an explicitly shared adapter keeps a second copy after collection.
 import { Effect, Layer, Schema } from "effect"
 import type { Duration } from "effect"
 import { KeyValueStore } from "effect/persistence"
@@ -28,12 +27,14 @@ const storedAfter = (retention: Retention) =>
   Effect.gen(function* () {
     const kvs = yield* KeyValueStore.KeyValueStore
     const loads = yield* Loads.make
-    const cache = yield* Memory.make(() => loads.current(), retention).pipe(
-      Effect.provideServiceEffect(
-        CacheStorage,
-        Effect.map(KeyValueStore.KeyValueStore, (kvs) => KeyValue.make(kvs)),
-      ),
-    )
+    const cache = retention.forgetsStored
+      ? yield* Memory.local(() => loads.current(), retention.idleMillis)
+      : yield* Memory.make(() => loads.current(), retention.idleMillis).pipe(
+          Effect.provideServiceEffect(
+            CacheStorage,
+            Effect.map(KeyValueStore.KeyValueStore, (kvs) => KeyValue.make(kvs)),
+          ),
+        )
     const Entry = entry({ fetches: 0 })
     yield* Entry.get({}).pipe(Effect.provide(Store.context(Store.over(cache, loads))))
     const read = yield* kvs.size
@@ -41,10 +42,10 @@ const storedAfter = (retention: Retention) =>
     return { read, idle: yield* kvs.size }
   }).pipe(Effect.provide(KeyValueStore.layerMemory))
 
-it.effect("over a storage that is only memory, an idle entry leaves the storage too", () =>
+it.effect("private memory never writes a second copy to text storage", () =>
   Effect.gen(function* () {
     const { read, idle } = yield* storedAfter({ idleMillis: 60_000, forgetsStored: true })
-    expect(read).toBeGreaterThan(0)
+    expect(read).toBe(0)
     expect(idle).toBe(0)
   }),
 )
@@ -52,6 +53,7 @@ it.effect("over a storage that is only memory, an idle entry leaves the storage 
 it.effect("over a storage of the platform, an idle entry stays in the storage for the next document", () =>
   Effect.gen(function* () {
     const { read, idle } = yield* storedAfter({ idleMillis: 60_000, forgetsStored: false })
+    expect(read).toBeGreaterThan(0)
     expect(idle).toBe(read)
   }),
 )

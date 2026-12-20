@@ -1,34 +1,47 @@
-import { Boolean as Bool, Clock, Context, Effect, Fiber, Match, Option, Result, Scope } from "effect"
-import { constFalse, constTrue } from "effect/Function"
+import {
+  Array as Arr,
+  Boolean as Bool,
+  Clock,
+  Context,
+  Effect,
+  Fiber,
+  Match,
+  Option,
+  Record,
+  Result,
+  Scope,
+} from "effect"
+import { constTrue } from "effect/Function"
 import { Navigation } from "../../Navigation"
 import type { DataKey, ScreenId } from "../../Ids"
 import { showPending, showRead } from "../../query/PublishedResource"
-import { allowsNoStore } from "../../query/RouteQuery"
+import { allowsNoStore, type AnyRouteQuery } from "../../query/RouteQuery"
 import { prepareResources, preparedFor } from "./ResourcePlan"
 import { fromPorts } from "../../store/Store"
 import { remainingAt, spent } from "../../store/Store"
 import type { CacheRead, Lifetime } from "../../store/Store"
 import { address, dataKeyOf } from "../reads/Addresses"
+import { keepShown } from "../Background"
 import { resourceAnswer } from "../screen/Failures"
 import { isFresh, loadedAgain, pageOf, partAt, shownAs, showsReady, withPart } from "../screen/Parts"
-import { bindingPlan, sameRead } from "./ResourceBindings"
-import type { Binding, BindingUpdate } from "./ResourceBindings"
+import { bindingPlan } from "./ResourceBindings"
+import type { Binding } from "./ResourceBindings"
 import type { ResourceRead } from "./ResourceReads"
 import type { Changed } from "../screen/Screens"
 import { Arrival, missing } from "../firstscreen/Arrival"
 import { layoutsOf } from "../screen/State"
 import type { Found, LayoutScreen, LoadErrorData, Part, ReadyData, ResourceShown } from "../screen/State"
-import * as RefreshReads from "./RefreshReads"
-import type { Owner } from "../session/Owners"
+
 import type { Started } from "./ResourceStart"
 import type { HeldAnswer } from "./ResourceSources"
 
 import { EngineConfig } from "../Config"
 import { ScreenState } from "../screen/Screens"
+import type { Update } from "../session/Owners"
 import { Owners } from "../session/Owners"
 import { ResourceReading } from "./ResourceReads"
 import { ResourceSources } from "./ResourceSources"
-import { RefreshesUnderway } from "./Refreshes"
+import { Rebinding, RefreshPolicy, type RefreshRead } from "./Refreshes"
 import { ShippedAnswers } from "../firstscreen/Shipped"
 import { drawnThenRetained, EntryHistory } from "../history/EntryRetention"
 import { PendingChanges } from "../actions/PendingChanges"
@@ -40,8 +53,8 @@ import * as Wiring from "../../effect/Wiring"
 
 /** What the history entry kept of a resource's key, as memory would hold it: stale,
  * drawn until its load ends. */
-const keptOf = (early: Started, key: string): Option.Option<HeldAnswer> =>
-  Option.map(Option.fromUndefinedOr(early.kept.get(key)), (data) => ({
+const keptOf = (values: ReadonlyMap<string, unknown>, key: string): Option.Option<HeldAnswer> =>
+  Option.map(Option.fromUndefinedOr(values.get(key)), (data) => ({
     data,
     stale: true,
     lifetime: { freshFor: 0, usableFor: null } satisfies Lifetime,
@@ -80,6 +93,18 @@ export interface ReadyInput {
   readonly early: Started
 }
 
+/** The readers of a mounted key are known before dispatch. The result goes
+ * straight to these targets, never to a reader that arrives later. */
+export interface LevelRefresh {
+  readonly key: DataKey
+  readonly prepare: Effect.Effect<PreparedRefresh, never, Scope.Scope>
+}
+
+export interface PreparedRefresh {
+  readonly read: Effect.Effect<CacheRead, LoadErrorData>
+  readonly draw: (answer: CacheRead) => Effect.Effect<void>
+}
+
 /** A screen's resources, as every piece that binds, loads or draws them again uses them. */
 export interface Resources {
   /** A level's resources, bound to the match that will be mounted. */
@@ -96,17 +121,6 @@ export interface Resources {
     url: URL,
     given: ReadyInput,
   ) => Effect.Effect<{ readonly screen: ReadyData; readonly start: Effect.Effect<void> }>
-  /** How a mounted match's resources are bound again from new data: the keys it reads
-   * are retained while the scope lasts. */
-  readonly planBindings: (
-    owner: Owner,
-    url: URL,
-    page: Option.Option<ScreenId>,
-    data: unknown,
-    force: (key: string) => boolean,
-  ) => Effect.Effect<BindingUpdate, never, Scope.Scope>
-  /** Runs loads behind the screen on display. */
-  readonly startJobs: (jobs: ReadonlyArray<Effect.Effect<void>>) => Effect.Effect<void>
   /** Binds a part's resources again from new data, in the part as it is now, while it
    * still shows what it showed when asked and `current` holds. */
   readonly reconcile: (
@@ -114,16 +128,17 @@ export interface Resources {
     url: URL,
     page: Option.Option<ScreenId>,
     data: unknown,
-    current: () => boolean,
+    update: Update,
   ) => Effect.Effect<void>
   /** A part's data replaced in place, its resources bound again from it: if the part
    * still shows what it showed when asked. */
   readonly redraw: (part: Part, url: URL, page: Option.Option<ScreenId>, data: unknown) => Effect.Effect<void>
   /** Loads again the mounted bindings of the keys it includes, as part of a refresh. */
-  readonly refreshResources: (
-    includes: (key: DataKey) => boolean,
+  readonly refreshBindings: (
+    levels: ReadonlyArray<LevelRefresh>,
+    includes: (key: DataKey, read: ResourceRead) => boolean,
     force: boolean,
-    refresh: RefreshReads.RefreshRead,
+    refresh: RefreshRead,
   ) => Effect.Effect<void>
   /** Loads the mounted bindings of a resource's key again (`router.retryResource`). */
   readonly retryResource: (key: string) => Effect.Effect<void>
@@ -132,7 +147,6 @@ export interface Resources {
 /** A screen's resources: bound to the match that mounts them, delivered to the part
  * of the screen that still shows them, and bound again when that data changes. */
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
-  const newRefresh = yield* RefreshReads.make
   const backend = yield* Navigation
   const store = yield* fromPorts
   const clock = yield* Clock.Clock
@@ -142,7 +156,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { mountOwner, liveOwner } = yield* Owners
   const { retainedRead } = yield* ResourceReading
   const { readResource, reserved, onceHeld, heldFrom, streamed } = yield* ResourceSources
-  const { latestFor } = yield* RefreshesUnderway
+  const { start: newRefresh } = yield* RefreshPolicy
   const prepare = prepareResources(delivers, retainedRead)
   const {
     bindShipped,
@@ -150,7 +164,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     blocksPrevious,
     first: { onceOf, answersFirstRead, wasShipped },
   } = yield* ShippedAnswers
-  const { persistData, persistResource } = yield* EntryHistory
+  const { persistData, persistResource, resourcesFromEntry } = yield* EntryHistory
   const { shownOver } = yield* PendingChanges
 
   /** A level's resources, bound to the match that will be mounted: what each shows
@@ -169,7 +183,11 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       onSome: Effect.succeed,
       onNone: () => prepare(found, url, data, early.keys),
     })
-    const bound = plan.reads.map(({ name, read }): BoundResource => {
+    const snapshots =
+      Option.isSome(page) && Option.isNone(early.afterAction)
+        ? yield* resourcesFromEntry(found, url, early.entryState, plan)
+        : new Map<string, unknown>()
+    const bound = plan.reads.map(({ name, read, started }) => {
       owner.resources.set(name, read)
       const at = clock.currentTimeMillisUnsafe()
       const privatePending = allowsNoStore(read.asked) && Option.isSome(reserved(read, early.initialReads))
@@ -178,10 +196,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         (held) => !privatePending || !blocksPrevious(read.key, read.asked, held.data),
       )
       const held = Option.filter(
-        Option.orElse(present, () => Option.filter(keptOf(early, read.key), () => !privatePending)),
+        Option.orElse(present, () => Option.filter(keptOf(snapshots, read.key), () => !privatePending)),
         () => Option.isNone(early.afterAction) && Option.isNone(read.keyError),
       )
-      if (Option.isSome(held) && !early.loads.has(read.key)) {
+      if (Option.isSome(held) && started === undefined) {
         const source = Match.value(present).pipe(
           Match.tag("None", () => "history" as const),
           Match.when(
@@ -192,28 +210,43 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         )
         heldFrom(name, read, source, held.value.stale)
       }
-      return { name, read, at, held, fromHistory: Option.isNone(present) && Option.isSome(held) }
+      return {
+        name,
+        read,
+        at,
+        held,
+        fromHistory: Option.isNone(present) && Option.isSome(held),
+        started: Option.fromUndefinedOr(started),
+      }
     })
     const loads = bound
       .filter(
         ({ read, held, fromHistory }) =>
+          !early.revalidations.has(read.key) &&
           !isFresh(held) &&
           (fromHistory || !Option.exists(held, ({ data }) => answersFirstRead(read.key, read.asked, data))),
       )
-      .map(({ name, read, held }) => {
-        const started = Option.fromUndefinedOr(early.loads.get(read.key))
+      .map(({ name, read, held, started }) => {
         const stale = Option.isSome(held) && Option.isNone(started)
         const binding = { found, url, page, name, read }
-        const waiting = Option.map(reserved(read, early.initialReads), () => {
-          const bound = () =>
-            sameRead(owner.resources.get(name), read) && Option.isSome(partAt(now().screen, found, page))
-          return streamed(name, read, bindShipped(read.key, read.asked, found.route.id, bound))
+        const waiting = Option.map(reserved(read, early.initialReads), (refresh) => {
+          const bound = () => owner.resources.get(name) === read && Option.isSome(partAt(now().screen, found, page))
+          const fallback = (waiting: (query: AnyRouteQuery) => boolean) =>
+            Effect.suspend(() =>
+              refreshBindings(
+                [],
+                (key, candidate) => key === read.key && waiting(candidate.asked),
+                stale && !isFresh(store.peek(read.key)),
+                refresh,
+              ),
+            )
+          return streamed(name, read, bindShipped(read.key, read.asked, found.route.id, bound, fallback))
         })
         return loadResource(binding, {
           wait: Option.getOrElse(waiting, () => Effect.succeed(missing)),
           force: (firstAnswer) => stale && !firstAnswer && !isFresh(store.peek(read.key)),
-          started,
-          refresh: Option.orElse(Option.fromUndefinedOr(early.revalidations.get(read.key)), () => early.initialReads),
+          started: Option.map(started, (fiber) => Fiber.join(fiber)),
+          refresh: early.initialReads,
         })
       })
     return {
@@ -285,16 +318,14 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     plan: {
       readonly wait: Effect.Effect<Arrival>
       readonly force: (firstAnswer: boolean) => boolean
-      readonly started: Option.Option<Fiber.Fiber<CacheRead, LoadErrorData>>
-      readonly refresh: Option.Option<RefreshReads.RefreshRead>
+      readonly started: Option.Option<Effect.Effect<CacheRead, LoadErrorData>>
+      readonly refresh: Option.Option<RefreshRead>
     },
   ) => Effect.Effect<void> = Effect.fn("Router.loadResource")(function* (binding, plan) {
     const { found, url, page, name, read } = binding
     const { started, refresh } = plan
     /** Whether this read is still the one its match binds, and no newer refresh took it. */
-    const current = () =>
-      !Option.exists(refresh, (refresh) => !refresh.current(read.key)) &&
-      Option.exists(liveOwner(found), (owner) => sameRead(owner.resources.get(name), read))
+    const current = () => Option.exists(liveOwner(found), (owner) => owner.resources.get(name) === read)
     /** Whether, besides, the screen still shows the part it belongs to. */
     const bound = () => current() && Option.isSome(partAt(now().screen, found, page))
     if (!bound()) return
@@ -338,20 +369,16 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     const answered = () =>
       Effect.flatMap(
         Effect.result(
-          Option.match(
-            Option.filter(started, () => !force),
-            {
-              onSome: (early) => resourceAnswer(Fiber.join(early), found.route.id, read.asked.source.definition),
-              onNone: () => {
-                const job = readResource(name, read, force, false)
-                return Option.match(refresh, {
-                  onSome: (refresh) =>
-                    resourceAnswer(refresh.read(read.key, job), found.route.id, read.asked.source.definition),
-                  onNone: () => job,
-                })
-              },
+          Option.match(started, {
+            onSome: (early) => resourceAnswer(early, found.route.id, read.asked.source.definition),
+            onNone: () => {
+              const job = readResource(name, read, force, false)
+              return Option.match(refresh, {
+                onSome: (refresh) => resourceAnswer(refresh.read(job), found.route.id, read.asked.source.definition),
+                onNone: () => job,
+              })
             },
-          ),
+          }),
         ),
         Result.match({
           onFailure: (error) => deliver({ _tag: "Failed", error }),
@@ -359,7 +386,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
             Effect.andThen(
               drawnThenRetained(answer, deliver({ _tag: "Ready", value: answer.data }), persistTo(answer)),
               Effect.when(
-                Effect.suspend(() => reloadResource(binding, true, Option.none())),
+                Effect.suspend(() => readGroup([binding], true, Option.none())),
                 Effect.succeed(!firstAnswer && loadedAgain[answer.source] && !force),
               ),
             ),
@@ -368,8 +395,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     yield* Arrival.match(shipped, {
       Failed: ({ error }) => deliver({ _tag: "Failed", error }),
       Missing: answered,
-      // Its invalidation schedules a single refresh for all bindings of this key.
-      Expired: () => Effect.void,
+      // An invalidation or an omitted frame schedules one read for the mounted key.
+      Scheduled: () => Effect.void,
       Adopted: answered,
       Once: ({ value }) =>
         Effect.andThen(
@@ -408,28 +435,60 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     })
   })
 
-  /** Subsequent reads never consume a first-screen answer. A forced read
-   * supersedes any pending frame before the shared refresh starts. */
-  const reloadResource = (binding: Binding, force: boolean, refresh: Option.Option<RefreshReads.RefreshRead>) =>
-    loadResource(binding, {
-      wait: Bool.match(force, {
-        onTrue: () => Effect.as(supersede(binding.read.key, binding.read.asked), missing),
-        onFalse: () => Effect.succeed(missing),
-      }),
-      force: () => force,
-      started: Option.none(),
-      refresh,
+  /** One execution, projected onto the bindings present at dispatch. A later
+   * binding has to read through the store under its own policy. */
+  const dispatch = (
+    key: DataKey,
+    job: Effect.Effect<CacheRead, LoadErrorData>,
+    targets: ReadonlyArray<Binding>,
+    force: boolean,
+    refresh: Option.Option<RefreshRead>,
+    draw?: (answer: CacheRead) => Effect.Effect<void>,
+  ) => {
+    const run = Effect.gen(function* () {
+      const first = Arr.head(targets)
+      if (force && Option.isSome(first)) yield* supersede(key, first.value.read.asked)
+      const result = yield* Effect.result(
+        Option.match(refresh, {
+          onNone: () => job,
+          onSome: (shared) => shared.read(job),
+        }),
+      )
+      const answer = Effect.fromResult(result)
+      yield* startJobs(
+        targets.map((binding) =>
+          loadResource(binding, {
+            wait: Effect.succeed(missing),
+            force: () => force,
+            started: Option.some(answer),
+            refresh,
+          }),
+        ),
+      )
+      if (draw) yield* keepShown(Effect.flatMap(answer, draw))
     })
+    return Option.match(refresh, { onNone: () => run, onSome: (shared) => shared.during(key)(run) })
+  }
 
-  /** Bound again during a refresh of its part: that refresh's read, forced as it is. */
-  const rebound = (binding: Binding, force: boolean) => {
-    const refresh = latestFor(binding.found)
-    return reloadResource(
-      binding,
-      force || Option.exists(refresh, (one) => one.force),
+  const readGroup = (targets: Arr.NonEmptyArray<Binding>, force: boolean, refresh: Option.Option<RefreshRead>) => {
+    const { name, read } = targets[0]
+    return dispatch(read.key, readResource(name, read, force, false), targets, force, refresh)
+  }
+
+  /** A newly bound key belongs to the refresh that supplied its arguments,
+   * even when a previous visit left a fresh answer in memory. */
+  const rebound = Effect.fnUntraced(function* (targets: Arr.NonEmptyArray<Binding>) {
+    const { read } = targets[0]
+    const refresh = Option.fromUndefinedOr(yield* Rebinding)
+    const force = Option.exists(refresh, (one) => one.force)
+    const held = store.peek(read.key)
+    if (!force && isFresh(held) && Option.isNone(read.keyError)) return
+    return yield* readGroup(
+      targets,
+      force || Option.isSome(held),
       Option.map(refresh, (one) => one.read),
     )
-  }
+  })
   const planBindings = bindingPlan({
     store,
     prepare,
@@ -439,7 +498,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const startJobs = (jobs: ReadonlyArray<Effect.Effect<void>>) =>
     Effect.forEach(jobs, (job) => behindScreen(job), { discard: true })
 
-  const reconcile = Effect.fn("Router.reconcileResources")(function* (
+  const publishLevel = Effect.fn("Router.reconcileResources")(function* (
     part: Part,
     url: URL,
     page: Option.Option<ScreenId>,
@@ -449,7 +508,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     const owner = liveOwner(part)
     if (Option.isNone(owner)) return
     const mounted = owner.value
-    const binding = yield* planBindings(mounted, url, page, data, constFalse)
+    const binding = yield* planBindings(mounted, url, page, data)
     yield* modify(({ screen }): Changed<ReadonlyArray<Effect.Effect<void>>> => {
       // The part as it is now, while it is still the one this read was for.
       const current = Option.filter(
@@ -480,12 +539,23 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     }, startJobs)
   }, Effect.scoped)
 
-  /** Retry just the mounted bindings for this resource key. The jobs belong to
-   * their screen and use the store's shared fetch even across layouts. */
-  const refreshResources = Effect.fnUntraced(function* (
-    includes: (key: DataKey) => boolean,
+  // Store notifications and direct reads share the same mounted publication.
+  const reconcile: Resources["reconcile"] = Effect.fnUntraced(function* (part, url, page, data, update) {
+    const live = liveOwner(part)
+    if (Option.isNone(live)) return
+    const owner = live.value
+    yield* owner.publication.apply(update, behindScreen, (valid, policy) => {
+      const displayed = partAt(now().screen, owner.found, page)
+      if (Option.isNone(displayed) || Object.is(displayed.value.data, data)) return Effect.void
+      return publishLevel(displayed.value, url, page, data, valid).pipe(Effect.provideService(Rebinding, policy))
+    })
+  })
+
+  const refreshBindings = Effect.fnUntraced(function* (
+    levels: ReadonlyArray<LevelRefresh>,
+    includes: (key: DataKey, read: ResourceRead) => boolean,
     force: boolean,
-    refresh: RefreshReads.RefreshRead,
+    refresh: RefreshRead,
   ) {
     const screen = now().screen
     const url = new URL(screen.href, yield* backend.currentUrl)
@@ -493,33 +563,86 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     const collect = (part: Part, page: Option.Option<ScreenId>): ReadonlyArray<Binding> =>
       Option.toArray(liveOwner(part)).flatMap((owner) =>
         Array.from(owner.resources)
-          .filter(([, read]) => delivers && includes(read.key))
-          .map(([name, read]) => ({ found: owner.found, url, page, name, read })),
+          .filter(([, read]) => delivers && includes(read.key, read))
+          .map(([name, prior]) => {
+            // Only a mounted binding can change hands. Its object identity
+            // retires older deliveries without revoking future uses of the key.
+            const read = { ...prior }
+            owner.resources.set(name, read)
+            return { found: owner.found, url, page, name, read }
+          }),
       )
     const bindings = [
       ...layoutsOf(screen).flatMap((layout) => collect(layout, Option.none())),
       ...Option.toArray(pageOf(screen)).flatMap((page) => collect(page, Option.some(page.screenId))),
     ]
-    yield* startJobs(
-      bindings.map((binding) =>
-        reloadResource(binding, force, Option.some(refresh)).pipe(refresh.during(binding.read.key)),
-      ),
+    const resources = Arr.groupBy(bindings, ({ read }) => read.key)
+    const onlyResources = Object.values(resources).filter(
+      ([binding]) => !levels.some(({ key }) => key === binding.read.key),
+    )
+    // The first owner that still needs a group launches it for all current
+    // aliases. Share only the decision to launch, never a completed value.
+    const mounted = ({ found, name, read }: Binding) =>
+      Option.exists(liveOwner(found), (owner) => owner.resources.get(name) === read)
+    const groups = yield* Effect.forEach(onlyResources, (targets) =>
+      Effect.gen(function* () {
+        const launch = yield* Effect.cached(
+          Effect.suspend(() => {
+            const remaining = targets.filter(mounted)
+            if (!Arr.isArrayNonEmpty(remaining)) return Effect.void
+            return Effect.asVoid(behindScreen(readGroup(remaining, force, Option.some(refresh))))
+          }),
+        )
+        return { targets, launch }
+      }),
+    )
+    const ready = (includesOwner: (key: DataKey) => boolean) =>
+      Effect.suspend(() => {
+        if (now().screen.screenId !== screen.screenId) return Effect.void
+        return Effect.forEach(
+          groups,
+          ({ targets, launch }) =>
+            targets.some((binding) => includesOwner(dataKeyOf(binding.found, url)) && mounted(binding))
+              ? launch
+              : Effect.void,
+          { discard: true },
+        )
+      })
+    // Only a slot's own level can change its arguments. Never wait on a sibling.
+    yield* ready((key) => !levels.some((level) => level.key === key))
+    yield* Effect.forEach(
+      levels,
+      (level) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { read, draw } = yield* level.prepare
+            yield* dispatch(
+              level.key,
+              read,
+              Option.getOrElse(Record.get(resources, level.key), () => []),
+              force,
+              Option.some(refresh),
+              draw,
+            )
+            yield* ready((key) => key === level.key)
+          }),
+        ),
+      { concurrency: "unbounded", discard: true },
     )
   })
 
   const retryResource = Effect.fn("Router.retryResource")(function* (key: string) {
     const refresh = yield* newRefresh([])
-    yield* refreshResources((name) => name === key, true, refresh)
+    yield* refreshBindings([], (name) => name === key, true, refresh)
   })
 
   return ScreenResources.of({
     bindResources,
     readyScreen,
-    planBindings,
-    startJobs,
+
     reconcile,
-    redraw: (part, url, page, data) => reconcile(part, url, page, data, constTrue),
-    refreshResources,
+    redraw: (part, url, page, data) => publishLevel(part, url, page, data, constTrue),
+    refreshBindings,
     retryResource,
   })
 })

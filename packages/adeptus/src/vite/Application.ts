@@ -79,6 +79,7 @@ interface CommonOptions extends DispatchOptions {
     | boolean
     | {
         readonly actions?: boolean
+        readonly queries?: boolean
         /** Server-only bearer token for headless sessions. Never use a VITE_ variable. */
         readonly headless?: { readonly token: string } | undefined
         /** Serve the devtools bridge and MCP endpoint to other machines when Vite listens
@@ -145,13 +146,15 @@ export function applicationPlugins(
   }
   let development = false
   const actionTimings = typeof options.devtools === "object" && options.devtools?.actions === true
+  const queryTimings = typeof options.devtools === "object" && options.devtools?.queries === true
   const remoteBridge = typeof options.devtools === "object" && options.devtools?.remoteBridge === true
   let unitTest = false
   // Only the dev server's own host answers a form with its timings, and only its loopback requests ask.
-  const serverTimings = () => actionTimings && development && output === "server" && !worker && !options.customHost
+  const serverTimings = () => development && output === "server" && !worker && !options.customHost
   const loadTemplate = async () => generatedHtml ?? readFile(index, "utf8")
   const server: RouterPluginOptions = {
     actionTimings,
+    queryTimings,
     ...(options.apiPrefixes && { apiPrefixes: options.apiPrefixes }),
     loadTemplate,
     get serverEntry() {
@@ -271,7 +274,8 @@ export function applicationPlugins(
         return clientModule(
           !spa,
           development && !!options.devtools,
-          actionTimings && !worker && !spa && !staticSite && !options.customHost,
+          actionTimings && serverTimings(),
+          queryTimings && serverTimings(),
         )
       // A server answers native forms: one of a page with no binding would answer 404.
       if (id === root + serverPath)
@@ -280,7 +284,8 @@ export function applicationPlugins(
           staticSite && !development,
           staticSite && !options.prerender,
           output === "server",
-          serverTimings(),
+          actionTimings && serverTimings(),
+          queryTimings && serverTimings(),
         )
     },
     transform(source, id) {
@@ -289,7 +294,8 @@ export function applicationPlugins(
       if (isProjectFile(id, generatedEntry) && this.environment.name !== "client") {
         return source
           .replace("scriptNonce: import.meta.env.PROD", "scriptNonce: " + String(nonce && !development))
-          .replace("actionTimings: false", "actionTimings: " + String(serverTimings()))
+          .replace("actionTimings: false", "actionTimings: " + String(actionTimings && serverTimings()))
+          .replace("queryTimings: false", "queryTimings: " + String(queryTimings && serverTimings()))
       }
       if (this.environment.name !== "client" || unitTest) return
       const path = id.replace(/\?.*$/s, "")
@@ -362,9 +368,9 @@ export function applicationPlugins(
         vite.watcher.on("add", refresh).on("unlink", refresh)
       }
       if (options.devtools) {
-        if (actionTimings && !localHost(vite.config.server.host)) {
+        if ((actionTimings || queryTimings) && !localHost(vite.config.server.host)) {
           throw new Error(
-            "Action timings require a private loopback Vite server. Use localhost or disable devtools.actions.",
+            "Server timings require a private loopback Vite server. Use localhost or disable devtools.actions and devtools.queries.",
           )
         }
         // The bridge and the MCP endpoint read and drive the app: only this machine's

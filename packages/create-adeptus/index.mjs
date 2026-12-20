@@ -10,8 +10,8 @@ const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), 
 // The Node versions every dependency of a project supports: Vite+ and Vitest
 // for all templates, plus the Cloudflare CLI for the Worker.
 const engines = {
-  node: "^22.18.0 || ^24.11.0 || >=26.0.0",
-  cloudflare: "^22.23.0 || ^24.22.0 || ^26.12.0",
+  node: "^22.18.0 || ^24.11.0 || >=26.15.1",
+  cloudflare: "^22.23.0 || ^24.22.0 || ^26.15.1",
 }
 const nodeRange = (template) => (template === "cloudflare" ? engines.cloudflare : engines.node)
 
@@ -29,7 +29,7 @@ Requires Node.js ${engines.node} (${engines.cloudflare} for cloudflare).
 Then run cd <folder>, npm install and npm run dev.`
 
 const nextSteps = {
-  app: "Run `npm start` after building to serve the app on Node.js. Add server services in `src/app.server.ts` (`appLayer` once for the server, `services` for each request) and form handlers in `src/**/*.actions.server.ts`. The type check runs `adeptus sync` to verify those handlers.",
+  app: "Run `npm start` after building to serve the app on Node.js. Add server services in `src/app.server.ts` (`appLayer` once per server entry, `services` for each request) and form handlers in `src/**/*.actions.server.ts`. The type check runs `adeptus sync` to verify those handlers.",
   static:
     "Edit `trails` in `src/app.ts` to change the exported `pagePaths`. The build writes an HTML file per URL and a `404.html` page. Publish `dist/` on a static host with directory indexes.",
   spa: "Serve `dist/` on a static host. Configure the host to serve `index.html` for navigation requests so a direct visit to `/trails/Calima` opens the right page.",
@@ -97,7 +97,7 @@ function agentGuide(template) {
       : ["- `src/server.test.ts`: the document the server answers, in process, with `Testing.server`."]),
     ...(serverCode(template)
       ? [
-          "- `src/app.server.ts`: server-only `appLayer`, built once for the server, and `services`, a Layer or a function from `Request` to a Layer built for each request.",
+          "- `src/app.server.ts`: server-only `appLayer`, built once per server entry, and `services`, a Layer or a function from `Request` to a Layer built for each request.",
           "- `src/**/*.actions.server.ts`: form action handlers, discovered by the Vite plugin.",
         ]
       : []),
@@ -117,17 +117,20 @@ function agentGuide(template) {
 
 This is an Adeptus \`${template}\` project: a full-stack TypeScript framework on Effect and Vite. Do not translate React or Next.js patterns.
 
+Resolve each package path below from the app directory. If dependencies are hoisted, use the nearest ancestor node_modules containing that package. For example, run \`node -p "require.resolve('@adeptus/core/package.json')"\` to find the core package root.
+
 Before writing code, read \`node_modules/@adeptus/core/AGENTS.md\`. It matches the installed version.${inspected(template) ? " `node_modules/@adeptus/ui/AGENTS.md` and `node_modules/@adeptus/devtools/AGENTS.md` cover the UI controls and DevTools." : ""} For Effect itself, read \`node_modules/effect/AGENTS.md\`.
 
 ## Skills
 
-Read the skill that matches the task:
+For a website brief, begin with the core skill. For UI state, read section 4 of the core skill before the focused skills. Use the project’s existing setup and branding.
 
 - \`node_modules/@adeptus/core/skills/adeptus-core/SKILL.md\`: pages, routes, links, data loading, navigation policy and components.
-- \`node_modules/@adeptus/core/skills/adeptus-fullstack/SKILL.md\`: server rendering, server services, form actions and queries.
+- For focused tasks, use \`adeptus-routing\`, \`adeptus-data\` or \`adeptus-interactions\` under \`node_modules/@adeptus/core/skills/\`.
+- \`node_modules/@adeptus/core/skills/adeptus-fullstack/SKILL.md\`: server rendering, server services, form actions, queries and live events (EventSource).
 - \`node_modules/@adeptus/core/skills/adeptus-verify/SKILL.md\`: tests and the DevTools MCP.
-${inspected(template) ? "- `node_modules/@adeptus/ui/skills/adeptus-ui/SKILL.md`: `@adeptus/ui` controls.\n" : ""}
-\`npx skills sync -y\` links them into \`.agents/skills/\` and \`.claude/skills/\`.
+${inspected(template) ? "- `node_modules/@adeptus/ui/skills/adeptus-ui/SKILL.md`: use `@adeptus/ui` for every control it covers, including buttons and inputs. Use `ui.el` for structure, links and forms.\n" : ""}
+The project prepare script links the installed skills into \`.agents/skills/\` and \`.claude/skills/\`. If install scripts were disabled, run \`npx adeptus init\` from the project root.
 
 ## Commands
 
@@ -214,6 +217,7 @@ function frameworkSources(template, core) {
 function manifest(name, template, sources) {
   const range = Object.fromEntries(sources.map((source) => [source.name, source.range]))
   const scripts = {
+    prepare: "adeptus init --optional",
     dev: "vp dev",
     build: "vp build",
     preview: "vp preview",
@@ -222,6 +226,7 @@ function manifest(name, template, sources) {
   }
   if (serverCode(template)) scripts.typecheck = "adeptus sync && tsc --noEmit"
   // Vitest is the one Vite+ runs: @effect/vitest registers its tests with that copy.
+  const dependencies = { "@adeptus/core": range.core, effect: "4.2.1" }
   const devDependencies = {
     "@effect/vitest": "4.2.1",
     "@types/node": "^24.12.0",
@@ -232,7 +237,7 @@ function manifest(name, template, sources) {
   }
   if (inspected(template)) {
     devDependencies["@adeptus/devtools"] = range.devtools
-    devDependencies["@adeptus/ui"] = range.ui
+    dependencies["@adeptus/ui"] = range.ui
   }
   if (template === "app") scripts.start = "node dist/server/start.mjs"
   if (template === "cloudflare") {
@@ -246,7 +251,7 @@ function manifest(name, template, sources) {
     type: "module",
     engines: { node: nodeRange(template) },
     scripts,
-    dependencies: { "@adeptus/core": range.core, effect: "4.2.1" },
+    dependencies,
     devDependencies,
     // One Vite and one Vitest in the whole tree: @effect/vitest imports "vitest" itself,
     // and a second copy would take the tests it declares where `vp test` never looks.
@@ -268,6 +273,14 @@ function create({ folder, template, core }) {
 
   const read = (file) => readFileSync(new URL("./templates/" + file, import.meta.url), "utf8")
   const sources = frameworkSources(template, core)
+  const skillNames = ["core", "data", "fullstack", "interactions", "routing", "verify", "ui"]
+  const ignores = [".agents", ".claude"].flatMap((agent) =>
+    skillNames.flatMap((name) => {
+      const dir = "/" + agent + "/skills/"
+      // Git treats Windows junctions as directories. Reserve only the generated skill names.
+      return [dir + "adeptus-" + name, dir + ".adeptus-" + name + ".target"]
+    }),
+  )
   const files = {
     "README.md": readme(name, template),
     "AGENTS.md": agentGuide(template),
@@ -278,7 +291,7 @@ function create({ folder, template, core }) {
     "src/app.test.ts": read("src/app.test.ts"),
     ...(template === "spa" ? {} : { "src/server.test.ts": read("src/server.test.ts") }),
     "src/style.css": read("src/style.css"),
-    ".gitignore": "node_modules/\ndist/\n.vp/\n.cloudflare/\nsrc/.adeptus/\n.env*\n",
+    ".gitignore": ignores.join("\n") + "\nnode_modules/\ndist/\n.vp/\n.cloudflare/\nsrc/.adeptus/\n.env*\n",
   }
   if (inspected(template)) {
     const mcp = { mcpServers: { adeptus: { type: "http", url: "http://localhost:5173/__adeptus/mcp" } } }

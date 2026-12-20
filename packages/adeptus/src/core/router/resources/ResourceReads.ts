@@ -1,6 +1,6 @@
 import { Cause, Context, Effect, Option, Result } from "effect"
 import { entryKey } from "../../query/Key"
-import { queryTiming, revalidating, timedLoad } from "../../query/Timing"
+import { queryPlan } from "../../query/Load"
 import { LoadDefect, ResourceNotAQuery } from "../../errors"
 import type { Resource } from "../../route/Route"
 import { isRouteQuery } from "../../query/RouteQuery"
@@ -8,8 +8,7 @@ import type { AnyRouteQuery } from "../../query/RouteQuery"
 import { fromPorts } from "../../store/Store"
 import type { Codec } from "../../store/Store"
 import { dataKeyOf, resourceKeyOf } from "../reads/Addresses"
-import { queryTags } from "../reads/Queries"
-import { ReadContract, type KeyRead } from "../reads/Shapes"
+import type { KeyRead } from "../reads/Shapes"
 import type { Found } from "../screen/State"
 import * as Wiring from "../../effect/Wiring"
 
@@ -22,8 +21,7 @@ export interface ResourceRead extends KeyRead {
 /** How each resource of a route is read: the key its query's arguments name, and its
  * query's timing, schema and fetcher. */
 export interface ResourceReads {
-  readonly resourceRead: (found: Found, url: URL, name: string, resource: Resource) => Effect.Effect<ResourceRead>
-  /** The same, its key added to `keys` (retained) before it is claimed. */
+  /** Add each key to the retained set before claiming it. */
   readonly retainedRead: (
     found: Found,
     url: URL,
@@ -40,7 +38,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     url: URL,
     name: string,
     resource: Resource,
-    retained: Option.Option<Set<string>>,
+    retained: Set<string>,
   ) {
     // Only queries: what the types say (`Route.query`), and the app's bug otherwise.
     const asked = yield* Option.match(Option.liftPredicate(resource, isRouteQuery), {
@@ -53,34 +51,22 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     // Retention must precede claim, which can suspend and allow eviction.
     const valid = Result.getSuccess(encodedKey)
     if (Option.isSome(valid)) {
-      if (Option.isSome(retained)) retained.value.add(valid.value)
+      retained.add(valid.value)
       yield* store.claim(valid.value, query.success.ast, query.success)
     }
-    const timed = timedLoad(key, queryTiming(query))
     const read: ResourceRead = {
+      ...queryPlan(key, query, asked.tags, asked.fetch),
       owner,
-      key,
       keyError: Option.map(
         Result.getFailure(encodedKey),
         (failure) => new LoadDefect({ routeId: owner.route.id, cause: Cause.die(failure) }),
       ),
-      staleMillis: query.staleMillis,
-      contract: ReadContract.Query({ definition: query }),
       codec: query.success,
       asked,
-      tags: () => queryTags(asked),
-      freshness: timed.freshness,
-      // A forced read (a refresh after an action) asks the HTTP cache to check with the
-      // server, as one of a key a cache remembers does.
-      load: (signal, force) =>
-        timed.attempt((respond) => asked.fetch({ signal, cache: revalidating(force || store.knows(key)), respond })),
     }
     return read
   })
-  return ResourceReading.of({
-    resourceRead: (found, url, name, resource) => prepare(found, url, name, resource, Option.none()),
-    retainedRead: (found, url, name, resource, keys) => prepare(found, url, name, resource, Option.some(keys)),
-  })
+  return ResourceReading.of({ retainedRead: prepare })
 })
 
 /** How a resource of a mounted match is read. */

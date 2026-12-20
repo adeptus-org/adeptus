@@ -82,7 +82,12 @@ const encode = Schema.encodeSync(Schema.toCodecJson(RunBatch))
  * ```ts
  * import { Effect } from "effect"
  * import * as Headless from "@adeptus/devtools/headless"
- * import { program } from "./program"
+ * import { App, Page } from "@adeptus/core/web"
+ * import { Testing } from "@adeptus/core/testing"
+ *
+ * const home = Page.define({ path: "/", view: (_, { el }) => el("h1", {}, "Weather") })
+ * const app = App.define({ pages: [home] })
+ * const program = Effect.scoped(Effect.asVoid(Testing.router(app)))
  *
  * const options = {
  *   url: "http://localhost:5173",

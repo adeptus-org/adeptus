@@ -112,8 +112,10 @@ it.effect(
               return { name, instance: opened.length }
             }),
           ),
-        load: () => Effect.map(Editor, (current) => current.instance),
-        key: ({ params }) => params.org + "/" + params.project,
+        load: {
+          key: ({ params }) => params.org + "/" + params.project,
+          run: () => Effect.map(Editor, (current) => current.instance),
+        },
         actions: ({ action }) => ({
           save: action({
             run: () =>

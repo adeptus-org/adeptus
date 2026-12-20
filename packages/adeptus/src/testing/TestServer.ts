@@ -10,7 +10,7 @@ import type { ActionNeeds, Binding } from "../server/Actions"
 import { DocumentShell, type InvalidShell } from "../server/document/Shell"
 import type { HandlerOptions } from "../server/HandlerOptions"
 import type { Authorize } from "../server/http/QueryRoute"
-import type { Built } from "../server/ServerRouter"
+import type { Built } from "../server/RequestContext"
 import { appHandlers } from "../server/ServerRoutes"
 import { addressOf, origin, servicesOf } from "./TestRouter"
 
@@ -64,8 +64,6 @@ export interface ServerOptions<
   readonly actions?: B
   /** The query endpoints to serve at their paths (`Query.endpoint`). */
   readonly queries?: ReadonlyArray<Bindable<QE, QR>>
-  /** HTTP status for a declared query error. Defaults to 422. */
-  readonly queryStatus?: (error: NoInfer<QE>) => number
   /** Who may read each of `queries`: a typed failure is a 403. */
   readonly authorizeQuery?: Authorize<QA>
   /** The HTML documents are drawn into, with `<!--router-view-->` and

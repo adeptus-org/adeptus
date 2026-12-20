@@ -5,6 +5,7 @@ import * as Navigation from "@adeptus/core/navigation"
 import type { TemplateElement } from "@adeptus/core/renderer/template"
 import { Page, WebRouter, start } from "@adeptus/core/web"
 import { expect, it } from "@effect/vitest"
+import { vi } from "vitest"
 import {
   Accordion,
   Checkbox,
@@ -17,6 +18,8 @@ import {
   readPartState,
   Select,
   Toast,
+  Textarea,
+  Button,
 } from "../src/index"
 
 const home = Route.define({ id: "home", load: () => Effect.void })
@@ -249,5 +252,223 @@ it.live("names a select's trigger by the label of the field around it", () =>
     const trigger = () => root.querySelector('[role="combobox"]')
     const label = root.querySelector("label")
     yield* Effect.promise(() => expect.poll(() => trigger()?.getAttribute("aria-labelledby")).toBe(label?.id))
+  }),
+)
+
+it.live("inserts the matching field error on invalid submission and removes it after correction", () =>
+  Effect.gen(function* () {
+    const field = yield* Field.make({ id: "required-field" })
+    const Name = Page.component({ uses: {}, follows: () => ({ tick: field.tick }) }, (_props: {}, _s, ui) =>
+      field.render({}, () =>
+        Field.Root(
+          ui,
+          field,
+          {},
+          Field.Label(ui, field, {}, "Name"),
+          Field.Control(ui, field, { attrs: { required: true } }),
+          Field.Error(ui, field, { slotProps: { match: "valueMissing" } }, "Please enter a name"),
+        ),
+      ),
+    )
+    const root = yield* mount((ui) => ui.el("form", {}, Name(ui, {})))
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("input")).not.toBeNull())
+    const control = root.querySelector("input")
+    if (!control) throw new Error("Missing field control")
+    const error = () => root.querySelector('[data-slot="field-error"]')
+    expect(error()).toBeNull()
+    expect(control.checkValidity()).toBe(false)
+    yield* Effect.promise(() => expect.poll(() => error()?.textContent).toBe("Please enter a name"))
+    expect(control.getAttribute("aria-invalid")).toBe("true")
+    expect(control.getAttribute("aria-describedby")).toContain("required-field-error")
+    control.value = "Ada"
+    control.dispatchEvent(new Event("input", { bubbles: true }))
+    control.dispatchEvent(new Event("change", { bubbles: true }))
+    yield* Effect.promise(() => expect.poll(error).toBeNull())
+    yield* Effect.promise(() =>
+      expect.poll(() => control.getAttribute("aria-describedby") ?? "").not.toContain("required-field-error"),
+    )
+  }),
+)
+
+it.live("submits the textarea shortcut with the default button's intent and respects disabled buttons", () =>
+  Effect.gen(function* () {
+    const editor = Textarea.local({ id: "draft", submitShortcut: "mod+enter" })
+    const send = Button.local({ id: "send", type: "submit" })
+    const root = yield* mount((ui) =>
+      ui.el(
+        "form",
+        { method: "post" },
+        editor.render({}, () => Textarea.Root(ui, editor, { attrs: { name: "body" } })),
+        send.render({}, () => Button.Root(ui, send, { attrs: { name: "intent", value: "send" } }, "Send")),
+        ui.el("button", { type: "submit", name: "intent", value: "discard" }, "Discard"),
+      ),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("textarea")).not.toBeNull())
+    const form = root.querySelector("form")
+    const textarea = root.querySelector("textarea")
+    const button = root.querySelector("button")
+    if (!form || !textarea || !button) throw new Error("Missing editor")
+    const submitted: Array<HTMLElement | null> = []
+    form.addEventListener("submit", (event) => {
+      event.preventDefault()
+      submitted.push(event.submitter)
+    })
+    const press = (shiftKey = false) =>
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          key: "Enter",
+          metaKey: true,
+          ctrlKey: true,
+          shiftKey,
+        }),
+      )
+    press(true)
+    expect(submitted).toHaveLength(0)
+    press()
+    expect(submitted[0] === button).toBe(true)
+    button.disabled = true
+    press()
+    expect(submitted).toHaveLength(1)
+  }),
+)
+
+it.live("lets an explicit textarea callback handle Enter instead of submitting", () =>
+  Effect.gen(function* () {
+    const values: string[] = []
+    const editor = yield* Textarea.make({
+      id: "custom",
+      submitShortcut: "enter",
+      value: "draft",
+      onSubmit: (value) => {
+        values.push(value)
+      },
+    })
+    const root = yield* mount((ui) =>
+      ui.el(
+        "form",
+        {},
+        editor.render({}, () => Textarea.Root(ui, editor)),
+        ui.el("button", {}, "Save"),
+      ),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("textarea")).not.toBeNull())
+    const form = root.querySelector("form")
+    const textarea = root.querySelector("textarea")
+    if (!form || !textarea) throw new Error("Missing editor")
+    const submits: Event[] = []
+    form.addEventListener("submit", (event) => {
+      event.preventDefault()
+      submits.push(event)
+    })
+    textarea.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" }))
+    expect(values).toEqual(["draft"])
+    expect(submits).toHaveLength(0)
+  }),
+)
+
+it.live("leaves Enter alone outside a form unless the textarea owns a submit callback", () =>
+  Effect.gen(function* () {
+    const editor = Textarea.local({ id: "standalone", submitShortcut: "enter" })
+    const root = yield* mount((ui) => editor.render({}, () => Textarea.Root(ui, editor)))
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("textarea")).not.toBeNull())
+    const control = root.querySelector("textarea")
+    if (!control) throw new Error("Missing textarea")
+    const enter = () =>
+      control.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" }))
+    expect(enter()).toBe(true)
+    const form = document.createElement("form")
+    form.id = "associated"
+    root.append(form)
+    control.setAttribute("form", form.id)
+    const submitted: Event[] = []
+    form.addEventListener("submit", (event) => {
+      event.preventDefault()
+      submitted.push(event)
+    })
+    expect(enter()).toBe(false)
+    expect(submitted).toHaveLength(1)
+    control.removeAttribute("form")
+    expect(enter()).toBe(true)
+  }),
+)
+
+it.live("submits the first associated button in the textarea's own document", () =>
+  Effect.gen(function* () {
+    const editor = Textarea.local({ id: "message", submitShortcut: "enter" })
+    const root = yield* mount((ui) =>
+      ui.el(
+        "section",
+        {},
+        ui.el("button", { form: "reply", type: "submit", name: "intent", value: "send" }, "Send"),
+        ui.el(
+          "form",
+          { id: "reply" },
+          editor.render({}, () => Textarea.Root(ui, editor)),
+          ui.el("button", { type: "submit", name: "intent", value: "discard" }, "Discard"),
+        ),
+      ),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("textarea")).not.toBeNull())
+    const form = root.querySelector("form")
+    const control = root.querySelector("textarea")
+    if (!form || !control) throw new Error("Missing editor")
+    const intents: Array<string | null | undefined> = []
+    form.addEventListener("submit", (event) => {
+      event.preventDefault()
+      intents.push(event.submitter?.getAttribute("value"))
+    })
+    // happy-dom shares constructors across windows. Model a frame whose DOM
+    // classes differ from the ones in the window running the application.
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        vi.stubGlobal("Document", class OtherDocument {})
+        vi.stubGlobal("DocumentFragment", class OtherFragment {})
+        vi.stubGlobal("HTMLTextAreaElement", class OtherTextarea {})
+      }),
+      () => Effect.sync(() => vi.unstubAllGlobals()),
+    )
+    control.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))
+    expect(intents).toEqual(["send"])
+  }),
+)
+
+it.live("keeps textarea submission working when field names shadow form methods", () =>
+  Effect.gen(function* () {
+    const editor = Textarea.local({ id: "reply-body", submitShortcut: "enter" })
+    const root = yield* mount((ui) =>
+      ui.el(
+        "form",
+        { method: "post" },
+        ui.el("input", { type: "hidden", name: "getRootNode", value: "one" }),
+        ui.el("input", { type: "hidden", name: "requestSubmit", value: "two" }),
+        editor.render({}, () => Textarea.Root(ui, editor)),
+        ui.el("button", { type: "submit", name: "intent", value: "send" }, "Send"),
+      ),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("textarea")).not.toBeNull())
+    const form = root.querySelector("form")
+    const control = root.querySelector("textarea")
+    const send = root.querySelector("button")
+    if (!form || !control || !send) throw new Error("Missing editor")
+    // Browsers expose named inputs ahead of prototype methods. happy-dom does not.
+    const expose = (name: string) => Object.defineProperty(form, name, { value: form.elements.namedItem(name) })
+    const submitted: Array<HTMLElement | null> = []
+    form.addEventListener("submit", (event) => {
+      event.preventDefault()
+      submitted.push(event.submitter)
+    })
+    const enter = () =>
+      control.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))
+    expose("getRootNode")
+    enter()
+    expect(submitted[0] === send).toBe(true)
+    send.remove()
+    // happy-dom implements button.click() with form.requestSubmit(), so simulate
+    // this collision separately on the path without a submit button.
+    expose("requestSubmit")
+    enter()
+    expect(submitted).toHaveLength(2)
   }),
 )

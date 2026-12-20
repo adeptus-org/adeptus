@@ -5,25 +5,25 @@ export const architecture: ReadonlyArray<Article> = [
     slug: "screen-first",
     title: "Screen-first architecture",
     summary:
-      "Adeptus models the entire screen as a typed state machine: the router decides what the next screen is, with its data and its view code, before it touches the URL or the DOM.",
+      "Adeptus represents the current screen as a typed value. Each route can wait for essential data before committing a navigation or show a loading view first.",
     group: "Architecture",
     sections: [
       {
         id: "why-screen-first",
         title: "What screen-first means",
-        body: "Waiting for data before showing the next page is not new: React Router and Remix run route loaders before they render the destination, and a framework that fetches inside components moves the URL first and fills the page in afterwards. Adeptus takes the first approach and makes the whole decision a value the router owns.\n\nThe router owns the **Screen**: a single, schema-typed value representing what the user is looking at. A screen never reaches `Ready` until *both* its essential data and its lazy view code have loaded. What sets Adeptus apart is how that decision is held and who sees it:",
+        body: "When a reader clicks a link, the router can prepare the destination while the current screen stays interactive. By default it waits for essential data and the lazy view module before committing the new URL and screen. Secondary resources can still be loading when the screen reaches `Ready`.",
         list: [
-          "**The browser's own pending state**: in Chromium the navigation is held by the Navigation API's precommit handler, so the address bar, the tab spinner and the Stop button belong to the browser while the data loads. Elsewhere the router [emulates it](/docs/navigation-drivers#browser-support).",
-          "**Interruption by fibers**: a newer navigation or Stop interrupts the decision (guards and the wait for data) as an Effect fiber. A stale answer can never replace the current screen.",
-          "**Per-route policies**: `commit` chooses whether the URL waits or moves at once, and `onLoadError` whether a failure stays at the origin or is shown at the destination, per route and even per error type.",
-          "**No half-rendered pages**: a view only runs for a `Ready` screen, so `page.data`, `page.params`, and `page.search` are always present and validated, never `undefined | Loading | Error`.",
-          "**One state machine everywhere**: server rendering, the browser outlet, DevTools time-travel and in-memory tests read the same `Screen` values.",
+          "**Browser feedback.** With native precommit, the browser keeps the navigation pending while the page prepares. [Browser support](/docs/navigation-drivers#browser-support) explains how emulation differs.",
+          "**Interruption.** A newer navigation interrupts the previous decision, including its guards and its wait for data. A shared load can continue for another reader.",
+          "**Route policies.** Use `commit` to choose when to change the URL and `onLoadError` to choose where to show a failure.",
+          "**Typed views.** A ready view receives the route’s data, decoded parameters and search values. Loading and failure screens have their own views.",
+          "**Inspection.** You can inspect the router’s screen in DevTools and assert its state in an in-memory test.",
         ],
       },
       {
         id: "screen-state-machine",
         title: "The Screen state machine",
-        body: "At any instant, the router's state holds exactly one `Screen` variant. Every variant is an Effect Schema tagged union (`_tag`), which means the exact same state machine drives server rendering, browser outlets, DevTools time-travel, and headless tests.",
+        body: "The router exposes the current `Screen` as a tagged union. Use `Match.valueTags` from `effect` to handle each state. A pending navigation can coexist with the current screen.",
         table: {
           headers: ["Screen variant", "When the router produces it"],
           rows: [
@@ -48,19 +48,19 @@ export const architecture: ReadonlyArray<Article> = [
         },
         callout: {
           kind: "note",
-          body: "Redirects are intentionally *not* a `Screen`. A `guard` returning `Route.redirect(...)` resolves before any screen commits. It uses `NavigationPrecommitController.redirect()` in native browser mode or HTTP `302` on the server.",
+          body: "A guard can return `Route.redirect(...)` to choose a different destination. In native precommit mode the router can use `NavigationPrecommitController.redirect()`. On the server, the browser receives an HTTP redirect.",
         },
       },
       {
         id: "commit-and-error-policies",
         title: "Control commit timing and error placement",
-        body: "Screen-first navigation gives you two orthogonal levers on every route: **when** the URL and screen swap (`commit`), and **where** a failure appears (`onLoadError`). Together they cover almost every real-world UX pattern without manual state.",
+        body: "For a link or programmatic navigation, `commit` controls when the URL changes. The router can show a load failure at the origin only while the URL is still there. Once the address has changed, including on Back or Forward, the failure appears at the destination.",
         table: {
           headers: ["Combination", "UX behavior & best use case"],
           rows: [
             [
               '`commit: "when-ready"` + `onLoadError: "origin"` *(default)*',
-              "The current screen stays interactive while the next page prepares. If the request fails, the URL never moves and the clicked link shows the error. This is ideal for transient network failures and list-to-detail clicks.",
+              "The current page stays interactive while the destination loads. On failure, the URL stays put and the originating link can display the error.",
             ],
             [
               '`commit: "when-ready"` + `onLoadError: "destination"`',
@@ -77,39 +77,45 @@ export const architecture: ReadonlyArray<Article> = [
           ],
         },
         file: "src/project.ts · excerpt",
-        code: `export const project = Route.define({
+        code: `import { Match } from "effect"
+
+export const project = Route.define({
   id: "project",
   params: Schema.Struct({ id: Schema.String }),
   query: ({ params }) => Route.query(ProjectById, params),
   commit: "when-ready",
-  onLoadError: (error) =>
-    error._tag === "MissingProject" ? "destination" : "origin",
+  onLoadError: (error) => Match.value(error).pipe(
+    Match.withReturnType<"destination" | "origin">(),
+    Match.tag("MissingProject", () => "destination"),
+    Match.orElse(() => "origin"),
+  ),
 })`,
       },
       {
         id: "getting-the-most",
         title: "How to get the most out of screen-first",
-        body: "The biggest trap when coming from SPA routers is putting *every* fetch into the route's primary `query`, or putting *nothing* there. Screen-first shines when you split data by what the user needs to see immediately versus what can arrive a beat later:",
+        body: "For an article, the title and text might be essential. Comments can arrive later. Decide what makes each destination useful before choosing which reads block navigation.",
         list: [
           "**Put the identity of the page in `query`**: the title, primary record, or permissions that determine whether the page even exists. That way 404s and redirects resolve *before* the screen swaps.",
           "**Put slower secondary panels in `resources`**: comments, activity feeds, related items, or weather widgets. They start loading in parallel, stream out of order on SSR, and render through `ui.stream` with isolated loading and error states.",
-          "**Use `Page.lazy` freely**: Adeptus fetches lazy view modules in parallel with your route's `query`, so code-splitting never causes a two-step waterfall or a blank flash.",
+          "**Load the view in parallel.** With `Page.lazy`, the router can load the view module alongside the route query.",
           "**Put shareable UI state in `search` schemas**: tabs, sort order, and filters. Changing a search param reuses the same `screenId`, keeps layouts and `provides` layers alive, and updates the view in place.",
         ],
       },
       {
         id: "outlet-plan-and-head",
-        title: "Minimal DOM updates with OutletPlan",
-        body: "When a new screen commits, Adeptus doesn't blindly re-render from the root. A pure planner (`OutletPlan.plan`) diffs the currently mounted branch against the incoming `Screen` and produces either a `Keep` or `Mount` plan:\n\nIf the layouts and `screenId` match (such as a search parameter change or a query refresh), the router issues a `Keep` plan. Nothing unmounts; input values, scroll positions, and open panels stay untouched, and views only update if `data`, `resources`, or `search` actually changed.\n\nWhen navigating between sibling pages under a shared layout, the router issues a `Mount` plan that keeps every matching ancestor layout intact and swaps only the inner `[data-router-outlet]`. Even `<title>`, `<html>` attributes, and `<meta>` tags are coordinated cleanly by `HeadOwnership`, so nested layouts and multiple outlets on one document never clobber each other.",
+        title: "Which views stay mounted",
+        body: "The renderer compares the next screen with the mounted branch. When the layouts and screen identity match, a `Keep` plan updates the existing view. A search change or query refresh can use this path.\n\nWhen the reader opens a sibling page, a `Mount` plan keeps matching ancestor layouts and replaces the child in `[data-router-outlet]`. Put state that should survive that move in the shared layout.",
         callout: {
           kind: "tip",
-          body: "Because `provides` layers are reference-counted with Effect's `RcMap`, Adeptus acquires the next screen's branch leases *before* releasing the previous screen. Shared ancestor services are never torn down and re-created during navigation.",
+          body: "The router acquires the next branch’s service scopes before releasing the old branch. A shared layout can keep its `provides` layer alive while the reader moves between its children.",
         },
       },
     ],
   },
   {
     slug: "navigation-drivers",
+    startsFrom: "quick-start",
     title: "Navigation API & in-memory",
     summary:
       "Adeptus separates routing from where history lives. Run the exact same app on the browser's native Navigation API in production, or completely in memory for SSR, deterministic Effect tests, and embedded hosts.",
@@ -118,17 +124,17 @@ export const architecture: ReadonlyArray<Article> = [
       {
         id: "two-ways-to-run",
         title: "Two ways to run Adeptus",
-        body: "Most web frameworks hardwire themselves to `window.history.pushState` and global `popstate` listeners, an API designed in 2010 that forces routers to monkey-patch links, fight browser scroll restoration, and mock half the DOM just to write a test.\n\nIn Adeptus, history is an Effect service port (`Navigation` in `@adeptus/core/navigation`). The core router engine never touches `window` directly. Instead, you plug in one of two first-class drivers. Every single guarantee (schemas, guards, fiber interruption, `when-ready` commits, optimistic actions, `Journal` events) works identically on both.",
+        body: "The router reads and changes history through the `Navigation` service in `@adeptus/core/navigation`. Both drivers run the same route definitions, guards and loaders. Use the memory driver to test decisions and a browser to verify focus, scrolling and native navigation behavior.",
         table: {
           headers: ["Driver", "How it works & when to use it"],
           rows: [
             [
               "**Browser Navigation API** (`layerBrowser`)",
-              "Built natively on `window.navigation`. Intercepts links, forms, Back/Forward, and redirects using the platform's own navigation lifecycle, with native precommit, `AbortSignal` fiber interruption, and scroll-container restoration.",
+              "Uses `window.navigation` to handle eligible links, forms and history traversals. Supports native precommit where available and restores marked scroll containers.",
             ],
             [
               "**In-Memory** (`layerMemory` / `makeMemory`)",
-              "Zero DOM, zero browser APIs. Maintains a real `back / at / forward` entry stack in memory with `structuredClone` state and identical `FiberHandle` interruption. Powers SSR, millisecond-fast Effect tests, and embedded/desktop hosts.",
+              "Keeps history entries and their state in memory. Use it for server rendering, tests or a host that manages its own navigation.",
             ],
           ],
         },
@@ -136,9 +142,9 @@ export const architecture: ReadonlyArray<Article> = [
       {
         id: "browser-navigation-api",
         title: "Browser Navigation API driver",
-        body: 'When you call `start(app, { root: "#view" })` (or compose `WebRouter.platform` with `WebRouter.layer`), Adeptus uses `layerBrowser`. Unlike legacy `history.pushState` routers, `window.navigation` lets the browser itself stay in charge of navigation lifecycles:\n\nOn browsers with `NavigationPrecommitController` (Chromium 141+, the `native` commit mode), Adeptus intercepts navigations inside `precommitHandler`. While your guards, loaders and lazy views run, the browser\'s own tab spinner and Stop button stay active. Redirects resolve via `controller.redirect()` without starting a second navigation.\n\nPressing Stop, or starting a newer navigation, interrupts the navigation\'s *decision*: its guards and its wait for data stop, and the URL and screen stay as they were. A load that already started is not cut at once. It goes on into the store for a grace period of five seconds, so a retry or a second click joins it instead of starting over, and is then interrupted, aborting the `signal` your fetch received.\n\nOn browsers that implement the Navigation API without precommit (such as Safari 26.2, the `emulated` mode), Adeptus emulates the precommit so `commit: "when-ready"` and `onLoadError: "origin"` behave the same. The [browser support](/docs/navigation-drivers#browser-support) table says what differs. And on older browsers without `window.navigation`, `layerBrowser` fails cleanly with `NavigationUnsupported` so a server-rendered app\'s ordinary `<a>` links and `<form method="post">` keep working as full pages. A browser-only (`spa`) app cannot start there, and its generated entry asks the reader to update the browser.',
+        body: 'The web entry uses `layerBrowser` when you call `start(app, { root: "#view" })`. In native mode, Adeptus registers a `precommitHandler`. The browser can keep its loading indicator and Stop button active while the router prepares a link navigation. A redirect can change the destination within that navigation.\n\nIf the reader presses Stop before commit or follows a different link, the router interrupts its guards and stops waiting for data. An abandoned load gets a five-second grace period. A compatible reader can join it during that time. If it is still running without readers when the grace period ends, the router interrupts the load. Forward the supplied `signal` to `fetch` so the request can abort too.\n\nWhen the Navigation API is available without precommit, Adeptus emulates the wait. Without the Navigation API, ordinary links in server-rendered HTML still work as full document navigations. See [browser support](/docs/navigation-drivers#browser-support) for the differences.',
         list: [
-          "**Cancellation you can see**: Stop or another click gives the pending navigation up at once; the loads it started end after the grace period unless something reads them again.",
+          "**Cancellation.** A second link can supersede a pending navigation. Use Stop during native precommit or Escape during emulation.",
           '**Scroll containers, not just `window`**: Mark any scrollable sidebar or pane with `data-router-scroll="sidebar"` and Adeptus saves and restores its scroll offset per history entry, cleaning up automatically when an entry is disposed.',
           "**Deliberate focus management**: Mark your page's primary heading with `data-router-focus` (and `tabindex=\"-1\"`) so keyboard and screen-reader focus lands there after a navigation. Without a mark, the outlet itself takes the focus. A field the reader focused in a layout keeps it, and search-param updates leave the focus alone. A hidden live region announces each new screen's title.",
           "**History-scoped snapshots**: Routes with `persist: true` store eligible query data directly on the Navigation API's history entry state, partitioned by the current `Session` identity.",
@@ -148,25 +154,26 @@ export const architecture: ReadonlyArray<Article> = [
         id: "browser-support",
         subsection: true,
         title: "Browser support and navigationMode",
-        body: '`navigationMode` in the `start` or `WebRouter.platform` options picks the commit mode: `"auto"` (the default) uses `native` where the browser has a precommit handler and `emulated` elsewhere; `"emulated"` forces the emulation, which is useful to test Safari\'s behavior in Chromium; `"native"` asks for native and still falls back to emulated where the browser lacks it.\n\nThe emulated mode cancels the browser\'s `navigate` event, loads with the URL where it was, then repeats the navigation to commit. Two things differ: the browser has no navigation under way while the data loads, so its Stop button stops nothing (Escape cancels the pending navigation instead); and the cancelled first navigation fires the window\'s `navigateerror` with an `AbortError`, which is expected and not a failure of your app.',
+        body: '`navigationMode` in the `start` or `WebRouter.platform` options picks the commit mode: `"auto"` (the default) uses `native` where the browser has a precommit handler and `emulated` elsewhere; `"emulated"` forces the emulation, which is useful to test both modes in one browser; `"native"` asks for native and still falls back to emulated where the browser lacks it.\n\nThe emulated mode cancels the browser\'s `navigate` event, loads with the URL where it was, then repeats the navigation to commit. Two things differ: the browser has no navigation under way while the data loads, so its Stop button stops nothing (Escape cancels the pending navigation instead); and the cancelled first navigation fires the window\'s `navigateerror` with an `AbortError`, which is expected and not a failure of your app.',
         table: {
           headers: ["Browser", "What happens"],
           rows: [
             [
-              "Chromium 141+ (Chrome, Edge)",
+              "Navigation API with `NavigationPrecommitController`",
               "`native`: the browser holds the navigation; Stop and the tab spinner follow it.",
             ],
             [
-              "Safari 26.2+ and other engines with the Navigation API but no precommit",
+              "Navigation API without native precommit",
               "`emulated`: same screens and policies; Escape stops a pending navigation.",
             ],
             [
               "Browsers without the Navigation API",
-              "`start` fails with `NavigationUnsupported`. In `app`, `static` and `cloudflare` projects the server HTML stays usable: links and native form posts load full documents. A `spa` project has no server HTML, so show a message from the failed `start`.",
+              "`start` fails with `NavigationUnsupported`. Server-rendered and static HTML remains readable. Links load full documents. Native form posts need a server that handles them. A `spa` project has no server HTML, so show a message from the failed `start`.",
             ],
           ],
         },
         file: "src/entry.client.ts · force the emulation",
+        check: "compile",
         code: `import { start } from "@adeptus/core/web"
 import { app } from "./app"
 
@@ -176,7 +183,7 @@ if (import.meta.hot) import.meta.hot.dispose(() => running.dispose())`,
       {
         id: "in-memory-driver",
         title: "In-memory driver",
-        body: "You don't need a browser, or even `happy-dom`, to run an Adeptus router. `makeMemory` and `layerMemory` from `@adeptus/core/navigation` implement the exact same `Navigation` service entirely in memory.\n\nIt mints unique `EntryId`s on push and replace, clones entry state with `structuredClone` (catching non-serializable bugs in tests just like a real browser), runs the same `FiberHandle` superseding interruption when a second navigation overtakes the first, and exposes `entries()`, `index()`, `url()`, `state()`, and `setState()` for direct assertions.",
+        body: "Use the in-memory Navigation service to test a router without a browser. `layerMemory` provides the service to the router. For direct assertions, `makeMemory` returns a controller with the service in `backend` and methods for inspecting the history, including `entries()`, `index()`, `url()` and `state()`. Entry state is copied with `structuredClone`.",
         file: "test/navigation.test.ts",
         code: `import { Effect, Layer, Schema } from "effect"
 import { expect, it } from "@effect/vitest"
@@ -210,13 +217,24 @@ it.effect("navigates in memory", () =>
 )`,
         callout: {
           kind: "tip",
-          body: "Pair `layerMemory` with Effect's `TestClock` to test `staleTime` expiration, slow `Effect.delay` resources, superseding clicks, and optimistic rollbacks deterministically in milliseconds, with zero flaky timers.\n\nFor an app made with `App.define` or `WebRouter.define`, `Testing.router(app)` from `@adeptus/core/testing` sets all of this up: the history in memory, the store, the session and the renderer. See [Testing](/docs/testing#test-navigation).",
+          body: "Pair `layerMemory` with Effect's `TestClock` to test expiration or delayed resources without waiting for real time to pass.\n\nFor apps built with `App.define` or `WebRouter.define`, [Testing](/docs/testing#test-navigation) shows how `Testing.router(app)` from `@adeptus/core/testing` supplies the history, store, session and renderer.",
         },
       },
       {
         id: "embedded-and-multi-router",
         title: "Beyond full-page browser apps",
-        body: 'Because `layerMemory` never touches `window.location` or browser history, you can also run a full Adeptus app inside environments where the browser address bar isn\'t yours to own, such as an embedded widget inside a host page, a split-pane inspector, an Electron/Tauri window, or a server-side `ServerRouter.handler` request.\n\nPass `navigation: "memory"` (with an initial URL) to `WebRouter.platform` or `start` when you want a DOM-mounted Adeptus app driven by in-memory history instead of `window.navigation`.',
+        body: "For a widget with its own history, pass a navigation layer to `start` or `WebRouter.platform`. The initial URL selects the first route. Navigating in memory leaves the host page's address bar and history alone. When you supply `navigation`, the router ignores `navigationMode`.",
+        file: "src/entry.client.ts · in-memory history",
+        check: "compile",
+        code: `import { layerMemory } from "@adeptus/core/navigation"
+import { start } from "@adeptus/core/web"
+import { app } from "./app"
+
+const running = await start(app, {
+  root: "#view",
+  navigation: layerMemory("https://app.test/"),
+})
+if (import.meta.hot) import.meta.hot.dispose(() => running.dispose())`,
       },
     ],
   },

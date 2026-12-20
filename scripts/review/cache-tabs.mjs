@@ -15,7 +15,7 @@ export const write = async (value) => {
   let armed = true;
   Storage.prototype.getItem = function(key) {
     const captured = original.call(this, key);
-    if (armed && key === "adeptus:version:shared") {
+    if (armed && key === "adeptus-v3:0::version:shared") {
       armed = false;
       const wait = new XMLHttpRequest();
       wait.open("GET", "/review-barrier", false);

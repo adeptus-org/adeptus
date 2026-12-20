@@ -6,19 +6,19 @@ export const welcome: Article = {
   title: "Introduction",
   group: "Getting started",
   summary:
-    "Adeptus is a screen-first TypeScript framework built on Effect and the browser's Navigation API. Declare a route once and get validated URLs, fiber-cancelled data loading, scoped layers, SSR streaming, and View Transitions without component-level boilerplate.",
+    "Adeptus is a TypeScript framework built on Effect. Define typed URLs, load data and choose when a navigation changes the screen. Render the first page on the server and hydrate it in the browser.",
   sections: [
     {
       id: "why-adeptus",
       title: "Why Adeptus is different",
-      body: "Most frontend routers stop at matching a path and rendering a component. Everything that actually breaks in production gets pushed onto your components: cancelling stale fetches, preventing spinner flicker, keeping layouts mounted, restoring scroll containers, wiring server-only secrets, and rolling back concurrent form writes.\n\nAdeptus moves those problems into the router itself, backed by Effect's structured concurrency, `Scope`, `Layer`, and `Schema`:",
+      body: "Think about a reader who opens an article from a list. Should the list stay usable until the article arrives? What happens if the reader opens another article first, or the request fails?\n\nIn Adeptus, you make those decisions on the route. The router coordinates navigation, the cache tracks reads and the view receives the result.",
       list: [
-        '**[Screen-first architecture](/docs/screen-first)**: A route never swaps to `Ready` until both its essential data and lazy view module have loaded. Failed clicks can stay on the origin page (`onLoadError: "origin"`) without losing user context.',
-        "**[Two navigation drivers](/docs/navigation-drivers)**: Run on the browser's native **Navigation API** (with real precommit, Stop-button fiber interruption, and zero-JS SSR fallback) or run **completely in memory** (`layerMemory`) for SSR, millisecond Effect tests, and embedded hosts.",
-        "**[Effect-native lifetimes](/docs/services)**: Route `provides` layers are reference-counted with `RcMap` and tied to Effect `Scope`s. Shared layouts never tear down on sibling clicks, and missing services are caught by TypeScript at compile time.",
-        "**[Automatic query graph & RFC 9111 HTTP freshness](/docs/cache)**: Calling one query inside another tracks dependencies, propagates `no-store`, and clamps cache lifetimes automatically.",
-        "**[Outlet-scoped View Transitions](/docs/transitions)**: Built-in `Motion` presets animate only the inner `[data-router-outlet]` while shared layouts stand still, with shared-element flight via `data-router-flight`.",
-        "**[Built-in Journal, Replay & MCP DevTools](/docs/devtools)**: Record real sessions, export them straight to Vitest via `Replay.toVitest`, inject failures in Chaos Lab, or inspect live tabs from AI agents over `/__adeptus/mcp`.",
+        '**[Screen-first navigation](/docs/screen-first)** waits for essential data and the view module by default on a link click. With `onLoadError: "origin"`, a failed load can leave the reader on the current page.',
+        "**[Navigation drivers](/docs/navigation-drivers)** connect the router to the browser’s Navigation API or to an in-memory history for server rendering and tests.",
+        "**[Effect services](/docs/services)** let a layout provide a service to its children. Navigating between siblings can keep the same service alive.",
+        "**[Query dependencies](/docs/cache)** let you invalidate a record and refresh the pages that read it. Queries can use HTTP freshness headers or an explicit lifetime.",
+        "**[View Transitions](/docs/transitions)** let you animate an outlet while its parent layout stays in place.",
+        "**[DevTools](/docs/devtools)** let you inspect a navigation, delay a loader in Chaos Lab or export a recording as a Vitest test. The development bridge exposes these tools to coding agents over MCP.",
       ],
     },
     {
@@ -50,7 +50,7 @@ export const welcome: Article = {
     {
       id: "from-route-to-page",
       title: "From route to page",
-      body: "Once a URL matches, a route loads its essential data with an Effect and hands the verified result to your template as `page.data`. If the user clicks another trail before the first request finishes, the router interrupts the abandoned Effect fiber tree automatically.\n\nNot everything on a page has to block the first paint, either. A title and map can appear right away while a slower weather report [streams in separately](/docs/server-rendering#stream-a-resource), with its own loading and error states.",
+      body: "The example above matches URLs. To render a screen, use `Page.define` as in the [Quick start](/docs/quick-start). A page can read its essential data with `load` or `query`. The ready view receives the result as `page.data`.\n\nIf the reader chooses another trail, the router stops waiting for the first navigation. A compatible read can still reuse [work in flight](/docs/navigation-drivers#browser-navigation-api). A slower weather report can [stream separately](/docs/server-rendering#stream-a-resource), with its own loading and error states.",
     },
     {
       id: "where-to-start",

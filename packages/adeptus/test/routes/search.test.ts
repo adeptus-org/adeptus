@@ -19,9 +19,11 @@ it.live("decodes the query with the route's schema, builds it into links, and re
     const board = Route.define({
       id: "board",
       search: Schema.Struct({ tab: Schema.optional(Schema.Literals(["a", "b"])) }),
-      key: () => "board",
-      load: () => Effect.sync(() => loaded.push("board")).pipe(Effect.as("board")),
-      staleTime: "1 minute",
+      load: {
+        key: () => "board",
+        staleTime: "1 minute",
+        run: () => Effect.sync(() => loaded.push("board")).pipe(Effect.as("board")),
+      },
     })
 
     const tree = Route.tree([

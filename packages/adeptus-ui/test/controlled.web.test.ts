@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { createSwitchController } from "@ui-sdk/core/switch"
-import { Context, Effect, Option, SubscriptionRef } from "effect"
+import { Context, Effect, Option, Ref, SubscriptionRef } from "effect"
 import { Route, Router } from "@adeptus/core"
 import * as Navigation from "@adeptus/core/navigation"
 import type { TemplateElement } from "@adeptus/core/renderer/template"
-import { Page, WebRouter, start } from "@adeptus/core/web"
+import * as Cache from "@adeptus/core/cache"
+import { App, Page, WebRouter, start } from "@adeptus/core/web"
 import { expect, it, vi } from "@effect/vitest"
-import { Dialog, SegmentedControl, Switch, resolvePart } from "../src/index"
+import { Dialog, Drawer, SegmentedControl, Switch, resolvePart } from "../src/index"
 
 const home = Route.define({ id: "home", load: () => Effect.void })
 class Site extends Router.Service<Site>()("test/ui/Controlled", Route.tree([{ path: "/", route: home }])) {}
@@ -73,6 +74,59 @@ it.live("keeps two selectors on one ref, retaining the same focused item without
     yield* Effect.promise(() => expect.poll(selected).toEqual(["C", "C"]))
     expect(yield* SubscriptionRef.get(unit)).toBe("C")
     expect(onValueChange).toHaveBeenCalledTimes(1)
+  }),
+)
+
+it.live("keeps a controlled radio's explicit reset default separate from its rendered value", () =>
+  Effect.gen(function* () {
+    const mode = SegmentedControl.local<string>({ id: "mode", name: "mode", value: "plan", defaultValue: "plan" })
+    const root = yield* mount((ui) =>
+      mode.render({ value: "build" }, () =>
+        ui.el(
+          "form",
+          {},
+          ...["plan", "build"].map((value) => SegmentedControl.Input(ui, mode, { slotProps: { value } })),
+        ),
+      ),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("form")).not.toBeNull())
+    const form = root.querySelector("form")
+    if (!form) throw new Error("Missing form")
+    expect(new FormData(form).get("mode")).toBe("build")
+    form.reset()
+    expect(new FormData(form).get("mode")).toBe("plan")
+  }),
+)
+
+it.live("preserves the native reset default when an uncontrolled segmented control redraws", () =>
+  Effect.gen(function* () {
+    const control = yield* SegmentedControl.make({ id: "mode", name: "mode", defaultValue: "plan" })
+    const values = ["plan", "build"]
+    const Mode = Page.component({ uses: {}, follows: () => ({ tick: control.tick }) }, (_, __, ui) =>
+      control.render({}, () =>
+        SegmentedControl.Root(
+          ui,
+          control,
+          { attrs: { "aria-label": "Mode" } },
+          ...values.map((value) => SegmentedControl.Item(ui, control, { slotProps: { value } }, value)),
+          ...values.map((value) => SegmentedControl.Input(ui, control, { slotProps: { value } })),
+        ),
+      ),
+    )
+    const root = yield* mount((ui) => ui.el("form", {}, Mode(ui, {})))
+    yield* Effect.promise(() =>
+      expect.poll(() => root.querySelector('[aria-checked="true"]')?.textContent).toBe("plan"),
+    )
+    const form = root.querySelector("form")
+    if (!form) throw new Error("Missing form")
+    control.instance.api.setValue("build")
+    yield* Effect.promise(() =>
+      expect.poll(() => form.querySelector('[aria-checked="true"]')?.textContent).toBe("build"),
+    )
+    expect(new FormData(form).get("mode")).toBe("build")
+    expect(form.querySelector("input[checked]")?.getAttribute("value")).toBe("plan")
+    form.reset()
+    expect(new FormData(form).get("mode")).toBe("plan")
   }),
 )
 
@@ -217,6 +271,88 @@ it.live("keeps local controllers only on committed roots, including rebinds of a
       }),
     )
     expect(controller.getChecked()).toBeUndefined()
+  }),
+)
+
+it.live("updates a focused switch from a save without echoing it or replacing the editor", () =>
+  Effect.gen(function* () {
+    const enabled = yield* Ref.make(false)
+    const changed = vi.fn(() => Effect.void)
+    const Editor = Page.component(
+      { state: () => ({ toggle: Switch.local({ id: "alerts", checked: false, onCheckedChange: changed }) }) },
+      ({ checked }: { checked: boolean }, _services, ui) => {
+        const { toggle } = ui.state.value
+        return toggle.render({ checked }, () =>
+          ui.el(
+            "section",
+            {},
+            ui.el("input", { name: "draft" }),
+            Switch.Root(ui, toggle, {}, Switch.Thumb(ui, toggle)),
+          ),
+        )
+      },
+    )
+    const settings = Page.define({
+      path: "/",
+      load: () => Ref.get(enabled),
+      actions: ({ action }) => ({ save: action({ run: () => Ref.set(enabled, true) }) }),
+      view: (page, ui) => Editor(ui, { checked: page.data }),
+    })
+    const root = document.createElement("main")
+    document.body.append(root)
+    yield* Effect.addFinalizer(() => Effect.sync(() => root.remove()))
+    const running = yield* Effect.acquireRelease(
+      Effect.promise(() =>
+        start(App.define({ pages: [settings] }), {
+          root,
+          cache: Cache.none,
+          navigation: Navigation.layerMemory("https://app.test/"),
+        }),
+      ),
+      (app) => Effect.promise(() => app.dispose()),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("button")).not.toBeNull())
+    const button = root.querySelector("button")
+    const draft = root.querySelector("input")
+    if (!button || !draft) return yield* Effect.die("Editor did not mount")
+    expect(button.getAttribute("aria-checked")).toBe("false")
+    draft.value = "unfinished"
+    button.focus()
+    yield* Effect.promise(() => running.act(settings, "save", "/"))
+    yield* Effect.promise(() => expect.poll(() => button.getAttribute("aria-checked")).toBe("true"))
+    expect(document.activeElement).toBe(button)
+    expect(root.querySelector("input")?.value).toBe("unfinished")
+    expect(changed).not.toHaveBeenCalled()
+  }),
+)
+
+it.live("opens a triggerless drawer from external state and lets its close button dismiss it", () =>
+  Effect.gen(function* () {
+    const open = yield* SubscriptionRef.make(false)
+    const Sheet = Page.component(
+      { state: () => ({ sheet: Drawer.local({ id: "sheet" }) }), follows: () => ({ open }) },
+      (_, __, ui, now) => {
+        const { sheet } = ui.state.value
+        return sheet.render({ open: now.open, onOpenChange: (next) => SubscriptionRef.set(open, next) }, () =>
+          ui.el(
+            "section",
+            {},
+            Drawer.Viewport(ui, sheet, {}, Drawer.Content(ui, sheet, {}, Drawer.Close(ui, sheet, {}, "Close"))),
+          ),
+        )
+      },
+    )
+    const root = yield* mount((ui) => ui.el("main", {}, Sheet(ui, {})))
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("section")).not.toBeNull())
+    // The SDK can keep the closed content mounted but hidden after its exit.
+    const close = () => root.querySelector<HTMLButtonElement>('[role="dialog"]:not([hidden]) button')
+    expect(close()).toBeNull()
+    yield* SubscriptionRef.set(open, true)
+    yield* Effect.promise(() => expect.poll(close).not.toBeNull())
+    close()?.click()
+    yield* Effect.promise(() => expect.poll(close).toBeNull())
+    yield* SubscriptionRef.set(open, true)
+    yield* Effect.promise(() => expect.poll(close).not.toBeNull())
   }),
 )
 

@@ -29,8 +29,7 @@ describe("two routers sharing a store", () => {
         const gates = { one: yield* Deferred.make<void>(), ten: yield* Deferred.make<void>() }
         const total = Route.define({
           id: "total",
-          key: () => "total",
-          load: () => Effect.succeed(0),
+          load: { key: () => "total", run: () => Effect.succeed(0) },
           actions: ({ action }) => ({
             add: action({
               optimistic: ({ data, input }) => Number(data) + Number(input.n),
