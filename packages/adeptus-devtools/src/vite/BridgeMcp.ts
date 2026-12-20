@@ -198,14 +198,14 @@ export const DevtoolsToolkitLayer = DevtoolsToolkit.toLayer(
       forward: ({ tabId, timeoutMillis }) => navigation(tabId, { _tag: "Forward" }, timeoutMillis),
       reload: ({ tabId, timeoutMillis }) => navigation(tabId, { _tag: "Reload" }, timeoutMillis),
       invalidate: ({ tabId, keys }) => command(tabId, { _tag: "Invalidate", keys }),
-      set_chaos_rule: ({ tabId, match, delayMillis, fail: failure, hold }) => {
+      set_chaos_rule: ({ tabId, target = "loader", match, delayMillis, fail: failure, hold }) => {
         if (delayMillis === undefined && failure === undefined && hold !== true) {
           return fail("Set delayMillis, fail or hold: true")
         }
         const id = `mcp-${randomUUID()}`
         const rule = {
           id,
-          target: "loader" as const,
+          target,
           match,
           enabled: true,
           ...(delayMillis !== undefined && { delayMillis }),

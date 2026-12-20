@@ -458,11 +458,26 @@ describe("Vite bridge sessions", () => {
             Effect.promise(() => call(sessions, name, args, error))
           yield* ask("set_chaos_rule", { match: "my-route", delayMillis: 100 })
           yield* Effect.promise(() => vi.waitFor(() => expect(root.textContent).toContain("my-route")))
+          yield* ask("set_chaos_rule", { target: "action", match: "reply", fail: "offline" })
+          yield* ask("set_chaos_rule", { target: "invalid", match: "*", hold: true }, true)
+          expect(yield* chaos.rules).toMatchObject([
+            { target: "loader", match: "my-route" },
+            { target: "action", match: "reply" },
+          ])
+          yield* chaos.intercept("loader", "reply", "key")(Effect.void)
+          expect(yield* Effect.flip(chaos.intercept("action", "thread", "reply")(Effect.void))).toMatchObject({
+            target: "action",
+            message: "offline",
+          })
           // The snapshot is asked of the tab, not read from what it last sent.
           yield* chaos.setRule({ id: "local", target: "loader", match: "unseen", delayMillis: 5 })
           expect(yield* ask("get_snapshot")).toMatchObject({
             fresh: true,
-            snapshot: { rules: [{ match: "my-route" }, { match: "unseen" }], pending: null, origin: null },
+            snapshot: {
+              rules: [{ match: "my-route" }, { match: "reply" }, { match: "unseen" }],
+              pending: null,
+              origin: null,
+            },
           })
           yield* chaos.removeRule("local")
           click("Clear all")

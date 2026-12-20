@@ -1,5 +1,6 @@
 import { Context, Schema } from "effect"
 import { Tool, Toolkit } from "effect/ai"
+import { Inspector } from "@adeptus/core"
 import { AppHref } from "./BridgeProtocol"
 import { ChainParams, readTools, TraceParams } from "./Queries"
 
@@ -145,18 +146,24 @@ export const DevtoolsToolkit = Toolkit.make(
   ),
   write(
     "set_chaos_rule",
-    "Delay, fail or hold the loaders that match, in the target tab.",
+    'Delay, fail or hold matching router calls in the tab before they run. For example: {"target":"action","match":"reply","hold":true}.',
     inTab({
-      match: Schema.NonEmptyString.annotate({ description: "A route id, a cache key, or * for every loader." }),
+      match: Schema.NonEmptyString.annotate({
+        description:
+          "Route id, substring of a cache key or action intent, prefix ending in *, or * for all calls of this target.",
+      }),
+      target: Schema.optionalKey(Inspector.ChaosTarget.annotate({ description: "Defaults to loader." })),
       delayMillis: Schema.optionalKey(
         Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
-          description: "Delay each matching load by this many milliseconds.",
+          description: "Delay each matching call by this many milliseconds.",
         }),
       ),
       fail: Schema.optionalKey(
-        Schema.NonEmptyString.annotate({ description: "Fail each matching load with this message." }),
+        Schema.NonEmptyString.annotate({ description: "Fail each matching call with this message." }),
       ),
-      hold: Schema.optionalKey(Schema.Boolean.annotate({ description: "Hold each matching load until released." })),
+      hold: Schema.optionalKey(
+        Schema.Boolean.annotate({ description: "Hold each matching call until release_all_held." }),
+      ),
     }),
     { destructive: false, idempotent: false },
   ),
