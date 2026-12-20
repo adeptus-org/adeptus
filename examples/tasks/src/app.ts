@@ -245,7 +245,7 @@ export const detail = Page.define({
   params: { id: TaskId },
   query: ({ params }: QueryContext<{ readonly id: string }>) => Route.query(TaskById, params),
   actions: { edit: editTask, remove: removeTask },
-  head: (page) => ({ title: page.data.title }),
+  head: (page) => (page._tag === "Ready" ? { title: page.data.title } : {}),
   screens: {
     error: ({ error }, ui) =>
       ui.el(

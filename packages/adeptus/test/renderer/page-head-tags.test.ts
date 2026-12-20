@@ -7,6 +7,7 @@ import { Page } from "../../src/web"
 
 const article = Route.define({ id: "article" })
 const page = {
+  _tag: "Ready" as const,
   data: null,
   params: {},
   search: {},

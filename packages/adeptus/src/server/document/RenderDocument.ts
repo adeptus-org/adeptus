@@ -52,8 +52,7 @@ import { Dom } from "../../dom/Dom"
 import { Outlet } from "../../dom/outlet/Outlet"
 import { inertNavigator, Navigator, RouterStatus, staticRouterStatus } from "../../renderer/view/NavigationServices"
 import { pageInfoOf } from "../../renderer/view/View"
-import { mergeHeads } from "../../screen/page/Head"
-import type { DocumentHead } from "../../screen/page/Head"
+import { fallbackHeads, screenHead } from "../../dom/outlet/ScreenHead"
 import { collectConfig } from "../../screen/PublicConfig"
 import type { InvalidPages } from "../../screen/page/Page"
 import type { ViewTools } from "../../dom/DomView"
@@ -86,18 +85,6 @@ import type { BuiltPayload } from "./PublicJournal"
 import * as Shell from "./Shell"
 import { DocumentShell } from "./Shell"
 import { Beyond, failedScreen, failureAt, nothingMore, sameKey, statusOf } from "./ScreenOutcome"
-
-/** The title of a screen that has no page of its own to say one: the heading its
- * fallback view shows. A screen still loading says nothing yet. */
-const fallbackHead = (screen: ServerPayload["screen"]): Option.Option<DocumentHead> =>
-  Match.value(screen).pipe(
-    Match.when("NotFound", () => Option.some({ title: "Page not found" })),
-    Match.when(
-      (kind) => kind === "Failed" || kind === "Invalid",
-      () => Option.some({ title: "This page could not be opened" }),
-    ),
-    Match.orElse(() => Option.none<DocumentHead>()),
-  )
 
 /**
  * The page for a request, run in the request's scope, with its history and its store.
@@ -169,46 +156,6 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           ),
         ),
       )
-    const headOf = (
-      screen: AppScreen,
-      servicesOf: (part: { readonly matchId: MatchId }) => Context.Context<never>,
-    ): Effect.Effect<DocumentHead | undefined> => {
-      // A failed page has no head of its own: its layouts' heads, and the failure's title.
-      if (screen._tag !== "Ready" && screen._tag !== "Failed") return Effect.succeed(undefined)
-      const href = tools.url.pathname + tools.url.search
-      const under = pageInfoOf({ routeId: screen.routeId, href, params: screen.params })
-      const parts = screen._tag === "Ready" ? [...screen.layouts, screen] : screen.layouts
-      const fallback = Option.toArray(fallbackHead(screen._tag))
-      return Effect.try(() => {
-        const collected: Array<DocumentHead> = []
-        for (const part of parts) {
-          const headSpec = Option.flatMap(lookup(part.routeId), (drawn) => drawn.head)
-          if (Option.isSome(headSpec)) {
-            collected.push(
-              headSpec.value.evaluate(
-                {
-                  data: part.data,
-                  params: part.params,
-                  search: part.search,
-                  url: tools.url,
-                  href,
-                  under,
-                },
-                servicesOf(part),
-              ),
-            )
-          }
-        }
-        collected.push(...fallback)
-        return collected.length > 0 ? mergeHeads(collected) : undefined
-      }).pipe(
-        Effect.catchCause(
-          unlessInterrupted((cause) =>
-            Effect.as(Effect.logWarning("The head could not be evaluated on the server.", cause), undefined),
-          ),
-        ),
-      )
-    }
     const config = collectConfig(typeof options.config === "function" ? options.config(request) : options.config)
     /** The client will load its own data. A marked shell can still have the screen drawn. */
     const clientOnly = (
@@ -232,7 +179,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         pending: [],
         ...(config !== undefined ? { config } : {}),
       }
-      const head = Option.getOrUndefined(fallbackHead(screen))
+      const head = fallbackHeads[screen]
       return Match.valueTags(shell, {
         Marked: (marked) =>
           Effect.map(
@@ -608,7 +555,18 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           screenBuiltins,
           Option.getOrElse(router.servicesOf(part), () => Context.empty()),
         )
-      const head = yield* headOf(screen, servicesFor)
+      const head = yield* Effect.try(() =>
+        screenHead(screen, url, lookup, servicesFor, tools.services).evaluate(),
+      ).pipe(
+        Effect.catchCause(
+          unlessInterrupted((cause) =>
+            Effect.as(
+              Effect.logWarning("The head could not be evaluated on the server.", cause),
+              fallbackHeads[screen._tag],
+            ),
+          ),
+        ),
+      )
       const written = yield* Match.valueTags(shell, {
         Marked: (marked) =>
           Effect.gen(function* () {

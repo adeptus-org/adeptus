@@ -79,7 +79,7 @@ export const product = Page.define({
   },
   commit: "when-ready",
   query: ({ params }) => Route.query(productQuery, params),
-  head: (page) => ({ title: pageTitle(page.data.name) }),
+  head: (page) => (page._tag === "Ready" ? { title: pageTitle(page.data.name) } : {}),
   view: (page, ui) => productView(page.data, page.url, ui),
 })
 

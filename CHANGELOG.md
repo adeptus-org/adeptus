@@ -18,8 +18,13 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Changed
+
+- Breaking: `Page.define`, `App.layout` and `Page.head` now pass a `Ready` or `Failed` state to `head`. Replace `head: ({ data }) => ({ title: data.title })` with `head: (page) => page._tag === "Ready" ? { title: page.data.title } : { title: "Page unavailable" }`. Return `{}` on failure to keep the default error title. Static callbacks work unchanged.
+
 ### Fixed
 
+- Failed destinations use the same title on the server, during hydration and on browser navigation, including Back. A failure that stays at the origin keeps its title.
 - `SegmentedControl.Input`, `RadioGroup.Input` and `Rating.Input` submit the rendered selection before hydration and without JavaScript, even when the initial value differs.
 
 ## [0.5.0] - 2026-12-19

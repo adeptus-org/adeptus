@@ -27,7 +27,7 @@ it("uses the page descriptor for SSR, head, hydration and typed links", async ()
         }),
     },
     ssr: true,
-    head: ({ data }) => ({ title: "Trail " + data }),
+    head: (page) => (page._tag === "Ready" ? { title: "Trail " + page.data } : {}),
     view: (page, { el }) => el("h1", {}, page.data),
   })
   const home = Page.define({
@@ -155,6 +155,55 @@ it("links to this screen through its search codec, retaining only other levels' 
   }
 })
 
+it("uses the failed query's head on the server, hydration, navigation and Back", async () => {
+  const thread = Query.define("test/thread-title", {
+    args: { id: Schema.String },
+    success: Schema.String,
+    error: Schema.Literal("Missing").annotate({ httpApiStatus: 404 }),
+    fetch: ({ id }) => (id === "gone" ? Effect.fail("Missing" as const) : Effect.succeed(id)),
+  })
+  const page = Page.define({
+    path: "/t/:id",
+    params: { id: Schema.String },
+    query: ({ params }) => Route.query(thread, params),
+    onLoadError: "destination",
+    head: (state) => {
+      if (state._tag === "Ready") return { title: state.data }
+      if (state.error._tag === "LoadFailed") return { title: `${state.error.error} ${state.params.id}` }
+      return {}
+    },
+    screens: { error: (_, ui) => ui.el("h1", {}, "Thread not found") },
+    view: (state, ui) => ui.el("h1", {}, state.data),
+  })
+  const app = App.define({ pages: [page] })
+  const render = served(ServerRouter.handler(app, {}), shell)
+  const url = "https://example.org/t/gone"
+  const response = await Effect.runPromise(Effect.provide(render(new Request(url)), headless))
+  expect(response.status).toBe(404)
+  const doc = new DOMParser().parseFromString(await response.text(), "text/html")
+  expect(doc.title).toBe("Missing gone")
+  document.body.innerHTML = doc.body.innerHTML
+  const original = document.title
+  document.title = "A"
+  const running = await start(app, { root: "#view", hydrate: true, navigation: Navigation.layerMemory(url) })
+  try {
+    expect(document.title).toBe("Missing gone")
+    await running.navigate("/t/A")
+    expect(document.title).toBe("A")
+    await running.navigate("/t/gone")
+    expect(document.title).toBe("Missing gone")
+    await running.navigate("/t/B")
+    expect(document.title).toBe("B")
+    await running.back()
+    await expect.poll(() => document.querySelector("#view h1")?.textContent).toBe("Thread not found")
+    expect(document.title).toBe("Missing gone")
+  } finally {
+    await running.dispose()
+    document.title = original
+    document.body.replaceChildren()
+  }
+})
+
 it("prefers page screens for a failed SSR query and an immediate navigation, falling back to app screens elsewhere", async () => {
   const gate = Promise.withResolvers<void>()
   const detail = Query.define("test/page-screens", {
@@ -206,6 +255,7 @@ it("prefers page screens for a failed SSR query and an immediate navigation, fal
     await expect.poll(() => document.querySelector("#view")?.textContent).toBe("Missing slow")
     await running.navigate("/other")
     expect(document.querySelector("#view")?.textContent).toBe("App error")
+    expect(document.title).toBe("This page could not be opened")
   } finally {
     gate.resolve()
     await running.dispose()

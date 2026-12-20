@@ -41,7 +41,7 @@ Open `src/app.ts` in your new project to start editing. The starter already wire
 Replace `src/app.ts` with this minimal two-page app:
 
 ```ts
-import { Effect, Schema } from "effect"
+import { Effect, Match, Schema } from "effect"
 import { App, Page } from "@adeptus/core/web"
 
 const trail = Page.define({
@@ -49,7 +49,11 @@ const trail = Page.define({
   params: { name: Schema.String },
   load: { success: Schema.String, run: ({ params }) => Effect.succeed("Notes for " + params.name) },
   ssr: true,
-  head: (page) => ({ title: page.data }),
+  head: (page) =>
+    Match.valueTags(page, {
+      Ready: ({ data }) => ({ title: data }),
+      Failed: () => ({}),
+    }),
   view: (page, { el }) => el("article", {}, el("h1", {}, page.data), el("a", { href: "/" }, "All trails")),
 })
 
@@ -63,7 +67,8 @@ export const app = App.define({ pages: [home, trail] })
 
 What this gives you out of the box:
 
-- **Type-safe links:** Change `"Calima"` to `"Dapa"` and TypeScript validates the params passed to `page.href`; the loader result feeds both the heading and `<title>`.
+- **Type-safe links:** Change `"Calima"` to `"Dapa"` and TypeScript validates the params passed to `page.href`.
+- **Page titles:** One `head` callback handles `Ready` with `data` and `Failed` with `error` (`LoadError<E>`). Both share `params`, `search`, `url`, `href` and `under`. Return `{}` on failure to keep the generic failure title, or use `head: () => ({ title: "Trails" })` for the same title in both states.
 - **Safe hydration:** `load.success` describes the public result. For a fallible SSR loader, `load.error` describes its public failures.
 - **Per-request server services:** Keep databases, tokens, and write operations in server layers (see the [server guide](packages/adeptus/README.md#add-server-services-when-a-page-needs-them)).
 

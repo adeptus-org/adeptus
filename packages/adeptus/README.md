@@ -37,19 +37,27 @@ If your agent does not discover skills, point it to `node_modules/@adeptus/core/
 Put the app in `src/app.ts`. A page combines its URL, loader and view. A plain Effect loader needs an explicit public data contract to send its result to the browser. Include only fields the reader is allowed to see.
 
 ```ts
-import { Effect, Schema } from "effect"
+import { Effect, Match, Schema } from "effect"
 import { App, Page } from "@adeptus/core/web"
 
 const home = Page.define({
   path: "/",
   load: { success: Schema.String, run: () => Effect.succeed("Trail notes") },
   ssr: true,
-  head: (page) => ({ title: page.data }),
+  head: (page) =>
+    Match.valueTags(page, {
+      Ready: ({ data }) => ({ title: data }),
+      Failed: () => ({}),
+    }),
   view: (page, { el }) => el("h1", {}, page.data),
 })
 
 export const app = App.define({ pages: [home] })
 ```
+
+One `head` callback receives a tagged union. Both states share `params`, `search`, `url`, `href` and `under`. Only `Ready` has `data`; only `Failed` has `error` (`LoadError<E>`). Return `{}` from `Failed` to keep the generic failure title, or return a title such as `{ title: "Trail notes unavailable" }`. A static callback like `head: () => ({ title: "Trail notes" })` works unchanged and sets the same title in both states.
+
+Only a failure shown at the destination changes the head. Loaded layouts keep their metadata. If a lower-level `Page.head` uses services, the failed route can read services from the app and surviving layouts. If a required service is missing, Adeptus skips that head and uses the fallback title.
 
 For a Vite 8 project with ESM enabled, add this `vite.config.ts`. Vite+ projects can import `defineConfig` from `vite-plus`.
 
@@ -62,7 +70,7 @@ export default defineConfig({ plugins: [adeptus()] })
 
 The plugin generates the HTML shell, browser entry and server entry. It includes `src/style.css` when present. One build produces `dist/client` and `dist/server`. Run `node dist/server/start.mjs` with your app's runtime dependencies. The Node server listens on `127.0.0.1:3000` by default and prints the URL it answers for. Set `HOST`, `PORT` and the public `ORIGIN` behind a proxy. On `SIGTERM` it stops accepting connections, waits up to `shutdownTimeout` (10 seconds) for open responses, then cuts them and releases the app's services. A document whose first screen is not ready within `firstScreenTimeout` (30 seconds) answers 504. Form actions accept submissions only from that origin and answer others with 403. Without `ORIGIN`, a loopback listener treats `localhost`, `127.0.0.1` and `[::1]` on its port as the same origin. It serves `dist/client/assets/` with `cache-control: public, max-age=31536000, immutable`, other public files with `no-cache` and an `ETag` answered with 304, and leaves compression to a proxy or CDN in front of it. Serve assets from the client directory only. Keep the unrendered `index.html` private.
 
-- For a public site, use `adeptus({ output: "static" })`. It renders literal paths and `404.html` at build time. For dynamic routes, export `pagePaths` from `src/app.ts` using the same data as your links. Set `hydrate: true` for browser navigation or interaction. Custom server entries must also export the paths and declare public responses with `headers: () => ({ "cache-control": "public, max-age=0" })`. A private or `no-store` response stops the build. Add `sitemap: { origin: "https://example.com" }` to write `sitemap.xml` of those pages and a `robots.txt` that points to it (one of your own in `public/` is kept). A screen with no page to title it, an address no route has or a page that failed, gets its heading as its `<title>`, under the heads of the layouts that loaded.
+- For a public site, use `adeptus({ output: "static" })`. It renders literal paths and `404.html` at build time. For dynamic routes, export `pagePaths` from `src/app.ts` using the same data as your links. Set `hydrate: true` for browser navigation or interaction. Custom server entries must also export the paths and declare public responses with `headers: () => ({ "cache-control": "public, max-age=0" })`. A private or `no-store` response stops the build. Add `sitemap: { origin: "https://example.com" }` to write `sitemap.xml` of those pages and a `robots.txt` that points to it (one of your own in `public/` is kept). An unmatched address gets the not-found screen's heading as its `<title>`, under the heads of the layouts that loaded.
 - In `vp dev`, an edit of `src/app.ts` or a module it imports redraws the screen in place when the routes keep their contract (ids, paths, nesting, and what each says of its data, guards and actions): the new views are drawn over the old ones, so the router, its store, what is typed in fields, the scroll and components' `state` stay. An edit of a route's data, or of the tree, loads the page again. A function's source is compared, not the module constants it reads. Outside the generated entry, `start`'s `App.replace(nextApp)` does the same.
 - For a browser-only app, use `adeptus({ output: "spa" })`.
 - A Fetch host can use `adeptus({ adapter: "fetch" })` and import `fetch` from `dist/server/fetch.mjs`. Serve the client assets alongside it. For Cloudflare, pair `adeptus({ adapter: "cloudflare" })` with the platform plugin and `createWorker` from `@adeptus/core/worker`. The platform owns the Worker environment.

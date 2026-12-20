@@ -1,6 +1,14 @@
 import { Effect, Schema, type Scope } from "effect"
 import { expectTypeOf } from "vitest"
-import { Query, Route, type DataOf, type ErrorOf, type ReadServicesOf, type ServicesOf } from "../../src"
+import {
+  Query,
+  Route,
+  type DataOf,
+  type ErrorOf,
+  type LoadError,
+  type ReadServicesOf,
+  type ServicesOf,
+} from "../../src"
 import { App, Page } from "../../src/web"
 import { Testing } from "../../src/testing"
 
@@ -122,7 +130,7 @@ const page = Page.define({
     error: Trail.error,
     run: ({ params }) => Trail.get(params).pipe(Effect.catchTag("InvalidQueryArgs", () => Route.redirect("/"))),
   },
-  head: ({ data }) => ({ title: data.title }),
+  head: (state) => ({ title: state._tag === "Ready" ? state.data.title : state.error.message }),
   view: ({ data }, ui) => ui.el("h1", {}, data.title),
 })
 expectTypeOf<DataOf<typeof page>>().toEqualTypeOf<{ readonly title: string }>()
@@ -142,6 +150,18 @@ const projectedPage = Page.define({
   onLoadError: (failure) => {
     expectTypeOf(failure).toEqualTypeOf<{ readonly code: string }>()
     return "destination"
+  },
+  head: (state) => {
+    if (state._tag === "Failed") {
+      expectTypeOf(state.error).toEqualTypeOf<LoadError<{ readonly code: string }>>()
+      if (state.error._tag === "LoadFailed") {
+        // @ts-expect-error the public schema omits the loader's private detail
+        void state.error.error.detail
+      }
+      return { title: state.error.message }
+    }
+    expectTypeOf(state.data).toEqualTypeOf<string>()
+    return { title: state.data }
   },
   screens: {
     error: ({ error }, ui) => {

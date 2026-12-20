@@ -31,7 +31,7 @@ export const app = WebRouter.define({
     },
     "weather-city": {
       views: { ready: cityView },
-      head: Page.head(city, (page) => ({ title: `${page.data.name} · Atmosphere` })),
+      head: Page.head(city, (page) => (page._tag === "Ready" ? { title: `${page.data.name} · Atmosphere` } : {})),
       transitions: cityMotion,
     },
   },

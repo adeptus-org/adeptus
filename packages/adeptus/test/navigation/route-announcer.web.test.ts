@@ -10,9 +10,14 @@ class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}
 
 it("announces the screen drawn, and an alert when a navigation fails where it started", async () => {
   const home = Page.define({ path: "/", view: (_, ui) => ui.el("h1", {}, "Home") })
-  const about = Page.define({ path: "/about", view: (_, ui) => ui.el("h1", {}, "About us") })
+  const about = Page.define({
+    path: "/about",
+    head: () => ({ title: "About us" }),
+    view: (_, ui) => ui.el("h1", {}, "About us"),
+  })
   const broken = Page.define({
     path: "/broken",
+    head: () => ({ title: "Unavailable" }),
     ssr: true,
     load: {
       success: Schema.String,
@@ -34,6 +39,7 @@ it("announces the screen drawn, and an alert when a navigation fails where it st
     await expect.poll(polite).toBe("About us")
     await running.navigate("/broken").catch(() => undefined)
     await expect.poll(alert).toBe("Could not open /broken")
+    expect(document.title).toBe("About us")
     expect(document.querySelector("h1")?.textContent).toBe("About us")
   } finally {
     await running.dispose()

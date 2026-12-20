@@ -41,10 +41,14 @@ const site = WebRouter.define({
     home: { views: { ready: Page.template(home, (page, ui) => ui.el("h1", {}, page.data)) } },
     item: {
       views: { ready: Page.template(item, (page, ui) => ui.el("h1", {}, page.data)) },
-      head: Page.head(item, (page) => ({
-        title: page.data,
-        jsonLd: [{ "@context": "https://schema.org", "@type": "Product", name: page.data }],
-      })),
+      head: Page.head(item, (page) =>
+        page._tag === "Failed"
+          ? {}
+          : {
+              title: page.data,
+              jsonLd: [{ "@context": "https://schema.org", "@type": "Product", name: page.data }],
+            },
+      ),
     },
   },
 })

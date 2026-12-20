@@ -71,8 +71,10 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 
 Mark the heading that should receive focus after a navigation with `data-router-focus`. Give it `tabindex: -1` so it can take focus.
 
+Use one `head` callback for both states. Match before reading `data` (`Ready` only) or `error` (`Failed` only, `LoadError<E>`). Both states expose `params`, `search`, `url`, `href` and `under`. Return `{}` from `Failed` to keep the generic failure title. For a fixed title in both states, use `head: () => ({ title: "Projects" })`.
+
 ```ts
-import { Effect, Schema } from "effect"
+import { Effect, Match, Schema } from "effect"
 import { Query, Route } from "@adeptus/core"
 import { App, Page } from "@adeptus/core/web"
 
@@ -85,7 +87,11 @@ const project = Page.define({
   path: "/projects/:id",
   params: { id: Schema.String },
   query: ({ params }) => Route.query(Project, params),
-  head: (page) => ({ title: page.data }),
+  head: (page) =>
+    Match.valueTags(page, {
+      Ready: ({ data }) => ({ title: data }),
+      Failed: () => ({}),
+    }),
   view: (page, { el }) => el("h1", { tabindex: -1, "data-router-focus": "" }, page.data),
 })
 const home = Page.define({
@@ -223,7 +229,7 @@ The callback form `actions: ({ action }) => ({ ... })` builds client actions. **
 
 ```ts
 // src/app.ts
-import { Effect, Schema } from "effect"
+import { Effect, Match, Schema } from "effect"
 import { FormAction, Query, Route } from "@adeptus/core"
 import { App, Page } from "@adeptus/core/web"
 import { Button } from "@adeptus/ui/button"
@@ -264,7 +270,11 @@ export const editor = Page.define({
   actions: ({ action }) => ({
     rename: action({ ...rename, optimistic: ({ data, input }) => ({ ...data, title: input.title }) }),
   }),
-  head: ({ data }) => ({ title: data.title }),
+  head: (page) =>
+    Match.valueTags(page, {
+      Ready: ({ data }) => ({ title: data.title }),
+      Failed: () => ({}),
+    }),
   view: (page, ui) =>
     ui.el("form", { method: "post" }, ui.el("h1", {}, page.data.title), Fields(ui, page.intent("rename"))),
 })

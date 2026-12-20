@@ -9,7 +9,7 @@ A `run` you write yourself stays in the browser. Its change disappears on reload
 
 ```ts
 // src/app.ts
-import { Effect, Schema } from "effect"
+import { Effect, Match, Schema } from "effect"
 import { FormAction, Query, Route } from "@adeptus/core"
 import { App, Page } from "@adeptus/core/web"
 import { Button } from "@adeptus/ui/button"
@@ -54,7 +54,11 @@ export const editor = Page.define({
       invalidates: ({ params }) => [Route.query(Project, { id: params.id })],
     }),
   }),
-  head: ({ data }) => ({ title: data.title }),
+  head: (page) =>
+    Match.valueTags(page, {
+      Ready: ({ data }) => ({ title: data.title }),
+      Failed: () => ({}),
+    }),
   view: (page, ui) =>
     ui.el("form", { method: "post" }, ui.el("h1", {}, page.data.title), Fields(ui, page.intent("rename"))),
 })
@@ -77,7 +81,7 @@ export default [
 - The optimistic data is drawn over the screen and never written to the store. A refused write withdraws only its own change.
 - Omit `invalidates` to revalidate the screen and all the queries it reads, including nested `.get()` calls. Name a query, a query with arguments, a tag or a key for targeted invalidation of the changed input and its dependents. `invalidates: () => []` skips additional invalidation. Optimistic changes always reconcile their own key.
 - `fields` lists the inputs a native form the action did not save may be given back: in the status of the page drawn again, in the payload the browser hydrates with, and on the bare 422 form page. Leave secrets out.
-- Declare `query` before `actions` and `head` so both callbacks infer `data` from the query.
+- Declare `query` before `actions` and `head` so `optimistic` and the `Ready` branch of `head` infer `data` from the query.
 
 ## Show the action's progress
 

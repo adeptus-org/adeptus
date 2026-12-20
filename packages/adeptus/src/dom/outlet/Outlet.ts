@@ -496,6 +496,7 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
           base: dom.base,
           lookup,
           servicesOf,
+          appServices: routerWithBuiltins.services,
           run,
         })
   const inspector = yield* ScreenInspection
