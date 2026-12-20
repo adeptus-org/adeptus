@@ -132,7 +132,12 @@ export const DevtoolsToolkitLayer = DevtoolsToolkit.toLayer(
       Effect.flatMap(selectTab(tabId), use).pipe(Effect.provideService(Sessions, sessions))
     const command = (tabId: string | undefined, sent: BridgeCommand) =>
       inTab(tabId, (tab) =>
-        Effect.as(dispatch(tab, sent), { tabId: tab.tabId, status: "dispatched", command: sent._tag }),
+        Effect.gen(function* () {
+          yield* dispatch(tab, sent)
+          if (sent._tag === "ClearChaosRules") tab.streams?.clear()
+          if (sent._tag === "ReleaseAllHeld") tab.streams?.release()
+          return { tabId: tab.tabId, status: "dispatched", command: sent._tag }
+        }),
       )
     const navigation = (tabId: string | undefined, sent: BridgeCommand, timeoutMillis: number | undefined) =>
       navigateWith(tabId, sent, timeoutMillis).pipe(Effect.provideService(Sessions, sessions))
@@ -198,11 +203,35 @@ export const DevtoolsToolkitLayer = DevtoolsToolkit.toLayer(
       forward: ({ tabId, timeoutMillis }) => navigation(tabId, { _tag: "Forward" }, timeoutMillis),
       reload: ({ tabId, timeoutMillis }) => navigation(tabId, { _tag: "Reload" }, timeoutMillis),
       invalidate: ({ tabId, keys }) => command(tabId, { _tag: "Invalidate", keys }),
-      set_chaos_rule: ({ tabId, target = "loader", match, delayMillis, fail: failure, hold }) => {
-        if (delayMillis === undefined && failure === undefined && hold !== true) {
-          return fail("Set delayMillis, fail or hold: true")
-        }
+      set_chaos_rule: ({
+        tabId,
+        target = "loader",
+        match,
+        delayMillis,
+        fail: failure,
+        hold,
+        drop,
+        failNextReconnect,
+      }) => {
+        const persistent = delayMillis !== undefined || failure !== undefined || hold === true
+        if (!persistent && !drop) return fail("Set delayMillis, fail, hold: true or drop: true")
+        if (drop && (target !== "sse" || persistent)) return fail("Use drop alone with target sse")
+        if (failNextReconnect !== undefined && !drop) return fail("failNextReconnect requires drop")
         const id = `mcp-${randomUUID()}`
+        if (target === "sse") {
+          if (match !== "*" && (!match.startsWith("/") || /[?#*]/.test(match)))
+            return fail("Match an SSE pathname or *")
+          if (delayMillis !== undefined && (hold || delayMillis > 60000))
+            return fail("Use hold or an SSE delay up to 60000ms")
+          return inTab(tabId, (tab) =>
+            Effect.gen(function* () {
+              if (!tab.streams) return yield* fail("This tab does not support EventSource chaos")
+              if (drop) return { tabId: tab.tabId, dropped: tab.streams.drop(match, failNextReconnect) }
+              tab.streams.set({ match, hold: hold === true, delay: delayMillis ?? 0, fail: failure !== undefined })
+              return { tabId: tab.tabId, ruleId: id }
+            }),
+          )
+        }
         const rule = {
           id,
           target,

@@ -60,6 +60,7 @@ export const attach = (
   tools: Commands.TabTools,
   session?: {
     readonly tabId: string
+    readonly streamId?: string | undefined
     /** Publish a fresh inspection to all local and remote views. */
     readonly refresh: (handle: RouterHandle) => Effect.Effect<void>
     /** The page whose structure and errors the dev server may read. */
@@ -75,7 +76,7 @@ export const attach = (
       name,
       Option.match(active, {
         onNone: () => payload,
-        onSome: ({ tabId }) => ({ tabId, payload }),
+        onSome: ({ tabId, streamId }) => ({ tabId, payload, ...(streamId && { streamId }) }),
       }),
     )
   })

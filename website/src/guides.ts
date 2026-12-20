@@ -558,7 +558,7 @@ the evidence and clear the rule even if the navigation fails.`,
           ["`invalidate`", "Write: make cache keys stale, as a query's `invalidate` does."],
           [
             "`set_chaos_rule`, `clear_chaos_rules`, `release_all_held`",
-            "Write rules to delay, fail or hold matching loads. Clearing rules leaves existing holds in place. Use `release_all_held` to resume them.",
+            'Delay, fail or hold loaders, actions or streams. For native EventSource URLs created with `yield* Transport.eventSourceUrl(path)`, use `{ target: "sse", match: "/api/turns/:id/events", drop: true, failNextReconnect: 502 }` to drop open connections and fail their next retry once. Clearing rules leaves holds in place. Use `release_all_held` to resume them.',
           ],
           ["`clear_journal`", "Write: forget the tab's retained events."],
         ],

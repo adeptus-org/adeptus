@@ -12,6 +12,7 @@ import {
 } from "../BridgeProtocol"
 import { journalEvents, journalPage } from "../JournalPage"
 import { withoutActionFields } from "../Metadata"
+import { streamChaos, type Streams } from "./StreamChaos"
 
 const { RouterInspectionSnapshot } = Inspector
 const { RouterEvent } = Journal
@@ -182,6 +183,7 @@ export interface Client {
 }
 
 export interface BridgeTab {
+  readonly streams: Streams | undefined
   readonly tabId: string
   readonly store: BridgeStore
   readonly dispatch: (command: BridgeCommand) => boolean
@@ -194,12 +196,17 @@ export const createBridgeSessions = (options: BridgeStoreOptions = {}) => {
   const tabs = new Map<string, BridgeTab>()
   const peers = new WeakMap<Client, Map<string | undefined, BridgeTab>>()
 
-  const register = (client: Client, id: string | undefined, store: BridgeStore) => {
+  const remove = (tab: BridgeTab) => {
+    tab.streams?.dispose()
+    tabs.delete(tab.tabId)
+  }
+  const streams = (id: string) => Array.from(tabs.values()).find((tab) => tab.streams?.id === id)?.streams
+  const register = (client: Client, id: string | undefined, store: BridgeStore, streamId: string | undefined) => {
     const peer = peers.get(client) ?? new Map<string | undefined, BridgeTab>()
     if (!peers.has(client)) {
       peers.set(client, peer)
       client.socket.once("close", () => {
-        for (const tab of peer.values()) tabs.delete(tab.tabId)
+        for (const tab of peer.values()) remove(tab)
         peer.clear()
       })
     }
@@ -219,6 +226,7 @@ export const createBridgeSessions = (options: BridgeStoreOptions = {}) => {
     )
     const live = () => client.socket.readyState === 1 && tabs.get(tabId) === tab
     const tab: BridgeTab = {
+      streams: streamId && !streams(streamId) ? streamChaos(streamId) : undefined,
       tabId,
       store,
       dispatch: (command) => live() && Option.isSome(send(BRIDGE_EVENTS.command, command)),
@@ -239,18 +247,22 @@ export const createBridgeSessions = (options: BridgeStoreOptions = {}) => {
 
   const receive = (client: Client, name: string, data: unknown) => {
     // Unframed events from older clients are isolated by their Vite socket.
-    const { tabId, payload } = Option.getOrElse(decodeFrame(data), () => ({ tabId: undefined, payload: data }))
+    const { tabId, payload, streamId } = Option.getOrElse(decodeFrame(data), () => ({
+      tabId: undefined,
+      payload: data,
+      streamId: undefined,
+    }))
     const peer = peers.get(client)
     const current = peer?.get(tabId)
     if (name === BRIDGE_EVENTS.disconnect) {
       if (current) {
         peer?.delete(tabId)
-        tabs.delete(current.tabId)
+        remove(current)
       }
       return
     }
     const store = current?.store ?? createBridgeStore(options)
-    if (accept(store, name, payload) && !current) register(client, tabId, store)
+    if (accept(store, name, payload) && !current) register(client, tabId, store, streamId)
   }
 
   const listTabs = () =>
@@ -301,7 +313,16 @@ export const createBridgeSessions = (options: BridgeStoreOptions = {}) => {
     getRecording: () => single().getRecording(),
     clear: () => single().clear(),
   }
-  return { receive, listTabs, select, store }
+  return {
+    receive,
+    listTabs,
+    select,
+    store,
+    streams,
+    dispose: () => {
+      for (const tab of tabs.values()) remove(tab)
+    },
+  }
 }
 
 export type BridgeSessions = ReturnType<typeof createBridgeSessions>

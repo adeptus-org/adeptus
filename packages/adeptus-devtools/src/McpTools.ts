@@ -146,20 +146,35 @@ export const DevtoolsToolkit = Toolkit.make(
   ),
   write(
     "set_chaos_rule",
-    'Delay, fail or hold matching router calls in the tab before they run. For example: {"target":"action","match":"reply","hold":true}.',
+    'Delay, fail or hold router calls or opted-in EventSource connections in one tab. To drop active streams and fail each next retry once: {"target":"sse","match":"/api/turns/:id/events","drop":true,"failNextReconnect":502}.',
     inTab({
       match: Schema.NonEmptyString.annotate({
         description:
-          "Route id, substring of a cache key or action intent, prefix ending in *, or * for all calls of this target.",
+          "Route id, cache key or action intent substring, or prefix ending in *. SSE matches a pathname with optional :segments. Use * for all calls of this target.",
       }),
-      target: Schema.optionalKey(Inspector.ChaosTarget.annotate({ description: "Defaults to loader." })),
+      target: Schema.optionalKey(
+        Schema.Union([Inspector.ChaosTarget, Schema.Literal("sse")]).annotate({ description: "Defaults to loader." }),
+      ),
+      drop: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description: "SSE only. Disconnect matching open streams now instead of installing a rule.",
+        }),
+      ),
+      failNextReconnect: Schema.optionalKey(
+        Schema.Int.check(Schema.isBetween({ minimum: 400, maximum: 599 })).annotate({
+          description:
+            "HTTP error status for the next native retry of each stream dropped by this call. Requires drop.",
+        }),
+      ),
       delayMillis: Schema.optionalKey(
         Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
           description: "Delay each matching call by this many milliseconds.",
         }),
       ),
       fail: Schema.optionalKey(
-        Schema.NonEmptyString.annotate({ description: "Fail each matching call with this message." }),
+        Schema.NonEmptyString.annotate({
+          description: "Fail each matching call with this message. SSE returns HTTP 502 without a body.",
+        }),
       ),
       hold: Schema.optionalKey(
         Schema.Boolean.annotate({ description: "Hold each matching call until release_all_held." }),

@@ -82,6 +82,7 @@ export type BridgeCommand = typeof BridgeCommand.Type
  */
 export const BridgeFrame = Schema.Struct({
   tabId: Schema.NonEmptyString,
+  streamId: Schema.optionalKey(Schema.String.check(Schema.isUUID(4))),
   payload: Schema.Unknown,
 })
 

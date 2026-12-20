@@ -26,6 +26,7 @@ import type { Observer, Receipt } from "./TransportObserver"
 import { noopTransport } from "./TransportNoop"
 
 export { type Observer, Receipt } from "./TransportObserver"
+export { eventSourceUrl } from "./EventSourceUrl"
 
 type Sample = typeof Journal.TransportRecorded.Type
 type Channel = Pick<Sample, "route" | "transport" | "scopeId" | "channelId">
