@@ -6,6 +6,7 @@ import type { SegmentedControlHandle, SwitchHandle } from "@adeptus/ui"
 const TraceView = Schema.Literals(["spans", "events"])
 const Scale = Schema.Literals(["fit", "shared"])
 const DevtoolsPrefs = Schema.Struct({
+  launcherCorner: Schema.optionalKey(Schema.Literals(["top-left", "top-right", "bottom-left", "bottom-right"])),
   traceView: Schema.optionalKey(TraceView),
   scaleMode: Schema.optionalKey(Scale),
   dockHeight: Schema.optionalKey(Schema.Finite),

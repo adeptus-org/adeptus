@@ -162,6 +162,28 @@ describe("DevTools panel interactions", () => {
     }),
   )
 
+  it.live("moves the closed launcher with unmodified arrows and remembers its corner", () =>
+    withPanel(async (_panel, shadow) => {
+      shadow.querySelector<HTMLButtonElement>('[title="Close drawer"]')!.click()
+      const launcher = () => shadow.querySelector<HTMLButtonElement>(".launcher")
+      await eventually(() => expect(launcher()?.dataset.corner).toBe("bottom-right"))
+      const button = launcher()
+      if (!button) throw new Error("Missing launcher")
+      try {
+        expect(press(button, "ArrowLeft", { altKey: true }).defaultPrevented).toBe(false)
+        expect(press(button, "ArrowUp").defaultPrevented).toBe(true)
+        await eventually(() => expect(launcher()?.dataset.corner).toBe("top-right"))
+        press(button, "ArrowLeft")
+        await eventually(() => expect(launcher()?.dataset.corner).toBe("top-left"))
+        expect(localStorage.getItem("adeptus:devtools")).toContain('"launcherCorner":"top-left"')
+        button.click()
+        await eventually(() => expect(shadow.querySelector(".kbd-btn")).not.toBeNull())
+      } finally {
+        localStorage.removeItem("adeptus:devtools")
+      }
+    }, "docked"),
+  )
+
   it.live("discards pending events on replay and leaves application shortcuts alone when closed", () =>
     withPanel(async (panel, shadow) => {
       panel.event(event(1))

@@ -11,6 +11,7 @@ import type { OverheadReading } from "../Overhead"
 import { Selection } from "../Selection"
 import { DevtoolsStore } from "../Store"
 import type { TabId } from "../Store"
+import type { DevtoolsPrefs, PrefsStore } from "../Prefs"
 import { Timeline } from "../Timeline"
 import { ConnectionsView } from "./ConnectionsView"
 import { InstancesTab } from "./Instances"
@@ -645,6 +646,62 @@ const WorkspaceTabs = Page.component(
   },
 )
 
+const moveLauncher = Page.ref<HTMLButtonElement, PrefsStore["savePref"]>()((button, save, _, signal) =>
+  Effect.sync(() => {
+    const view = button.ownerDocument.defaultView
+    if (!view) return
+    let start: PointerEvent | undefined
+    let dragged = false
+    button.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (!event.isPrimary || event.button !== 0) return
+        dragged = false
+        start = event
+        button.setPointerCapture(event.pointerId)
+      },
+      { signal },
+    )
+    button.addEventListener(
+      "pointermove",
+      (event) => {
+        if (!start || event.pointerId !== start.pointerId) return
+        const x = event.clientX - start.clientX
+        const y = event.clientY - start.clientY
+        if (!dragged && Math.hypot(x, y) < 5) return
+        dragged = true
+        button.style.translate = `${x}px ${y}px`
+      },
+      { signal },
+    )
+    const reset = () => {
+      start = undefined
+      button.style.removeProperty("translate")
+    }
+    button.addEventListener("lostpointercapture", reset, { signal })
+    button.addEventListener(
+      "pointerup",
+      (event) => {
+        if (event.pointerId !== start?.pointerId) return
+        reset()
+        if (!dragged) return
+        const vertical = event.clientY < view.innerHeight / 2 ? "top" : "bottom"
+        const horizontal = event.clientX < view.innerWidth / 2 ? "left" : "right"
+        Effect.runSync(save({ launcherCorner: `${vertical}-${horizontal}` }))
+      },
+      { signal },
+    )
+    // Pointer capture also sends the click after a drop to this button.
+    button.addEventListener(
+      "click",
+      (event) => {
+        if (dragged && event.detail > 0) event.stopImmediatePropagation()
+      },
+      { capture: true, signal },
+    )
+  }),
+)
+
 const Launcher = Page.component(
   {
     uses: { store: DevtoolsStore, timeline: Timeline, index: TimelineIndex, lab: Lab, overhead: Overhead },
@@ -656,7 +713,7 @@ const Launcher = Page.component(
     }),
   },
   (
-    { claimed }: { claimed: boolean },
+    { claimed, corner }: { claimed: boolean; corner: NonNullable<DevtoolsPrefs["launcherCorner"]> },
     { store, timeline, overhead },
     ui,
     { recording, snapshot, travelling, networkProfile },
@@ -708,7 +765,33 @@ const Launcher = Page.component(
       frozenOverlay(),
       ui.el(
         "button",
-        { class: "launcher", type: "button", title: action.title, on: { click: action.click } },
+        {
+          class: "launcher",
+          type: "button",
+          title: action.title,
+          "aria-label": action.title,
+          "aria-description": "Drag or use the arrow keys to move to another corner.",
+          "data-corner": corner,
+          ref: moveLauncher(store.savePref),
+          on: {
+            click: action.click,
+            keydown: (event) => {
+              if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+              const vertical = corner.startsWith("top") ? "top" : "bottom"
+              const horizontal = corner.endsWith("left") ? "left" : "right"
+              const launcherCorner = Match.value(event.key).pipe(
+                Match.when("ArrowUp", () => `top-${horizontal}` as const),
+                Match.when("ArrowDown", () => `bottom-${horizontal}` as const),
+                Match.when("ArrowLeft", () => `${vertical}-left` as const),
+                Match.when("ArrowRight", () => `${vertical}-right` as const),
+                Match.orElse(() => undefined),
+              )
+              if (!launcherCorner) return
+              event.preventDefault()
+              return store.savePref({ launcherCorner })
+            },
+          },
+        },
         ui.el("span", { class: "brand-badge" }, svgIcon(ui, "routes", 13)),
         action.label(),
         ui.when(!claimed && failCount > 0, () =>
@@ -803,7 +886,7 @@ export const DevtoolsShell = Page.component(
         CommandPalette(ui, {}),
       )
     return Bool.match(!isPopout && (claimed || !open), {
-      onTrue: () => ui.el("div", {}, Launcher(ui, { claimed })),
+      onTrue: () => ui.el("div", {}, Launcher(ui, { claimed, corner: prefs.launcherCorner ?? "bottom-right" })),
       onFalse: sheetView,
     })
   },
