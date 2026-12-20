@@ -145,7 +145,22 @@ export const DevtoolsToolkitLayer = DevtoolsToolkit.toLayer(
 
     return DevtoolsToolkit.of({
       list_tabs: () => Effect.succeed({ tabs: sessions.listTabs() }),
-      get_snapshot: ({ tabId, timeoutMillis }) => inTab(tabId, (tab) => freshSnapshot(tab, timeoutMillis)),
+      get_snapshot: ({ tabId, timeoutMillis }) =>
+        inTab(tabId, (tab) =>
+          Effect.map(freshSnapshot(tab, timeoutMillis), (result) => {
+            const { snapshot } = result
+            if (!snapshot || !tab.streams) return result
+            const streams = tab.streams.snapshot()
+            return {
+              ...result,
+              snapshot: {
+                ...snapshot,
+                rules: [...snapshot.rules, ...streams.rules],
+                held: [...snapshot.held, ...streams.held],
+              },
+            }
+          }),
+        ),
       get_findings: ({ tabId, timeoutMillis }) =>
         inTab(tabId, (tab) =>
           Effect.map(freshSnapshot(tab, timeoutMillis), ({ snapshot, ...status }) => ({
@@ -235,7 +250,7 @@ export const DevtoolsToolkitLayer = DevtoolsToolkit.toLayer(
             Effect.gen(function* () {
               if (!tab.streams) return yield* fail("This tab does not support EventSource chaos")
               if (drop) return { tabId: tab.tabId, dropped: tab.streams.drop(match, failNextReconnect) }
-              tab.streams.set({ match, hold: hold === true, delay: delayMillis ?? 0, fail: failure !== undefined })
+              tab.streams.set({ id, match, hold: hold === true, delay: delayMillis ?? 0, fail: failure !== undefined })
               return { tabId: tab.tabId, ruleId: id }
             }),
           )
