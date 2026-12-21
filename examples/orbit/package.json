@@ -1,6 +1,6 @@
 {
   "name": "@adeptus-example/orbit",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -17,9 +17,9 @@
     "test:preview": "BUILT=1 node test/browser.mjs && BUILT=1 node test/regions.browser.mjs"
   },
   "dependencies": {
-    "@adeptus/core": "0.6.0",
-    "@adeptus/devtools": "0.6.0",
-    "@adeptus/ui": "0.6.0",
+    "@adeptus/core": "0.7.0",
+    "@adeptus/devtools": "0.7.0",
+    "@adeptus/ui": "0.7.0",
     "@fontsource-variable/inter": "^5.2.0",
     "@fontsource/ibm-plex-mono": "^5.2.0",
     "effect": "4.2.1",

@@ -18,13 +18,21 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
 ### Added
 
+- Move the DevTools launcher to another corner by dragging it or using the arrow keys. DevTools remembers the position across reloads.
+- Use `get_findings` to read Advisor results for a tab. Enable `devtools: { queries: true }` on a local Vite server to inspect query endpoint timings in `get_trace`.
+- MCP chaos rules can target router actions by intent and EventSource connections by path. `get_snapshot` includes SSE rules and held connections.
+- Exported Vitest sessions replay external invalidations from live feeds at their recorded times.
 - The `state` of `Page.component` receives the props of the mount's first draw, without `key`. A row can give its controls their own IDs: `state: ({ id }: Row) => Button.local({ id: "remove-" + id })`.
 - `head` in `Page.define` and `App.layout` also accepts `{ uses, follows, compute }`, so a page or layout can draw the title or `<html>` attributes from its services and update them in the browser.
 
 ### Fixed
 
+- Field and Select labels point to their controls before hydration. Clicking a Select label focuses the trigger without opening the list.
+- Advisor treats verified background loads as suggestions even across cached navigations.
 - A `local` control drawn while the fieldset around it is disabled becomes available again when the fieldset is enabled.
 - An `aria-label` on a part takes precedence over the control's own label part, such as `Select.Label`.
 - Chaos Lab loader failures no longer open Vite's error overlay over the app's error screen. Real loader defects still open the overlay.
@@ -310,7 +318,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 0.1.0 was published from the same integration a few hours earlier. Its differences from 0.1.1 were not recorded.
 
-[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/adeptus-org/adeptus/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/adeptus-org/adeptus/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/adeptus-org/adeptus/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/adeptus-org/adeptus/compare/v0.4.1...v0.4.2
