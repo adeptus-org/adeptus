@@ -1,14 +1,52 @@
-import { Effect } from "effect"
+import { Context, Effect, Layer, Ref, type Scope } from "effect"
+import { constVoid } from "effect/Function"
 import { Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 import type { MarketDetails, Market, MarketStats, Trade } from "./market"
 import { MarketTrades } from "./data"
 import { marketHeading, marketLink, units, usd, utc } from "./ui"
 import type { ElementBuilder } from "./ui"
 
-const retryTrades = Page.ref<HTMLButtonElement, { readonly id: string }>()((button, { id }, tools, signal) =>
-  Effect.sync(() => {
-    button.addEventListener("click", () => tools.retryResource(MarketTrades, { id }), { signal })
-  }),
+/** Reads a market's trades again, without its summary. Only a mounted view can retry a
+ * resource, so the retry button's ref hands this service the way while it is on screen. */
+export class TradesRetry extends Context.Service<
+  TradesRetry,
+  {
+    readonly offer: (retry: () => void) => Effect.Effect<void, never, Scope.Scope>
+    readonly retry: Effect.Effect<void>
+  }
+>()("market/TradesRetry") {
+  static readonly layer = Layer.effect(
+    TradesRetry,
+    Effect.map(Ref.make<() => void>(constVoid), (current) =>
+      TradesRetry.of({
+        offer: (retry) => Effect.acquireRelease(Ref.set(current, retry), () => Ref.set(current, constVoid)),
+        retry: Effect.flatMap(Ref.get(current), (retry) => Effect.sync(retry)),
+      }),
+    ),
+  )
+}
+
+const offerRetry = Page.ref<HTMLButtonElement, { readonly id: string }>()((_button, { id }, tools) =>
+  Effect.flatMap(TradesRetry, (trades) => trades.offer(() => tools.retryResource(MarketTrades, { id }))),
+)
+
+const RetryTrades = Page.component(
+  {
+    state: () => ({ again: Button.local({ id: "retry-trades" }) }),
+    uses: { trades: TradesRetry },
+  },
+  ({ id }: { readonly id: string }, { trades }, ui) => {
+    const { again } = ui.state.value
+    return again.render({}, () =>
+      Button.Root(
+        ui,
+        again,
+        { attrs: { class: "secondary", ref: offerRetry({ id }), on: { click: () => trades.retry } } },
+        "Retry trades",
+      ),
+    )
+  },
 )
 
 function marketSummary(el: ElementBuilder, market: Market, stats: MarketStats) {
@@ -50,16 +88,16 @@ function tradesTable(el: ElementBuilder, market: Market, trades: readonly Trade[
 }
 
 /** How the recent trades region draws each state of its resource. */
-export const tradesBranches = ({ el }: Page.TemplateUI, market: Market) => ({
-  loading: () => el("p", { class: "muted", role: "status" }, "Loading trades…"),
+export const tradesBranches = (ui: Page.TemplateUI, market: Market) => ({
+  loading: () => ui.el("p", { class: "muted", role: "status" }, "Loading trades…"),
   error: (error: { readonly message: string }) =>
-    el(
+    ui.el(
       "div",
       {},
-      el("p", { class: "problem", role: "alert" }, error.message),
-      el("button", { class: "secondary", type: "button", ref: retryTrades({ id: market.id }) }, "Retry trades"),
+      ui.el("p", { class: "problem", role: "alert" }, error.message),
+      RetryTrades(ui, { id: market.id }),
     ),
-  ready: (trades: readonly Trade[]) => tradesTable(el, market, trades),
+  ready: (trades: readonly Trade[]) => tradesTable(ui.el, market, trades),
 })
 
 export interface DetailParts<N, C> {
@@ -76,17 +114,18 @@ export interface DetailParts<N, C> {
 }
 
 /** A market's 24-hour summary. Its trades arrive after it, in the same response. */
-export const detailView = <N, C>({ el }: Page.TemplateUI, { market, stats }: MarketDetails, parts: DetailParts<N, C>) =>
-  el(
+export const detailView = <N, C>(ui: Page.TemplateUI, { market, stats }: MarketDetails, parts: DetailParts<N, C>) => {
+  const { el } = ui
+  return el(
     "section",
     { class: "page", "data-testid": "detail" },
-    marketLink(el, parts.catalog, "← All markets", "markets", "back"),
+    marketLink(ui, parts.catalog, "← All markets", "markets", "back"),
     el("header", { class: "intro" }, el("p", { class: "kicker" }, "24-hour summary"), marketHeading(el, market.id)),
     marketSummary(el, market, stats),
     el(
       "div",
       { class: "actions" },
-      marketLink(el, parts.live, "Watch live →", "watch-live", "primary"),
+      marketLink(ui, parts.live, "Watch live →", "watch-live", "primary"),
       el(
         "form",
         { id: `refresh-${market.id}`, class: "refresh", method: "post", action: parts.self },
@@ -96,3 +135,4 @@ export const detailView = <N, C>({ el }: Page.TemplateUI, { market, stats }: Mar
     ),
     el("section", { class: "panel recent" }, el("h2", {}, "Recent trades"), parts.trades),
   )
+}

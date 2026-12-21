@@ -1,7 +1,11 @@
 import type { Child } from "@adeptus/core/renderer/template"
 import { type ApiIndex, type ApiModule, type ApiSymbol, moduleTitle, packageNames } from "./api-model"
 import { apiHref } from "./paths"
-import { codeBlock, type El, icon, inline, shell } from "./view"
+import { MobileToc, type Outline, outlineObserver, outlineSection, Toc, type OutlineLink } from "./outline"
+import { codeBlock, inline, shell, type UI } from "./view"
+
+/** A part of a reference page: its sections register with the outline in the browser. */
+type Node = Child<never, Outline>
 
 const kindLabels: Readonly<Record<string, string>> = {
   class: "Class",
@@ -50,11 +54,13 @@ function grouped(symbols: ReadonlyArray<ApiSymbol>) {
   return [...groups].sort(([a], [b]) => a.localeCompare(b))
 }
 
-function paragraphs(el: El, text: string): Array<Child> {
+/** The paragraphs of a doc comment and its examples; `id` names the examples' copy buttons. */
+function paragraphs(ui: UI, id: string, text: string): Array<Child> {
+  const { el } = ui
   // Extract fenced examples before folding the prose. Blank lines inside a
   // snippet separate statements, not paragraphs.
-  return text.split(/^```\w*\n([\s\S]*?)\n```[ \t]*$/m).flatMap((block, index) => {
-    if (index % 2 === 1) return [codeBlock(el, "TypeScript", block)]
+  return text.split(/^```\w*\n([\s\S]*?)\n```[ \t]*$/m).flatMap((block, index): Array<Child> => {
+    if (index % 2 === 1) return [codeBlock(ui, `${id}-${index}`, "TypeScript", block)]
     return block
       .trim()
       .split(/\n\s*\n/)
@@ -63,32 +69,40 @@ function paragraphs(el: El, text: string): Array<Child> {
   })
 }
 
-function details(el: El, symbol: ApiSymbol): Array<Child> {
+function details(ui: UI, symbol: ApiSymbol): Array<Child> {
+  const { el } = ui
+  const id = `copy-${symbol.path}`
   const tags = [
     ...(symbol.since ? [el("span", { class: "api-tag" }, "Since " + symbol.since)] : []),
     ...(symbol.deprecated ? [el("span", { class: "api-tag api-deprecated" }, "Deprecated: " + symbol.deprecated)] : []),
   ]
   return [
     ...(tags.length ? [el("p", { class: "api-tags" }, ...tags)] : []),
-    ...paragraphs(el, symbol.doc ?? symbol.summary ?? ""),
-    ...(symbol.declaration ? [codeBlock(el, kindLabels[symbol.kind] ?? "Declaration", symbol.declaration)] : []),
-    ...(symbol.examples ?? []).map((example, index) => codeBlock(el, `Example ${index + 1}`, example)),
+    ...paragraphs(ui, `${id}-doc`, symbol.doc ?? symbol.summary ?? ""),
+    ...(symbol.declaration
+      ? [codeBlock(ui, `${id}-declaration`, kindLabels[symbol.kind] ?? "Declaration", symbol.declaration)]
+      : []),
+    ...(symbol.examples ?? []).map((example, index) =>
+      codeBlock(ui, `${id}-example-${index}`, `Example ${index + 1}`, example),
+    ),
   ]
 }
 
-function member(el: El, symbol: ApiSymbol): Child {
+function member(ui: UI, symbol: ApiSymbol): Node {
+  const { el } = ui
   return el(
     "section",
-    { id: symbol.path, class: "doc-section subsection api-member" },
+    { id: symbol.path, class: "doc-section subsection api-member", ref: outlineSection() },
     el("h4", {}, el("a", { href: `#${symbol.path}` }, el("code", {}, symbol.path))),
-    ...details(el, symbol),
+    ...details(ui, symbol),
   )
 }
 
-function symbolView(el: El, symbol: ApiSymbol): Child {
+function symbolView(ui: UI, symbol: ApiSymbol): Node {
+  const { el } = ui
   return el(
     "section",
-    { id: symbol.path, class: "doc-section api-symbol" },
+    { id: symbol.path, class: "doc-section api-symbol", ref: outlineSection() },
     el(
       "h3",
       {},
@@ -96,43 +110,40 @@ function symbolView(el: El, symbol: ApiSymbol): Child {
       " ",
       el("span", { class: "api-kind" }, kindLabels[symbol.kind] ?? symbol.kind),
     ),
-    ...details(el, symbol),
-    ...(symbol.members ?? []).filter((item) => !item.internal).map((item) => member(el, item)),
+    ...details(ui, symbol),
+    ...(symbol.members ?? []).filter((item) => !item.internal).map((item) => member(ui, item)),
   )
 }
 
-function layout(el: El, header: Array<Child>, body: Array<Child>, toc: Array<Child>) {
+function layout(ui: UI, header: Array<Child>, body: Array<Node>, toc: ReadonlyArray<OutlineLink>) {
+  const { el } = ui
   return shell(
-    el,
+    ui,
     "api",
     el(
       "div",
       { class: "article-layout" },
       el(
         "article",
-        { class: "article api-reference" },
+        { class: "article api-reference", ref: outlineObserver() },
         el("header", { class: "article-header" }, ...header),
-        el(
-          "details",
-          { class: "toc-mobile" },
-          el("summary", {}, "On this page", icon(el, "down")),
-          el("nav", { "aria-label": "Module sections" }, ...toc),
-        ),
+        MobileToc(ui, { links: toc, label: "Module sections" }),
         ...body,
       ),
-      el("aside", { class: "toc" }, el("nav", { "aria-label": "On this page" }, el("h2", {}, "On this page"), ...toc)),
+      el("aside", { class: "toc" }, Toc(ui, { links: toc })),
     ),
   )
 }
 
-export function apiModulePage(el: El, module: ApiModule) {
+export function apiModulePage(ui: UI, module: ApiModule) {
+  const { el } = ui
   const groups = grouped(module.symbols)
-  const toc = groups.flatMap(([category, symbols]) => [
-    el("a", { href: `#category-${slugOf(category)}` }, category),
-    ...symbols.map((symbol) => el("a", { href: `#${symbol.path}`, class: "nested" }, symbol.name)),
+  const toc = groups.flatMap(([category, symbols]): Array<OutlineLink> => [
+    { id: `category-${slugOf(category)}`, title: category, nested: false },
+    ...symbols.map((symbol) => ({ id: symbol.path, title: symbol.name, nested: true })),
   ])
   return layout(
-    el,
+    ui,
     [
       el(
         "a",
@@ -143,24 +154,25 @@ export function apiModulePage(el: El, module: ApiModule) {
       ...(module.module === "journal-events"
         ? []
         : [el("p", { class: "lead" }, el("code", {}, `import { … } from "${module.specifier}"`))]),
-      ...paragraphs(el, module.doc || module.summary),
+      ...paragraphs(ui, `copy-${module.pkg}-${module.module}`, module.doc || module.summary),
     ],
     groups.map(([category, symbols]) =>
       el(
         "section",
         { id: `category-${slugOf(category)}`, class: "api-category" },
         el("h2", {}, el("a", { href: `#category-${slugOf(category)}` }, category)),
-        ...symbols.map((symbol) => symbolView(el, symbol)),
+        ...symbols.map((symbol) => symbolView(ui, symbol)),
       ),
     ),
     toc,
   )
 }
 
-export function apiIndexPage(el: El, index: ApiIndex) {
+export function apiIndexPage(ui: UI, index: ApiIndex) {
+  const { el } = ui
   const packages = Object.keys(packageNames).filter((pkg) => index.some((module) => module.pkg === pkg))
   return layout(
-    el,
+    ui,
     [
       el("span", { class: "article-group" }, "Reference"),
       el("h1", { tabindex: -1, "data-router-focus": true }, "API reference"),
@@ -176,7 +188,7 @@ export function apiIndexPage(el: El, index: ApiIndex) {
     packages.map((pkg) =>
       el(
         "section",
-        { id: pkg, class: "doc-section" },
+        { id: pkg, class: "doc-section", ref: outlineSection() },
         el("h2", {}, el("a", { href: `#${pkg}` }, packageNames[pkg] ?? pkg)),
         el(
           "ul",
@@ -195,6 +207,6 @@ export function apiIndexPage(el: El, index: ApiIndex) {
         ),
       ),
     ),
-    packages.map((pkg) => el("a", { href: `#${pkg}` }, packageNames[pkg] ?? pkg)),
+    packages.map((pkg) => ({ id: pkg, title: packageNames[pkg] ?? pkg, nested: false })),
   )
 }

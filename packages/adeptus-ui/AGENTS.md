@@ -1,6 +1,6 @@
 # @adeptus/ui
 
-Headless, accessible controls for Adeptus templates. Read `node_modules/@adeptus/core/AGENTS.md` first for pages, routes, data and navigation. `skills/adeptus-ui/SKILL.md` next to this guide covers choosing a state owner and checking a control.
+Headless, accessible controls for Adeptus templates. Every control an app draws comes from this package: never a raw `button`, visible `input`, `select`, `textarea`, `dialog` or `details`, and never an element built or wired by hand. Read `node_modules/@adeptus/core/AGENTS.md` first for pages, routes, data and navigation. `skills/adeptus-ui/SKILL.md` next to this guide covers choosing a state owner and checking a control.
 
 ## Public imports
 

@@ -2,6 +2,7 @@ import { Accordion, SegmentedControl, Slider, Tabs, Tooltip, type TooltipHandle 
 import type { Child } from "@adeptus/core/renderer/template"
 import { Effect, Option } from "effect"
 import { Navigator, Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 import { atmosphereCanvasRef } from "../canvas/atmosphere"
 import { tempCurveRef } from "../canvas/curve"
 import {
@@ -20,7 +21,6 @@ import { city, overview } from "../routes"
 import { CityControls } from "../controls"
 import { CityStudio, WeatherPrefs, type AtmosphereOverride } from "../services"
 import { weatherGlyph } from "./icons"
-import { linkPendingRef } from "./link-pending"
 
 const ATMOSPHERE_OPTIONS: ReadonlyArray<{ readonly value: AtmosphereOverride; readonly label: string }> = [
   { value: "auto", label: "Auto" },
@@ -80,6 +80,10 @@ const AtmosphereSimulatorBar = Page.component(
 const AtmosphericStage = Page.component(
   {
     name: "AtmosphericStage",
+    state: () => ({
+      now: Button.local({ id: "weather-back-to-now" }),
+      refresh: Button.local({ id: "weather-refresh", type: "submit" }),
+    }),
     uses: { studio: CityStudio, prefs: WeatherPrefs },
     follows: ({ studio, prefs }) => ({
       hour: studio.selectedHour,
@@ -102,6 +106,7 @@ const AtmosphericStage = Page.component(
     const activeAtmosphere: Atmosphere = override === "auto" ? desc.atmosphere : override
     const displayCondition = override === "auto" ? desc.label : atmosphereLabel(override)
     const isNow = hour === 0
+    const { now, refresh } = ui.state.value
 
     return ui.el(
       "div",
@@ -127,7 +132,6 @@ const AtmosphericStage = Page.component(
               href: props.homeHref,
               class: "back-link",
               "data-router-link": "back-overview",
-              ref: linkPendingRef({ href: props.homeHref, key: "back-overview" }),
             },
             ui.el("span", { class: "back-link-dot", "aria-hidden": "true" }),
             "← Global radar",
@@ -136,21 +140,20 @@ const AtmosphericStage = Page.component(
             "div",
             { class: "hero-actions" },
             ui.when(!isNow, () =>
-              ui.el(
-                "button",
-                {
-                  type: "button",
-                  class: "ghost-pill",
-                  on: { click: () => studio.setHour(0) },
-                },
-                "Back to now",
+              now.render({}, () =>
+                Button.Root(
+                  ui,
+                  now,
+                  { attrs: { class: "ghost-pill", on: { click: () => studio.setHour(0) } } },
+                  "Back to now",
+                ),
               ),
             ),
             ui.el(
               "form",
               { method: "post", class: "refresh-form" },
               ui.el("input", { type: "hidden", name: "intent", value: "refresh" }),
-              ui.el("button", { type: "submit", class: "ghost-pill" }, "Refresh"),
+              refresh.render({}, () => Button.Root(ui, refresh, { attrs: { class: "ghost-pill" } }, "Refresh")),
             ),
           ),
         ),
@@ -226,15 +229,20 @@ const AtmosphericStage = Page.component(
   },
 )
 
+/** The hours the scrubber's shortcuts jump to. */
+const TICK_HOURS = [0, 6, 12, 18, 23] as const
+
 const HourScrubber = Page.component(
   {
     name: "HourScrubber",
+    state: () => ({ ticks: TICK_HOURS.map((idx) => Button.local({ id: `weather-hour-tick-${idx}` })) }),
     uses: { studio: CityStudio, controls: CityControls, prefs: WeatherPrefs },
     follows: ({ studio, prefs }) => ({ hour: studio.selectedHour, unit: prefs.unit }),
   },
   (props: { readonly hourly: ReadonlyArray<HourlyPoint> }, { studio, controls: { scrubber } }, ui, { hour, unit }) => {
     const active = props.hourly[hour] ?? props.hourly[0]
     const temps = props.hourly.map((h) => convertTemp(h.tempC, unit))
+    const { ticks } = ui.state.value
 
     return ui.el(
       "section",
@@ -285,16 +293,21 @@ const HourScrubber = Page.component(
       ui.el(
         "div",
         { class: "scrubber-ticks" },
-        ...[0, 6, 12, 18, 23].map((idx) => {
+        ...TICK_HOURS.map((idx, at) => {
           const item = props.hourly[idx]
-          return ui.el(
-            "button",
-            {
-              type: "button",
-              class: idx === hour ? "tick-btn is-active" : "tick-btn",
-              on: { click: () => studio.setHour(idx) },
-            },
-            item ? item.label : `+${idx}h`,
+          const tick = ticks[at]
+          return tick.render({}, () =>
+            Button.Root(
+              ui,
+              tick,
+              {
+                attrs: {
+                  class: idx === hour ? "tick-btn is-active" : "tick-btn",
+                  on: { click: () => studio.setHour(idx) },
+                },
+              },
+              item ? item.label : `+${idx}h`,
+            ),
           )
         }),
       ),
@@ -302,9 +315,13 @@ const HourScrubber = Page.component(
   },
 )
 
+/** The hours of a day, as the hourly forecast and the scrubber count them. */
+const HOURS = 24
+
 const HourlyTimeline = Page.component(
   {
     name: "HourlyTimeline",
+    state: () => ({ tiles: Array.from({ length: HOURS }, (_, hour) => Button.local({ id: `weather-hour-${hour}` })) }),
     uses: { studio: CityStudio, prefs: WeatherPrefs },
     follows: ({ studio, prefs }) => ({ hour: studio.selectedHour, unit: prefs.unit }),
   },
@@ -313,30 +330,36 @@ const HourlyTimeline = Page.component(
     const min = Math.min(...temps)
     const max = Math.max(...temps)
     const span = Math.max(1, max - min)
+    const { tiles } = ui.state.value
 
     return ui.el(
       "div",
       { class: "hourly-strip" },
-      ...props.hourly.map((point) => {
+      ...props.hourly.slice(0, HOURS).map((point, at) => {
         const desc = describeWeather(point.code, point.isDay)
         const pct = Math.round(((point.tempC - min) / span) * 100)
         const selected = point.hourIndex === hour
-        return ui.el(
-          "button",
-          {
-            type: "button",
-            class: selected ? "hour-tile is-selected" : "hour-tile",
-            on: { click: () => studio.setHour(point.hourIndex) },
-          },
-          ui.el("span", { class: "hour-label" }, point.label),
-          weatherGlyph(ui, desc.atmosphere, "sm"),
-          ui.el(
-            "div",
-            { class: "hour-bar-track", "aria-hidden": "true" },
-            ui.el("div", { class: "hour-bar-fill", style: `height: ${Math.max(18, pct)}%` }),
+        const tile = tiles[at]
+        return tile.render({}, () =>
+          Button.Root(
+            ui,
+            tile,
+            {
+              attrs: {
+                class: selected ? "hour-tile is-selected" : "hour-tile",
+                on: { click: () => studio.setHour(point.hourIndex) },
+              },
+            },
+            ui.el("span", { class: "hour-label" }, point.label),
+            weatherGlyph(ui, desc.atmosphere, "sm"),
+            ui.el(
+              "div",
+              { class: "hour-bar-track", "aria-hidden": "true" },
+              ui.el("div", { class: "hour-bar-fill", style: `height: ${Math.max(18, pct)}%` }),
+            ),
+            ui.el("strong", { class: "hour-temp" }, formatTemp(point.tempC, unit)),
+            ui.el("small", { class: "hour-rain" }, `${Math.round(point.precipProb)}%`),
           ),
-          ui.el("strong", { class: "hour-temp" }, formatTemp(point.tempC, unit)),
-          ui.el("small", { class: "hour-rain" }, `${Math.round(point.precipProb)}%`),
         )
       }),
     )

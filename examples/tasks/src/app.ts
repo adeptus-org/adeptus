@@ -1,6 +1,8 @@
 import { Effect, Match, Option, Schema, Predicate } from "effect"
 import { Route, type ActionStatus, type QueryContext } from "@adeptus/core"
 import { App, Form, Page, RouterStatus } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+import { Input, Textarea } from "@adeptus/ui/input"
 import { MyTasks, TaskById } from "./queries"
 import { createTask, editTask, removeTask, signIn, signOut, TaskId, TaskNotFound, toggleTask, type Task } from "./tasks"
 import { browserSession, browserViewer, requireViewer, signedIn } from "./viewer"
@@ -15,6 +17,8 @@ const focusHere = { tabindex: "-1", "data-router-focus": "" }
 
 type Field = ReturnType<typeof Form.field>
 type Status = ActionStatus<unknown>
+type Intent = { readonly name: string; readonly value: string }
+type InputControl = ReturnType<typeof Input.local>
 
 /** A labelled control with the issues the last submission found in it. */
 const labelled = (ui: Page.TemplateUI, label: string, field: Field, control: Page.TemplateRoot) =>
@@ -35,8 +39,34 @@ interface InputAttributes {
   readonly autocomplete?: string
 }
 
-const input = (ui: Page.TemplateUI, label: string, field: Field, attributes: InputAttributes) =>
-  labelled(ui, label, field, ui.el("input", { ...field.control, ...attributes }))
+/** A labelled native input: it submits under its name with or without JavaScript. */
+const input = (ui: Page.TemplateUI, label: string, field: Field, control: InputControl, attributes: InputAttributes) =>
+  labelled(
+    ui,
+    label,
+    field,
+    control.render({ defaultValue: attributes.value }, () =>
+      Input.Root(ui, control, { attrs: { ...field.control, ...attributes } }),
+    ),
+  )
+
+/** A component drawing one form's submit button, named by one of its page's intents.
+ * A native button: the form submits through it with or without JavaScript. */
+const submitButton = (id: string, label: string, attributes: { readonly class?: string } = {}) =>
+  Page.component(
+    { state: () => ({ submit: Button.local({ id, type: "submit" }) }) },
+    ({ intent, reset }: { readonly intent: Intent; readonly reset?: boolean }, _, ui) => {
+      const { submit } = ui.state.value
+      return submit.render({}, () =>
+        Button.Root(
+          ui,
+          submit,
+          { attrs: { ...intent, ...attributes, ref: reset ? Form.resetOnSuccess() : undefined } },
+          label,
+        ),
+      )
+    },
+  )
 
 /** What a form's status line says: nothing while idle, and a refusal's own message.
  * Refused fields say why next to themselves. */
@@ -54,21 +84,28 @@ const said = (status: Status, pending: string, done: string) =>
 
 const SignInFields = Page.component(
   {
+    state: () => ({ name: Input.local({ id: "sign-in-name" }), password: Input.local({ id: "sign-in-password" }) }),
     uses: { status: RouterStatus },
     follows: ({ status }) => ({ action: status.action(login, "signIn") }),
   },
-  (_, __, ui, { action }) =>
-    ui.el(
+  (_: {}, __, ui, { action }) => {
+    const { name, password } = ui.state.value
+    return ui.el(
       "div",
       { class: "fields" },
-      input(ui, "User name", Form.field(action, { name: "name", id: "sign-in-name" }), { autocomplete: "username" }),
-      input(ui, "Password", Form.field(action, { name: "password", id: "sign-in-password" }), {
+      input(ui, "User name", Form.field(action, { name: "name", id: "sign-in-name" }), name, {
+        autocomplete: "username",
+      }),
+      input(ui, "Password", Form.field(action, { name: "password", id: "sign-in-password" }), password, {
         type: "password",
         autocomplete: "current-password",
       }),
       ui.el("p", { class: "status", role: "status" }, said(action, "Signing in…", "")),
-    ),
+    )
+  },
 )
+
+const SignInButton = submitButton("sign-in", "Sign in")
 
 export const login = Page.define({
   path: "/login",
@@ -87,7 +124,7 @@ export const login = Page.define({
         "form",
         { method: "post", class: "stack" },
         SignInFields(ui, {}),
-        ui.el("button", page.intent("signIn"), "Sign in"),
+        SignInButton(ui, { intent: page.intent("signIn") }),
       ),
     ),
 })
@@ -96,18 +133,23 @@ export const login = Page.define({
 
 const NewTaskFields = Page.component(
   {
+    state: () => ({ title: Input.local({ id: "new-title" }), due: Input.local({ id: "new-due" }) }),
     uses: { status: RouterStatus },
     follows: ({ status }) => ({ action: status.action(list, "create") }),
   },
-  (_, __, ui, { action }) =>
-    ui.el(
+  (_: {}, __, ui, { action }) => {
+    const { title, due } = ui.state.value
+    return ui.el(
       "div",
       { class: "fields" },
-      input(ui, "New task", Form.field(action, { name: "title", id: "new-title" }), {}),
-      input(ui, "Due", Form.field(action, { name: "due", id: "new-due" }), { type: "date" }),
+      input(ui, "New task", Form.field(action, { name: "title", id: "new-title" }), title, {}),
+      input(ui, "Due", Form.field(action, { name: "due", id: "new-due" }), due, { type: "date" }),
       ui.el("p", { class: "status", role: "status" }, said(action, "Adding…", "")),
-    ),
+    )
+  },
 )
+
+const AddTaskButton = submitButton("add-task", "Add task")
 
 const ListFeedback = Page.component(
   {
@@ -120,50 +162,75 @@ const ListFeedback = Page.component(
 
 /** The buttons of one row: each names its intent, checked against the list's actions. */
 interface RowIntents {
-  readonly toggle: { readonly name: string; readonly value: string }
-  readonly remove: { readonly name: string; readonly value: string }
+  readonly toggle: Intent
+  readonly remove: Intent
 }
 
 /** A task drawn before the server has given it an id. */
 const pendingId = "pending"
 
-/** One task. A task still being created has no address and nothing to press yet. */
-const row = (ui: Page.TemplateUI, intents: RowIntents, href: string, task: Task) => {
-  const pending = task.id === pendingId
-  return ui.el(
-    "li",
-    { key: task.id, class: task.done ? "task done" : "task", "aria-busy": pending ? "true" : undefined },
-    ui.el(
-      "form",
-      { method: "post" },
-      ui.el("input", { type: "hidden", name: "id", value: task.id }),
-      ui.el("input", { type: "hidden", name: "done", value: task.done ? "false" : "true" }),
+/** One task. A task still being created has no address and nothing to press yet. Each
+ * row is keyed by its task, so its buttons stay with it. */
+const TaskRow = Page.component(
+  {
+    state: () => ({
+      toggle: Button.local({ id: "task-toggle", type: "submit" }),
+      remove: Button.local({ id: "task-remove", type: "submit" }),
+    }),
+  },
+  ({ intents, href, task }: { readonly intents: RowIntents; readonly href: string; readonly task: Task }, _, ui) => {
+    const { toggle, remove } = ui.state.value
+    const pending = task.id === pendingId
+    return ui.el(
+      "li",
+      { class: task.done ? "task done" : "task", "aria-busy": pending ? "true" : undefined },
       ui.el(
-        "button",
-        {
-          ...intents.toggle,
-          class: "check",
-          disabled: pending,
-          "aria-label": (task.done ? "Reopen " : "Complete ") + task.title,
-          "aria-pressed": task.done ? "true" : "false",
-        },
-        task.done ? "✓" : "",
+        "form",
+        { method: "post" },
+        ui.el("input", { type: "hidden", name: "id", value: task.id }),
+        ui.el("input", { type: "hidden", name: "done", value: task.done ? "false" : "true" }),
+        toggle.render({ disabled: pending }, () =>
+          Button.Root(
+            ui,
+            toggle,
+            {
+              attrs: {
+                ...intents.toggle,
+                id: "toggle-" + task.id,
+                class: "check",
+                "aria-label": (task.done ? "Reopen " : "Complete ") + task.title,
+                "aria-pressed": task.done ? "true" : "false",
+              },
+            },
+            task.done ? "✓" : "",
+          ),
+        ),
       ),
-    ),
-    pending ? ui.el("span", {}, task.title) : ui.el("a", { href }, task.title),
-    ui.when(task.due !== "", () => ui.el("time", { datetime: task.due }, task.due)),
-    ui.el(
-      "form",
-      { method: "post" },
-      ui.el("input", { type: "hidden", name: "id", value: task.id }),
+      pending ? ui.el("span", {}, task.title) : ui.el("a", { href }, task.title),
+      ui.when(task.due !== "", () => ui.el("time", { datetime: task.due }, task.due)),
       ui.el(
-        "button",
-        { ...intents.remove, class: "quiet", disabled: pending, "aria-label": "Delete " + task.title },
-        "Delete",
+        "form",
+        { method: "post" },
+        ui.el("input", { type: "hidden", name: "id", value: task.id }),
+        remove.render({ disabled: pending }, () =>
+          Button.Root(
+            ui,
+            remove,
+            {
+              attrs: {
+                ...intents.remove,
+                id: "remove-" + task.id,
+                class: "quiet",
+                "aria-label": "Delete " + task.title,
+              },
+            },
+            "Delete",
+          ),
+        ),
       ),
-    ),
-  )
-}
+    )
+  },
+)
 
 export const list = Page.define({
   path: "/tasks",
@@ -204,7 +271,7 @@ export const list = Page.define({
         "form",
         { method: "post", class: "add" },
         NewTaskFields(ui, {}),
-        ui.el("button", { ...page.intent("create"), ref: Form.resetOnSuccess() }, "Add task"),
+        AddTaskButton(ui, { intent: page.intent("create"), reset: true }),
       ),
       ListFeedback(ui, {}),
       page.data.length === 0
@@ -213,7 +280,12 @@ export const list = Page.define({
             "ul",
             { class: "tasks" },
             ...page.data.map((task) =>
-              row(ui, intents, task.id === pendingId ? page.href(list) : page.href(detail, { id: task.id }), task),
+              TaskRow(ui, {
+                key: task.id,
+                intents,
+                href: task.id === pendingId ? page.href(list) : page.href(detail, { id: task.id }),
+                task,
+              }),
             ),
           ),
     )
@@ -222,19 +294,41 @@ export const list = Page.define({
 
 // ---------------------------------------------------------------- One task
 
+const SaveButton = submitButton("save-task", "Save")
+const DeleteTaskButton = submitButton("delete-task", "Delete this task", { class: "quiet" })
+const SignOutButton = submitButton("sign-out", "Sign out", { class: "quiet" })
+
 const EditFields = Page.component(
   {
+    state: () => ({
+      title: Input.local({ id: "edit-title" }),
+      notes: Textarea.local({ id: "edit-notes" }),
+      due: Input.local({ id: "edit-due" }),
+    }),
     uses: { status: RouterStatus },
     follows: ({ status }, _: { readonly task: Task }) => ({ action: status.action(detail, "edit") }),
   },
-  ({ task }, __, ui, { action }) => {
+  ({ task }: { readonly task: Task }, __, ui, { action }) => {
+    const controls = ui.state.value
     const notes = Form.field(action, { name: "notes", id: "edit-notes" })
     return ui.el(
       "div",
       { class: "fields" },
-      input(ui, "Title", Form.field(action, { name: "title", id: "edit-title" }), { value: task.title }),
-      labelled(ui, "Notes", notes, ui.el("textarea", { ...notes.control, rows: 4, value: task.notes })),
-      input(ui, "Due", Form.field(action, { name: "due", id: "edit-due" }), { type: "date", value: task.due }),
+      input(ui, "Title", Form.field(action, { name: "title", id: "edit-title" }), controls.title, {
+        value: task.title,
+      }),
+      labelled(
+        ui,
+        "Notes",
+        notes,
+        controls.notes.render({ defaultValue: task.notes }, () =>
+          Textarea.Root(ui, controls.notes, { attrs: { ...notes.control, rows: 4, value: task.notes } }),
+        ),
+      ),
+      input(ui, "Due", Form.field(action, { name: "due", id: "edit-due" }), controls.due, {
+        type: "date",
+        value: task.due,
+      }),
       ui.el("p", { class: "status", role: "status" }, said(action, "Saving…", "Saved")),
     )
   },
@@ -271,13 +365,13 @@ export const detail = Page.define({
         "form",
         { method: "post", class: "stack" },
         EditFields(ui, { task: page.data }),
-        ui.el("button", page.intent("edit"), "Save"),
+        SaveButton(ui, { intent: page.intent("edit") }),
       ),
       ui.el(
         "form",
         { method: "post", class: "danger" },
         ui.el("input", { type: "hidden", name: "id", value: page.data.id }),
-        ui.el("button", { ...page.intent("remove"), class: "quiet" }, "Delete this task"),
+        DeleteTaskButton(ui, { intent: page.intent("remove") }),
       ),
     ),
 })
@@ -310,7 +404,7 @@ export const workspace = App.layout({
           "form",
           { method: "post", class: "account" },
           ui.el("span", {}, "Signed in as " + page.data),
-          ui.el("button", { ...page.intent("signOut"), class: "quiet" }, "Sign out"),
+          SignOutButton(ui, { intent: page.intent("signOut") }),
         ),
       ),
       ui.outlet(),

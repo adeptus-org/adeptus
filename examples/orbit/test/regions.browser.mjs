@@ -30,7 +30,7 @@ async function exercise(engine, base) {
     await page.goto(base + "regions?example=nested", { timeout: 30000 })
     await page.locator("html[data-app-ready]").waitFor()
     await results("nested", ["ok", "NestedRegion", "NestedRegion"])
-    await page.locator('[data-probe="patch"] summary').click()
+    await page.locator('[data-probe="patch"] [data-slot="collapsible-trigger"]').click()
     assert.match(await page.locator('[data-probe="patch"] pre').innerText(), /NestedRegion/)
     await click("owned")
     await results("owned", ["RegionInComponent", "skipped", "RegionInComponent"])

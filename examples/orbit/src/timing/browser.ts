@@ -1,6 +1,6 @@
 import { Effect, Option, Schema } from "effect"
 import { Attitude } from "../data"
-import { Page } from "@adeptus/core/web"
+import { Page, RouterStatus } from "@adeptus/core/web"
 import { Sensor, TraceReport, type TraceRead } from "./model"
 
 interface RequestSpan {
@@ -30,34 +30,6 @@ let intent: { url: string; at: number } | undefined
 
 export function watchReads() {
   first = location.pathname === "/streaming"
-  const controller = new AbortController()
-  const options = { capture: true, signal: controller.signal }
-  document.addEventListener(
-    "click",
-    (event) => {
-      const anchor = event.target instanceof Element && event.target.closest("a")
-      if (anchor && anchor.pathname === "/streaming" && !event.metaKey && !event.ctrlKey) {
-        intent = { url: anchor.href, at: performance.now() }
-      }
-    },
-    options,
-  )
-  window.addEventListener(
-    "popstate",
-    () => {
-      intent = { url: location.href, at: performance.now() }
-    },
-    options,
-  )
-  // A navigation from the inspector need not have a click. Preserve the first
-  // timestamp if a subsequent history commit targets the same URL.
-  window.navigation?.addEventListener(
-    "navigate",
-    ({ destination }) => {
-      if (destination.url && intent?.url !== destination.url) intent = { url: destination.url, at: performance.now() }
-    },
-    options,
-  )
   const observer = new PerformanceObserver((list) => {
     for (const entry of list.getEntries()) {
       if (!entry.name.includes("/lab-api/")) continue
@@ -79,10 +51,28 @@ export function watchReads() {
   observer.observe({ type: "resource" })
   return () => {
     observer.disconnect()
-    controller.abort()
     network.length = 0
   }
 }
+
+// Whatever starts a navigation (a link, Back, the inspector), the router reports it
+// pending before it commits. Keep the first timestamp while it targets the same URL.
+export const watchNavigations = Page.ref<HTMLElement>()((_element, tools) =>
+  Effect.gen(function* () {
+    const status = yield* RouterStatus
+    tools.follow(status.navigation, (navigation) => {
+      if (navigation._tag === "Idle") return
+      const url = new URL(navigation.href, location.href).href
+      if (intent?.url !== url) intent = { url, at: performance.now() }
+    })
+  }),
+)
+
+const arrival = (run: string, sensor: Sensor) => "orbit:arrival:" + run + ":" + sensor
+// A sensor's result or error card marks when it first appears in the document.
+export const markArrival = Page.ref<HTMLElement, { readonly run: string; readonly sensor: Sensor }>()(
+  (_element, { run, sensor }) => Effect.sync(() => void performance.mark(arrival(run, sensor))),
+)
 
 class TraceUnavailable extends Schema.TaggedError<TraceUnavailable>()("TraceUnavailable", {}) {}
 const report = (id: string) =>
@@ -96,6 +86,13 @@ const report = (id: string) =>
     catch: () => new TraceUnavailable(),
   }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(TraceReport)))
 
+// The server names a streamed document's trace in its Server-Timing header.
+const traceId = () => {
+  const doc = performance.getEntriesByType("navigation")[0]
+  return doc instanceof PerformanceNavigationTiming
+    ? doc.serverTiming.find((entry) => entry.name === "orbit-trace")?.description
+    : undefined
+}
 const mark = (name: string) => performance.getEntriesByName(name, "mark")[0]?.startTime
 const domReady = Effect.callback<void>((resume) => {
   const done = () => resume(Effect.void)
@@ -105,17 +102,17 @@ const domReady = Effect.callback<void>((resume) => {
 })
 
 type Capture = { readonly run: string; readonly show: Page.LocalState<Sample>["set"] }
-export const timeRegions = Page.ref<HTMLElement, Capture>()((panel, { show, run }, _tools, signal) =>
+export const timeRegions = Page.ref<HTMLElement, Capture>()((_panel, { show, run }, _tools, signal) =>
   Effect.gen(function* () {
     const initial = first
     first = false
-    const id = initial && document.querySelector<HTMLMetaElement>('meta[name="orbit-trace"]')?.content
+    const id = initial && traceId()
     const start = initial ? 0 : intent?.url === location.href ? intent.at : performance.now()
     intent = undefined
     const kind = initial ? (id ? "SSR" : "CSR") : "Navigation"
     const delta = (n: number) => Math.max(0, Math.round(n - start))
-    const host = panel.closest("[data-experiment]")?.querySelector(".packet-row")
-    if (!host) return
+    const arrived = (sensor: Sensor) =>
+      performance.getEntriesByName(arrival(run, sensor), "mark").find((entry) => entry.startTime >= start)?.startTime
     let sample: Sample = { ...empty(), kind, origin: id ? "pending" : "done" }
     const publish = (fields: Partial<Sample>) => {
       if (signal.aborted) return
@@ -130,10 +127,8 @@ export const timeRegions = Page.ref<HTMLElement, Capture>()((panel, { show, run 
           const patch = mark("orbit:patch:" + sensor)
           if (patch !== undefined) patches[sensor] = delta(patch)
         }
-        const card = host.querySelector('[data-sensor="' + sensor + '"]')
-        if (card && card.getAttribute("data-packet") !== "loading") {
-          dom[sensor] ??= delta((id && mark("orbit:dom:" + sensor)) || performance.now())
-        }
+        const at = arrived(sensor)
+        if (at !== undefined) dom[sensor] ??= delta((id && mark("orbit:dom:" + sensor)) || at)
       }
       publish({
         dom,
@@ -147,8 +142,10 @@ export const timeRegions = Page.ref<HTMLElement, Capture>()((panel, { show, run 
           })),
       })
     }
-    const observer = new MutationObserver(observe)
-    observer.observe(host, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-packet"] })
+    const observer = new PerformanceObserver((list) => {
+      if (list.getEntries().some((entry) => entry.name.startsWith("orbit:arrival:" + run + ":"))) observe()
+    })
+    observer.observe({ type: "mark" })
     updates.addEventListener("read", observe, { signal })
     yield* Effect.addFinalizer(() => Effect.sync(() => observer.disconnect()))
     observe()

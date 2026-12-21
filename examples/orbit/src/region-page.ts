@@ -1,5 +1,6 @@
 import { Match, Option } from "effect"
 import { Page } from "@adeptus/core/web"
+import { Collapsible } from "@adeptus/ui/collapsible"
 import type { Packet } from "./data"
 import { icon } from "./graphics"
 import { labHeading } from "./lab-heading"
@@ -28,46 +29,76 @@ const cases = {
   ],
 } satisfies Record<CaseId, readonly [string, string]>
 
-const step = (ui: Page.TemplateUI, stage: string, label: string, result: Outcome) =>
-  ui.el(
-    "details",
-    { "data-probe": stage, "data-result": result.ok ? "ok" : result.reason },
-    ui.el(
-      "summary",
-      {},
-      ui.el("span", {}, label),
-      ui.el("strong", {}, icon(ui, result.ok ? "tick" : "warn", 14), result.ok ? "Accepted" : result.reason),
-    ),
-    ui.el("pre", {}, ui.el("code", {}, result.ok ? result.html : result.reason + " · " + result.detail)),
-  )
+type Stage = "first" | "patch" | "settled"
+const closed = { first: false, patch: false, settled: false } satisfies Record<Stage, boolean>
 
-const inspect = (ui: Page.TemplateUI, id: CaseId, childFirst: boolean) => {
-  const child = childFirst ? "Ready" : "Loading"
-  const initial = probe(id, "Loading", "Loading")
-  const dynamic = Option.liftPredicate(initial, (v) => v.ok).pipe(Option.map(() => patch(id, child)))
-  const ready = probe(id, "Ready", "Ready")
-  return ui.el(
-    "section",
-    { class: "card region-report" },
-    ui.el("h2", {}, icon(ui, "layers"), "Renderer test"),
-    ui.el("p", {}, cases[id][1]),
-    ui.el(
-      "div",
-      { class: "steps" },
-      step(ui, "first", "Initial template", initial),
-      Option.match(dynamic, {
-        onSome: (result) => step(ui, "patch", "Late patch", result),
-        onNone: () => ui.el("p", { "data-probe": "patch", "data-result": "skipped" }, "No patch · no region created"),
-      }),
-      step(ui, "settled", "Template with data", ready),
-    ),
-    ui.el(
-      "p",
-      { class: "probe-hint" },
-      "Expand a stage to see its output. This test renders the template in isolation with controlled states. Rejected cases never mount during navigation.",
-    ),
-  )
-}
+const Inspection = Page.component(
+  {
+    name: "RendererTest",
+    state: () => ({
+      open: closed,
+      stages: {
+        first: Collapsible.local({ id: "probe-first" }),
+        patch: Collapsible.local({ id: "probe-patch" }),
+        settled: Collapsible.local({ id: "probe-settled" }),
+      } satisfies Record<Stage, ReturnType<typeof Collapsible.local>>,
+    }),
+  },
+  ({ id, childFirst }: { id: CaseId; childFirst: boolean }, _, ui) => {
+    const { open, stages } = ui.state.value
+    const step = (stage: Stage, label: string, result: Outcome) =>
+      stages[stage].render(
+        {
+          open: open[stage],
+          onOpenChange: (next) => ui.state.update((state) => ({ ...state, open: { ...state.open, [stage]: next } })),
+        },
+        () =>
+          Collapsible.Root(
+            ui,
+            stages[stage],
+            { attrs: { "data-probe": stage, "data-result": result.ok ? "ok" : result.reason } },
+            Collapsible.Trigger(
+              ui,
+              stages[stage],
+              {},
+              ui.el("span", {}, label),
+              ui.el("strong", {}, icon(ui, result.ok ? "tick" : "warn", 14), result.ok ? "Accepted" : result.reason),
+            ),
+            Collapsible.Panel(
+              ui,
+              stages[stage],
+              {},
+              ui.el("pre", {}, ui.el("code", {}, result.ok ? result.html : result.reason + " · " + result.detail)),
+            ),
+          ),
+      )
+    const child = childFirst ? "Ready" : "Loading"
+    const initial = probe(id, "Loading", "Loading")
+    const dynamic = Option.liftPredicate(initial, (v) => v.ok).pipe(Option.map(() => patch(id, child)))
+    const ready = probe(id, "Ready", "Ready")
+    return ui.el(
+      "section",
+      { class: "card region-report" },
+      ui.el("h2", {}, icon(ui, "layers"), "Renderer test"),
+      ui.el("p", {}, cases[id][1]),
+      ui.el(
+        "div",
+        { class: "steps" },
+        step("first", "Initial template", initial),
+        Option.match(dynamic, {
+          onSome: (result) => step("patch", "Late patch", result),
+          onNone: () => ui.el("p", { "data-probe": "patch", "data-result": "skipped" }, "No patch · no region created"),
+        }),
+        step("settled", "Template with data", ready),
+      ),
+      ui.el(
+        "p",
+        { class: "probe-hint" },
+        "Expand a stage to see its output. This test renders the template in isolation with controlled states. Rejected cases never mount during navigation.",
+      ),
+    )
+  },
+)
 
 const sensorView = (ui: Page.TemplateUI, label: string) => {
   const card = (phase: string, value: string) =>
@@ -145,7 +176,7 @@ export const regionsView = Page.template(regions, (page, ui) => {
       ui.el(
         "div",
         { class: "experiment-column" },
-        inspect(ui, id, order === "child"),
+        Inspection(ui, { id, childFirst: order === "child" }),
         ui.el(
           "section",
           { class: "card region-live" },

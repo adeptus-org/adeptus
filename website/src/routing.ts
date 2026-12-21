@@ -343,9 +343,25 @@ export function openNotes(id: string) {
         title: "Keep filters out of the Back history",
         body: 'A link or a `method="get"` form marked `data-router-history="replace"` (on itself or its form) replaces the current entry instead of adding one, so Back does not walk through every filter the reader tried. A `#fragment` link of the page on display is the browser\'s: it scrolls without a new screen, and Back and Forward between fragments of one page are left to the browser too.',
         file: "src/project.ts · a filter that replaces the entry",
-        code: `ui.el("form", { method: "get", "data-router-history": "replace" },
-  ui.el("input", { name: "q", "aria-label": "Search projects" }),
-  ui.el("button", {}, "Filter"),
+        code: `import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
+
+const Filter = Page.component(
+  {
+    name: "Filter",
+    state: () => ({
+      query: Input.local({ id: "project-query" }),
+      filter: Button.local({ id: "project-filter", type: "submit" }),
+    }),
+  },
+  (_: {}, __, ui) => {
+    const { query, filter } = ui.state.value
+    return ui.el("form", { method: "get", "data-router-history": "replace" },
+      query.render({}, () =>
+        Input.Root(ui, query, { attrs: { name: "q", "aria-label": "Search projects" } })),
+      filter.render({}, () => Button.Root(ui, filter, {}, "Filter")),
+    )
+  },
 )`,
       },
       {
@@ -357,10 +373,12 @@ export function openNotes(id: string) {
         check: "compile",
         code: `import { Effect } from "effect"
 import { Navigator, Page } from "@adeptus/core/web"
+import { Textarea } from "@adeptus/ui/input"
 
 const edited = (form: HTMLFormElement) =>
-  Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"))
-    .some((field) => field.value !== field.defaultValue)
+  Array.from(form.elements).some((field) =>
+    (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
+      && field.value !== field.defaultValue)
 
 const keepEdits = Page.ref<HTMLFormElement>()((form) =>
   Effect.gen(function*() {
@@ -369,11 +387,18 @@ const keepEdits = Page.ref<HTMLFormElement>()((form) =>
       edited(form) && (attempt._tag === "Unload" || !window.confirm("Leave without saving your changes?")))
   }))
 
+const Body = Page.component(
+  { name: "Body", state: () => ({ body: Textarea.local({ id: "note-body" }) }) },
+  (_: {}, __, ui) => {
+    const { body } = ui.state.value
+    return body.render({}, () =>
+      Textarea.Root(ui, body, { attrs: { name: "body", "aria-label": "Note" } }))
+  },
+)
+
 export const note = Page.define({
   path: "/notes/new",
-  view: (_, ui) =>
-    ui.el("form", { method: "post", ref: keepEdits() },
-      ui.el("textarea", { name: "body", "aria-label": "Note" })),
+  view: (_, ui) => ui.el("form", { method: "post", ref: keepEdits() }, Body(ui, {})),
 })`,
       },
       {
@@ -699,26 +724,45 @@ export const renameForm = FormAction.define({
       {
         id: "page-form",
         title: "Add the form to the editor",
-        body: 'Replace `edit` in `src/editor.ts`. It loads the same `ProjectById` query as the detail page, and its `actions` hold the contract under the intent `rename`. `page.intent("rename")` gives the submit button `name="intent"` and that value; the name is checked against the page\'s actions. The input\'s `name` matches the schema field.',
+        body: 'Replace `edit` in `src/editor.ts`. It loads the same `ProjectById` query as the detail page, and its `actions` hold the contract under the intent `rename`. `page.intent("rename")` gives the submit button `name="intent"` and that value; the name is checked against the page\'s actions. `TitleField` and `SaveTitle` draw the field and the button with `Input` and `Button` from `@adeptus/ui`: each keeps its control in its state, and `SaveTitle` passes the intent to the button through `attrs`. The input\'s `name` matches the schema field.',
         file: "src/editor.ts · replace edit",
         code: `import { Route } from "@adeptus/core"
+import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
 import { ProjectById } from "./queries"
 import { renameForm } from "./rename"
+
+const TitleField = Page.component(
+  { name: "TitleField", state: () => ({ field: Input.local({ id: "title" }) }) },
+  ({ title }: { title: string }, _, ui) => {
+    const { field } = ui.state.value
+    return field.render({}, () =>
+      Input.Root(ui, field, { attrs: { id: "title", name: "title", value: title, required: true } }))
+  },
+)
+
+type Rename = { readonly name: "intent", readonly value: "rename" }
+
+const SaveTitle = Page.component(
+  { name: "SaveTitle", state: () => ({ save: Button.local({ id: "save-title", type: "submit" }) }) },
+  ({ intent }: { intent: Rename }, _, ui) => {
+    const { save } = ui.state.value
+    return save.render({}, () => Button.Root(ui, save, { attrs: intent }, "Save title"))
+  },
+)
 
 export const edit = Page.define({
   path: "/projects/:id/edit",
   params,
   query: ({ params }) => Route.query(ProjectById, params),
   actions: { rename: renameForm },
-  view: (page, { el }) =>
-    el("section", {},
-      el("h1", {}, page.data.title),
-      el("form", { method: "post" },
-        el("label", { for: "title" }, "Project title"),
-        el("input", {
-          id: "title", name: "title", value: page.data.title, required: true,
-        }),
-        el("button", page.intent("rename"), "Save title"),
+  view: (page, ui) =>
+    ui.el("section", {},
+      ui.el("h1", {}, page.data.title),
+      ui.el("form", { method: "post" },
+        ui.el("label", { for: "title" }, "Project title"),
+        TitleField(ui, { title: page.data.title }),
+        SaveTitle(ui, { intent: page.intent("rename") }),
       ),
     ),
 })`,
@@ -773,28 +817,36 @@ export const files = (form: FormData) => form.getAll("photo").filter((value) => 
       },
       {
         id: "track-the-button",
-        title: "Show status for one button",
-        body: "Add a small browser ref above `edit` in `src/editor.ts`. Calling `tools.submitState(button, ...)` tracks submissions triggered by *that specific button*, even if another button on the page fires the same intent. Adeptus toggles `aria-busy` automatically while saving, and a write that did not save is `Invalid` (the fields its schema refused), `Refused` (the action's own error) or `Failed`, which gives you both a message and a `retry` callback.",
-        file: "src/editor.ts · before edit",
-        code: `import { Effect } from "effect"
-import { SubmitStatus } from "@adeptus/core/web"
+        title: "Show status for the save",
+        body: "Replace `SaveTitle` in `src/editor.ts` with one that follows the form. `status.form(renameForm)` from `RouterStatus` follows the latest run, on the page shown, of the action declared with that contract, so a component the editor draws can follow it without naming the editor. The button stays disabled while the save is pending (`focusableWhenDisabled` keeps it in the tab order, so it keeps the focus), and the `output` says how it ended: a write that did not save is `Invalid` (the fields its schema refused), `Refused` (the action's own error) or `Failed`, which gives you a message. To tell apart two buttons that submit the same intent, a ref can follow one of them with `tools.submitState(button, listener)` instead.",
+        file: "src/editor.ts · replace SaveTitle",
+        code: `import { Match } from "effect"
+import { RouterStatus } from "@adeptus/core/web"
 
-const track = Page.ref<HTMLFormElement>()((form, tools) =>
-  Effect.sync(() => {
-    const button = form.querySelector("button")!
-    const status = form.querySelector("output")!
-    tools.submitState(button, (state) => {
-      button.disabled = state._tag === "Pending"
-      status.value = SubmitStatus.match(state, {
+const SaveTitle = Page.component(
+  {
+    name: "SaveTitle",
+    state: () => ({
+      save: Button.local({ id: "save-title", type: "submit", focusableWhenDisabled: true }),
+    }),
+    uses: { status: RouterStatus },
+    follows: ({ status }) => ({ action: status.form(renameForm) }),
+  },
+  ({ intent }: { intent: Rename }, _, ui, { action }) => {
+    const { save } = ui.state.value
+    return ui.el("p", {},
+      save.render({ disabled: action._tag === "Pending" }, () =>
+        Button.Root(ui, save, { attrs: intent }, "Save title")),
+      ui.el("output", { "aria-live": "polite" }, Match.valueTags(action, {
         Idle: () => "",
         Pending: () => "Saving…",
         Succeeded: () => "Saved",
         Invalid: ({ issues }) => issues.map((issue) => issue.message).join(" "),
         Refused: () => "The change was refused.",
         Failed: ({ message }) => message,
-      })
-    })
-  })
+      })),
+    )
+  },
 )`,
       },
       {
@@ -814,16 +866,13 @@ const track = Page.ref<HTMLFormElement>()((form, tools) =>
     }),
   }),
   head: (page) => (page._tag === "Ready" ? { title: page.data.title } : {}),
-  view: (page, { el }) =>
-    el("section", {},
-      el("h1", {}, page.data.title),
-      el("form", { method: "post", ref: track() },
-        el("label", { for: "title" }, "Project title"),
-        el("input", {
-          id: "title", name: "title", value: page.data.title, required: true,
-        }),
-        el("button", page.intent("rename"), "Save title"),
-        el("output", { "aria-live": "polite" }),
+  view: (page, ui) =>
+    ui.el("section", {},
+      ui.el("h1", {}, page.data.title),
+      ui.el("form", { method: "post" },
+        ui.el("label", { for: "title" }, "Project title"),
+        TitleField(ui, { title: page.data.title }),
+        SaveTitle(ui, { intent: page.intent("rename") }),
       ),
     ),
 })`,
@@ -849,7 +898,7 @@ export default [
         id: "call-from-code",
         subsection: true,
         title: "Run the same action from code",
-        body: "You can also invoke an intent programmatically through the handle returned by `start` (handy for command palettes or keyboard shortcuts). Pass the page, intent name, target URL, and raw form fields; the form's submit button only reflects submissions it initiated itself.",
+        body: "You can also invoke an intent programmatically through the handle returned by `start` (handy for command palettes or keyboard shortcuts). Pass the page, intent name, target URL, and raw form fields; `status.form(renameForm)` follows these runs too, while a ref's `tools.submitState(button, listener)` follows only the submissions its button made.",
         file: "src/entry.client.ts · after start",
         code: `import { edit } from "./editor"
 
@@ -886,6 +935,7 @@ export const renameAtlas = (title: string) =>
         file: "src/screens.ts",
         code: `import { Match } from "effect"
 import { Page, type ErrorViewProps } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 import type { MissingProject } from "./queries"
 
 export const loading = Page.screen((_, { el }) =>
@@ -903,9 +953,18 @@ export const notFound = Page.screen((_, { el }) =>
         id: "retry",
         subsection: true,
         title: "Offer a retry when it can help",
-        body: "Typed loader errors arrive wrapped in `LoadFailed` (with your original error on `error.error`), while bad URLs fail earlier as `InvalidRouteParams` or `InvalidSearch`. Always give the reader a way back to a known page, and use `ui.option(retry, ...)` to render a retry button whenever the router can safely re-run the failed load.",
+        body: "Typed loader errors arrive wrapped in `LoadFailed` (with your original error on `error.error`), while bad URLs fail earlier as `InvalidRouteParams` or `InvalidSearch`. Always give the reader a way back to a known page, and use `ui.option(retry, ...)` to draw a `Button` from `@adeptus/ui` (in a small component that holds it) whenever the router can safely re-run the failed load.",
         file: "src/screens.ts · append",
-        code: `export const error = Page.screen<ErrorViewProps<MissingProject>>(
+        code: `const TryAgain = Page.component(
+  { name: "TryAgain", state: () => ({ button: Button.local({ id: "try-again" }) }) },
+  ({ again }: { again: () => void }, _, ui) => {
+    const { button } = ui.state.value
+    return button.render({}, () =>
+      Button.Root(ui, button, { attrs: { on: { click: again } } }, "Try again"))
+  },
+)
+
+export const error = Page.screen<ErrorViewProps<MissingProject>>(
   ({ error, retry }, ui) => {
     const message = Match.value(error).pipe(
       Match.tag("InvalidSearch", "InvalidRouteParams", () => "Check the project address."),
@@ -917,8 +976,7 @@ export const notFound = Page.screen((_, { el }) =>
     return ui.el("section", {},
       ui.el("h1", { role: "alert" }, message),
       ui.el("a", { href: "/" }, "Open Atlas"),
-      ui.option(retry, (again) =>
-        ui.el("button", { type: "button", on: { click: again } }, "Try again")),
+      ui.option(retry, (again) => TryAgain(ui, { again })),
     )
   }
 )`,

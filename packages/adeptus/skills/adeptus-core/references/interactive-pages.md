@@ -20,7 +20,7 @@ looking up a rendered link. The service owns the preference and the component
 draws the label. When the final slide mounts, playback stops.
 
 ```ts
-import { App, Page } from "@adeptus/core/web"
+import { App, Navigator, Page } from "@adeptus/core/web"
 import { Button } from "@adeptus/ui/button"
 import { Context, Effect, Layer, Schema, SubscriptionRef } from "effect"
 
@@ -73,30 +73,35 @@ const slideRef = Page.ref<HTMLElement, { next: string | undefined }>()(
       { until: signal },
     )
     signal.addEventListener("abort", () => clearTimeout(timer))
-    node.addEventListener(
-      "keydown",
-      (event) => {
-        if (event.key !== "ArrowRight" || event.target !== node) return
-        event.preventDefault()
-        tools.navigate(next)
-      },
-      { signal },
-    )
   }),
+)
+
+// The view hears the shortcut: a handler returns the navigation as an Effect.
+const Slide = Page.component(
+  { uses: { nav: Navigator } },
+  (props: { readonly id: string; readonly next: string | undefined }, { nav }, ui) =>
+    ui.el(
+      "section",
+      {
+        ref: slideRef({ next: props.next }),
+        tabindex: 0,
+        on: {
+          keydown: (event) => {
+            if (event.key !== "ArrowRight" || event.target !== event.currentTarget || !props.next) return
+            event.preventDefault()
+            return nav.go(props.next)
+          },
+        },
+      },
+      ui.el("h1", {}, props.id),
+      ...(props.next ? [Play(ui, {}), ui.el("a", { href: props.next }, "Next")] : []),
+    ),
 )
 
 const slide = Page.define({
   path: "/slides/:id",
   params: { id: Schema.Literals(["first", "last"]) },
-  view: (page, ui) => {
-    const next = page.params.id === "first" ? lastSlide() : undefined
-    return ui.el(
-      "section",
-      { ref: slideRef({ next }), tabindex: 0 },
-      ui.el("h1", {}, page.params.id),
-      ...(next ? [Play(ui, {}), ui.el("a", { href: next }, "Next")] : []),
-    )
-  },
+  view: (page, ui) => Slide(ui, { id: page.params.id, next: page.params.id === "first" ? lastSlide() : undefined }),
 })
 function lastSlide(): string {
   return app.href(slide, { id: "last" })
@@ -126,9 +131,9 @@ from the last slide and check that the first timer advances exactly once.
 
 ## Keep the browser boundary small
 
-- **Pan and zoom.** Mount on the element that owns the camera. Use pointer capture during a drag, clamp the scale and recompute fit on resize. Suppress the click after a drag. Keep per-frame transforms in the ref. Promote coordinates to search only when they belong in shared links.
+- **Pan and zoom.** Hear the pointer events with `on` on the element that owns the camera and keep the camera in component state. The view derives the transform from it. Use pointer capture during a drag, clamp the scale and recompute fit with a `ResizeObserver` in a ref. Suppress the click after a drag. A canvas is the exception: its ref paints the frames. Promote coordinates to search only when they belong in shared links.
 - **Dialogs.** Use `Dialog` from `@adeptus/ui/dialog`. Pause playback through the service before opening notes. Check that Escape closes the dialog and returns focus to its trigger.
-- **Navigation.** Prefer anchors for destinations. In component effects use the Navigator service. In native callbacks use `tools.navigate`. For passive observation follow the relevant RouterStatus value with `tools.follow`. Never infer the current route from DOM mutations.
+- **Navigation.** Prefer anchors for destinations. In component handlers and effects use the Navigator service. In a ref's timers and observers use `tools.navigate`. For passive observation follow the relevant RouterStatus value with `tools.follow`. Never infer the current route from DOM mutations.
 - **Teardown.** Bind listeners and subscriptions to the provided signal. Cancel timers, animation frames and external widgets on abort. A layout ref lives longer than its child page, so a child timer belongs on the child.
 
 Read [shared state](shared-state.md) for ownership across layouts. Verify

@@ -1,5 +1,6 @@
 import { Effect, Match, Stream } from "effect"
 import { Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 import { LiveFeed, running, type LiveState } from "./live"
 import { MarketFeed } from "./ticker"
 import { marketHeading, marketLink, usd, utc } from "./ui"
@@ -32,10 +33,13 @@ const tally = (count: number) =>
 /** The live panel: drawn again from the session's state after each trade. */
 const LiveTicker = Page.component(
   {
+    state: () => ({ toggle: Button.local({ id: "live-toggle" }) }),
     uses: { feed: LiveFeed },
     follows: ({ feed }) => ({ live: feed.state }),
   },
-  ({ id }: { readonly id: string }, { feed }, { el }, { live }) => {
+  ({ id }: { readonly id: string }, { feed }, ui, { live }) => {
+    const { el } = ui
+    const { toggle } = ui.state.value
     const columns = ["Time (UTC)", `Price · ${id.split("-")[1]}`, "Trade ID"]
     const shown = live.ticks.length > 0
     return el(
@@ -52,14 +56,13 @@ const LiveTicker = Page.component(
         "div",
         { class: "live-tools" },
         el("span", { class: "stream-status", role: "status" }, statusText(live)),
-        el(
-          "button",
-          {
-            class: "secondary",
-            type: "button",
-            on: { click: () => (running(live) ? feed.stop : feed.reconnect) },
-          },
-          running(live) ? "Stop" : "Reconnect",
+        toggle.render({}, () =>
+          Button.Root(
+            ui,
+            toggle,
+            { attrs: { class: "secondary", on: { click: () => (running(live) ? feed.stop : feed.reconnect) } } },
+            running(live) ? "Stop" : "Reconnect",
+          ),
         ),
       ),
       el("p", { class: "problem", role: "alert" }, live.phase === "failed" ? live.problem : ""),
@@ -99,7 +102,7 @@ export const liveView = (ui: Page.TemplateUI, id: string, links: LiveLinks) => {
   return el(
     "section",
     { class: "page" },
-    marketLink(el, links.catalog, "← All markets", "markets", "back"),
+    marketLink(ui, links.catalog, "← All markets", "markets", "back"),
     el(
       "header",
       { class: "intro" },
@@ -107,6 +110,6 @@ export const liveView = (ui: Page.TemplateUI, id: string, links: LiveLinks) => {
       marketHeading(el, `${id} live`),
     ),
     LiveTicker(ui, { id }),
-    marketLink(el, links.summary, "View 24-hour summary →", "view-summary", "text-link"),
+    marketLink(ui, links.summary, "View 24-hour summary →", "view-summary", "text-link"),
   )
 }

@@ -1,6 +1,7 @@
 import { Boolean as Bool, Effect, Schema } from "effect"
 import { Page } from "@adeptus/core/web"
 import { Switch } from "@adeptus/ui"
+import { Button } from "@adeptus/ui/button"
 import { vehicle } from "./data"
 import { icon, type Icon } from "./graphics"
 import { SatelliteId } from "./live/protocol"
@@ -36,6 +37,13 @@ export const mapPanel = (controlId: string) =>
         return {
           scene: makeScene(),
           tracks: Switch.local({ id: controlId, checked: paths }),
+          buttons: {
+            size: Button.local({ id: controlId + "-size" }),
+            zoomIn: Button.local({ id: controlId + "-zoom-in" }),
+            zoomOut: Button.local({ id: controlId + "-zoom-out" }),
+            center: Button.local({ id: controlId + "-center" }),
+            playback: Button.local({ id: controlId + "-playback" }),
+          },
           paths,
           paused: false,
           expanded: false,
@@ -43,14 +51,22 @@ export const mapPanel = (controlId: string) =>
       },
     },
     (props: { id: SatelliteId; orbit: number }, _, ui) => {
-      const { scene, tracks, paused, paths, expanded } = ui.state.value
+      const { scene, tracks, buttons, paused, paths, expanded } = ui.state.value
       const platform = vehicle[props.id]
       const toggle = () => ui.state.update((model) => ({ ...model, expanded: !model.expanded }))
-      const button = (label: string, name: Icon, click: () => Effect.Effect<void>) =>
-        ui.el(
-          "button",
-          { type: "button", class: "map-button", "aria-label": label, title: label, on: { click } },
-          icon(ui, name, 18),
+      const button = (
+        handle: ReturnType<typeof Button.local>,
+        label: string,
+        name: Icon,
+        click: () => Effect.Effect<void>,
+      ) =>
+        handle.render({}, () =>
+          Button.Root(
+            ui,
+            handle,
+            { attrs: { class: "map-button", "aria-label": label, title: label, on: { click } } },
+            icon(ui, name, 18),
+          ),
         )
       const playback = () => ui.state.update((v) => ({ ...v, paused: !v.paused }))
       const field = (label: string, value: string) => ui.el("div", {}, ui.el("dt", {}, label), ui.el("dd", {}, value))
@@ -90,16 +106,16 @@ export const mapPanel = (controlId: string) =>
           "div",
           { class: "map-upper" },
           Bool.match(expanded, {
-            onTrue: () => button("Close map", "close", toggle),
-            onFalse: () => button("Expand map", "expand", toggle),
+            onTrue: () => button(buttons.size, "Close map", "close", toggle),
+            onFalse: () => button(buttons.size, "Expand map", "expand", toggle),
           }),
         ),
         ui.el(
           "div",
           { class: "map-toolbox" },
-          button("Zoom in", "plus", () => scene.use((globe) => globe.zoom(1.18))),
-          button("Zoom out", "minus", () => scene.use((globe) => globe.zoom(1 / 1.18))),
-          button("Center Earth", "center", () => scene.use((globe) => globe.reset())),
+          button(buttons.zoomIn, "Zoom in", "plus", () => scene.use((globe) => globe.zoom(1.18))),
+          button(buttons.zoomOut, "Zoom out", "minus", () => scene.use((globe) => globe.zoom(1 / 1.18))),
+          button(buttons.center, "Center Earth", "center", () => scene.use((globe) => globe.reset())),
         ),
         ui.el(
           "dl",
@@ -126,8 +142,8 @@ export const mapPanel = (controlId: string) =>
           ),
           ui.el("span", {}, "Orbit paths"),
           Bool.match(paused, {
-            onTrue: () => button("Animate orbits", "play", playback),
-            onFalse: () => button("Pause orbits", "pause", playback),
+            onTrue: () => button(buttons.playback, "Animate orbits", "play", playback),
+            onFalse: () => button(buttons.playback, "Pause orbits", "pause", playback),
           }),
         ),
       )

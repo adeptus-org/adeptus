@@ -1,15 +1,25 @@
+import { Effect, Match } from "effect"
 import { version } from "./version"
 import { hero } from "./hero"
-import type { Page } from "@adeptus/core/web"
+import { Page } from "@adeptus/core/web"
 import type { Child } from "@adeptus/core/renderer/template"
+import { Button } from "@adeptus/ui/button"
+import { Collapsible } from "@adeptus/ui/collapsible"
+import { Input } from "@adeptus/ui/input"
 import { groups, type Article } from "./article-model"
 import { comparison } from "./comparison"
-import { navigationDemo } from "./navigation-demo"
+import { NavigationDemo } from "./navigation-demo"
 import { apiHref, articleHref, articleIndex } from "./paths"
-import { copyPage } from "./clipboard"
+import { CodeBlock, CopyPage, InstallCommand } from "./clipboard"
 import { markdown } from "./markdown"
+import { dropdown } from "./disclosure"
+import { MobileToc, outlineObserver, outlineSection, Toc, type OutlineLink } from "./outline"
+import { Preferences } from "./preferences"
+import { SearchDialog, SearchTrigger } from "./search"
+import { tree } from "./trail"
 
 export type El = Page.TemplateUI["el"]
+export type UI = Page.TemplateUI
 
 const groupIcons = {
   "Getting started": "book",
@@ -26,91 +36,156 @@ export function icon(el: El, name: string) {
   return el("span", { class: "icon", style: `--icon:url('/icons.svg#${name}')`, "aria-hidden": "true" })
 }
 
-function searchTrigger(el: El) {
-  return el(
-    "button",
+/** The guides by group, each group a disclosure that opens on the reader's guide. The
+ * sidebar and the mobile menu each draw one, under the ids that `prefix` starts. */
+const siteNavigation = (prefix: string) =>
+  Page.component(
     {
-      type: "button",
-      class: "search-trigger enhanced",
-      "data-search-open": true,
-      "aria-label": "Search docs",
-      "aria-haspopup": "dialog",
+      name: "SiteNavigation",
+      // The groups the reader opened on the page `current` names; another page opens its own.
+      state: () => ({
+        current: "",
+        open: [] as ReadonlyArray<string>,
+        disclosures: groups.map((_, i) => Collapsible.local({ id: `${prefix}-group-${i}` })),
+      }),
     },
-    icon(el, "search"),
-    el("span", { class: "search-label" }, "Search docs…"),
-    el(
-      "kbd",
-      { "aria-hidden": "true" },
-      el("span", { class: "shortcut-mac" }, "⌘"),
-      el("span", { class: "shortcut-ctrl" }, "Ctrl"),
-      " K",
-    ),
-  )
-}
-
-function navigation(el: El, current: string) {
-  const activeGroup = articleIndex.find((article) => article.slug === current)?.group ?? groups[0]
-  return el(
-    "nav",
-    { class: "sidebar-nav", "aria-label": "Documentation pages" },
-    ...groups.map((group) =>
-      el(
-        "details",
-        { class: "nav-group", open: group === activeGroup ? true : undefined },
-        el("summary", {}, icon(el, groupIcons[group]), group, icon(el, "chevron")),
-        el(
-          "div",
-          { class: "group-links" },
-          ...articleIndex
-            .filter((article) => article.group === group)
-            .map(({ slug, title }) =>
-              el(
-                "a",
-                {
-                  class: "side-link",
-                  href: articleHref(slug),
-                  "aria-current": current === slug ? "page" : undefined,
-                },
-                title,
+    ({ current }: { readonly current: string }, _, ui) => {
+      const { el } = ui
+      const state = ui.state.value
+      const activeGroup = articleIndex.find((article) => article.slug === current)?.group ?? groups[0]
+      const opened = state.current === current ? state.open : [activeGroup]
+      const toggle = (group: string, open: boolean) =>
+        ui.state.update((s) => ({
+          ...s,
+          current,
+          open: open ? [...opened, group] : opened.filter((other) => other !== group),
+        }))
+      return el(
+        "nav",
+        { class: "sidebar-nav", "aria-label": "Documentation pages" },
+        ...groups.map((group, i) => {
+          const disclosure = state.disclosures[i]
+          return disclosure.render({ open: opened.includes(group), onOpenChange: (open) => toggle(group, open) }, () =>
+            Collapsible.Root(
+              ui,
+              disclosure,
+              { attrs: { class: "nav-group" } },
+              Collapsible.Trigger(
+                ui,
+                disclosure,
+                { attrs: { class: "nav-group-trigger" } },
+                icon(el, groupIcons[group]),
+                group,
+                icon(el, "chevron"),
+              ),
+              Collapsible.Panel(
+                ui,
+                disclosure,
+                { slotProps: { hiddenUntilFound: true }, attrs: { class: "group-links" } },
+                ...articleIndex
+                  .filter((article) => article.group === group)
+                  .map(({ slug, title }) =>
+                    el(
+                      "a",
+                      {
+                        class: "side-link",
+                        href: articleHref(slug),
+                        "aria-current": current === slug ? "page" : undefined,
+                      },
+                      title,
+                    ),
+                  ),
               ),
             ),
+          )
+        }),
+        el(
+          "div",
+          { class: "sidebar-footer" },
+          el(
+            "a",
+            { class: "side-utility", href: apiHref(), "aria-current": current === "api" ? "page" : undefined },
+            "API reference",
+          ),
+          el(
+            "a",
+            {
+              class: "side-utility",
+              href: articleHref("examples"),
+              "aria-current": current === "examples" ? "page" : undefined,
+            },
+            "Examples",
+          ),
+          el(
+            "a",
+            { class: "side-utility external", href: "https://effect.website/docs/" },
+            "Effect docs",
+            icon(el, "external"),
+          ),
         ),
-      ),
-    ),
-    el(
-      "div",
-      { class: "sidebar-footer" },
-      el(
-        "a",
-        { class: "side-utility", href: apiHref(), "aria-current": current === "api" ? "page" : undefined },
-        "API reference",
-      ),
-      el(
-        "a",
-        {
-          class: "side-utility",
-          href: articleHref("examples"),
-          "aria-current": current === "examples" ? "page" : undefined,
-        },
-        "Examples",
-      ),
-      el(
-        "a",
-        { class: "side-utility external", href: "https://effect.website/docs/" },
-        "Effect docs",
-        icon(el, "external"),
-      ),
-    ),
-    ...(current === "overview" ? [githubLink(el, "mobile-effect-link")] : []),
-    el("a", { class: "mobile-effect-link", href: "https://effect.website/docs/" }, "Effect docs", icon(el, "external")),
+        ...(current === "overview" ? [githubLink(el, "mobile-effect-link")] : []),
+        el(
+          "a",
+          { class: "mobile-effect-link", href: "https://effect.website/docs/" },
+          "Effect docs",
+          icon(el, "external"),
+        ),
+      )
+    },
   )
-}
+
+const SidebarNavigation = siteNavigation("sidebar")
+const MobileNavigation = siteNavigation("mobile")
+
+/** The documentation menu of a narrow screen. */
+const MobileNav = Page.component(
+  { name: "MobileNav", state: () => ({ open: false, panel: Collapsible.local({ id: "mobile-nav" }) }) },
+  ({ current }: { readonly current: string }, _, ui) =>
+    dropdown(ui, {
+      handle: ui.state.value.panel,
+      open: ui.state.value.open,
+      setOpen: (open) => ui.state.update((state) => ({ ...state, open })),
+      class: "mobile-nav",
+      label: "Documentation menu",
+      trigger: [icon(ui.el, "menu")],
+      panel: [MobileNavigation(ui, { current })],
+    }),
+)
+
+/** Switches between the light and the dark theme, which every page's head draws. */
+const ThemeToggle = Page.component(
+  {
+    name: "ThemeToggle",
+    state: () => ({ toggle: Button.local({ id: "theme-toggle" }) }),
+    uses: { preferences: Preferences },
+  },
+  (_: {}, { preferences }, ui) => {
+    const { toggle } = ui.state.value
+    return toggle.render({}, () =>
+      Button.Root(
+        ui,
+        toggle,
+        {
+          attrs: {
+            class: "theme-trigger enhanced",
+            "aria-label": "Toggle color theme",
+            title: "Toggle color theme",
+            on: { click: () => preferences.toggleTheme },
+          },
+        },
+        ui.el("span", { class: "moon" }, icon(ui.el, "moon")),
+        ui.el("span", { class: "sun" }, icon(ui.el, "sun")),
+      ),
+    )
+  },
+)
 
 function githubLink(el: El, className: string) {
   return el("a", { class: className, href: "https://github.com/adeptus-org/adeptus" }, "GitHub", icon(el, "external"))
 }
 
-function header(el: El, current: string) {
+function header(ui: UI, current: string) {
+  const { el } = ui
   return el(
     "header",
     { class: "masthead" },
@@ -141,80 +216,35 @@ function header(el: El, current: string) {
     el(
       "div",
       { class: "header-tools" },
-      searchTrigger(el),
+      SearchTrigger(ui, { id: "search-header", shortcut: current === "overview" }),
       current === "overview"
         ? githubLink(el, "effect-link")
         : el("a", { class: "effect-link", href: "https://effect.website/docs/" }, "Effect docs", icon(el, "external")),
-      el(
-        "button",
-        {
-          type: "button",
-          class: "theme-trigger enhanced",
-          "data-theme-toggle": true,
-          "aria-label": "Toggle color theme",
-          title: "Toggle color theme",
-        },
-        el("span", { class: "moon" }, icon(el, "moon")),
-        el("span", { class: "sun" }, icon(el, "sun")),
-      ),
-      el(
-        "details",
-        { class: "mobile-nav" },
-        el("summary", { "aria-label": "Documentation menu" }, icon(el, "menu")),
-        navigation(el, current),
-      ),
+      ThemeToggle(ui, {}),
+      MobileNav(ui, { current }),
     ),
   )
 }
 
-function searchDialog(el: El) {
-  return el(
-    "dialog",
-    { id: "doc-search", "aria-label": "Search documentation" },
-    el(
-      "div",
-      { class: "search-row" },
-      icon(el, "search"),
-      el("input", {
-        type: "text",
-        role: "searchbox",
-        id: "search-input",
-        "aria-label": "Search documentation",
-        placeholder: "Search documentation…",
-        autocomplete: "off",
-        spellcheck: false,
-      }),
-      el(
-        "button",
-        { type: "button", class: "close-search", "aria-label": "Close search", "data-search-close": true },
-        el("kbd", { "aria-hidden": "true" }, "ESC"),
-      ),
-    ),
-    el("p", { class: "search-status", role: "status" }),
-    el("div", { class: "search-results", role: "listbox", "aria-label": "Search results" }),
-    el(
-      "div",
-      { class: "search-footer", "aria-hidden": "true" },
-      el("span", {}, el("kbd", {}, "↑"), el("kbd", {}, "↓"), " Navigate"),
-      el("span", {}, el("kbd", {}, "↵"), " Open"),
-      el("span", {}, el("kbd", {}, "ESC"), " Close"),
-    ),
-  )
-}
-
-export function shell(el: El, slug: string, ...content: Child[]) {
+export function shell<N, C>(ui: UI, slug: string, ...content: ReadonlyArray<Child<N, C>>) {
+  const { el } = ui
   return el(
     "div",
     { class: "docs-shell" },
     el("a", { class: "skip-link", href: "#content" }, "Skip to content"),
-    header(el, slug),
+    header(ui, slug),
     el(
       "div",
       { class: "workspace" },
-      el("aside", { class: "sidebar" }, searchTrigger(el), navigation(el, slug)),
+      el(
+        "aside",
+        { class: "sidebar" },
+        SearchTrigger(ui, { id: "search-sidebar", shortcut: true }),
+        SidebarNavigation(ui, { current: slug }),
+      ),
       el("main", { id: "content", tabindex: -1, class: "page-wrap" }, ...content),
     ),
-    searchDialog(el),
+    SearchDialog(ui, {}),
   )
 }
 
@@ -247,24 +277,15 @@ function codeTokens(el: El, code: string) {
   })
 }
 
-export function codeBlock(el: El, file: string, code: string) {
-  return el(
-    "div",
-    { class: "code-block" },
-    el(
-      "div",
-      { class: "code-header" },
-      el("span", { class: "filename" }, icon(el, "terminal"), file),
-      el(
-        "button",
-        { type: "button", class: "copy enhanced", "data-copy": true, "aria-label": `Copy ${file}` },
-        icon(el, "copy"),
-        el("span", { "aria-live": "polite" }, "Copy"),
-      ),
-    ),
-    el(
-      "pre",
-      { tabindex: 0, "aria-label": file },
+/** A block of code with a button that copies it: `id` names the button, unique on the page. */
+export function codeBlock(ui: UI, id: string, file: string, code: string) {
+  const { el } = ui
+  return CodeBlock(ui, {
+    id,
+    file,
+    code,
+    label: `Copy ${file}`,
+    lines: [
       el(
         "span",
         { class: "line-numbers", "aria-hidden": "true" },
@@ -273,36 +294,74 @@ export function codeBlock(el: El, file: string, code: string) {
           .map((_, i) => i + 1)
           .join("\n"),
       ),
-      el("code", {}, ...codeTokens(el, code)),
-    ),
+    ],
+    body: codeTokens(el, code),
+  })
+}
+
+const trailSamples = [
+  ["Map", "/trails/Calima?view=map"],
+  ["Notes", "/trails/Tatacoa?view=notes"],
+  ["Invalid", "/trails/Calima?view=list"],
+  ["No match", "/places/Calima"],
+] as const
+
+const trailOrigin = "https://trails.example"
+
+/** What `tree.match` says of a path typed into the demo. */
+const matchTrail = (path: string) => {
+  const url = URL.parse(path.trim(), trailOrigin)
+  if (!url || !path.trim().startsWith("/") || url.origin !== trailOrigin)
+    return Effect.succeed("Enter a local path starting with /")
+  return Effect.map(tree.match(url), (match) =>
+    Match.valueTags(match, {
+      Matched: ({ routeId, params, search }) => `Matched · ${routeId}\nname = ${params.name}   view = ${search.view}`,
+      Invalid: () => "Invalid · Use ?view=map or ?view=notes",
+      NotFound: () => "NotFound · Try /trails/Calima?view=map",
+    }),
   )
 }
 
-function trailControls(el: El) {
-  return el(
-    "div",
-    { class: "trail-controls enhanced" },
-    el("label", { for: "trail-url" }, "URL path"),
-    el("input", {
-      type: "text",
-      id: "trail-url",
-      value: "/trails/Calima?view=map",
-      spellcheck: false,
-      autocomplete: "off",
+const firstTrail = trailSamples[0][1]
+// Matching is synchronous: the first answer is ready when the module loads.
+const firstMatch = Effect.runSync(matchTrail(firstTrail))
+
+/** Type a path, or pick a sample, and see what the route tree makes of it. */
+const TrailControls = Page.component(
+  {
+    name: "TrailControls",
+    state: () => ({
+      path: firstTrail as string,
+      result: firstMatch,
+      field: Input.local({ id: "trail-url" }),
+      samples: trailSamples.map(([label]) => Button.local({ id: `trail-${label.toLowerCase().replace(" ", "-")}` })),
     }),
-    el(
+  },
+  (_: {}, __, ui) => {
+    const { el } = ui
+    const { path, result, field, samples } = ui.state.value
+    const show = (next: string) =>
+      Effect.flatMap(matchTrail(next), (answer) => ui.state.update((s) => ({ ...s, path: next, result: answer })))
+    return el(
       "div",
-      { class: "samples" },
-      ...[
-        ["Map", "/trails/Calima?view=map"],
-        ["Notes", "/trails/Tatacoa?view=notes"],
-        ["Invalid", "/trails/Calima?view=list"],
-        ["No match", "/places/Calima"],
-      ].map(([label, path]) => el("button", { type: "button", "data-trail": path }, label)),
-    ),
-    el("output", { for: "trail-url", id: "trail-result", "aria-live": "polite" }),
-  )
-}
+      { class: "trail-controls enhanced" },
+      el("label", { for: "trail-url" }, "URL path"),
+      field.render({ value: path, onValueChange: show }, () =>
+        Input.Root(ui, field, { attrs: { id: "trail-url", value: path, spellcheck: false, autocomplete: "off" } }),
+      ),
+      el(
+        "div",
+        { class: "samples" },
+        ...trailSamples.map(([label, sample], i) =>
+          samples[i].render({}, () =>
+            Button.Root(ui, samples[i], { attrs: { on: { click: () => show(sample) } } }, label),
+          ),
+        ),
+      ),
+      el("output", { for: "trail-url", id: "trail-result", "aria-live": "polite" }, result),
+    )
+  },
+)
 
 const collections = [
   { title: "Build your first page", icon: "book", links: ["quick-start", "routes", "server-rendering"] },
@@ -376,7 +435,46 @@ function howItWorks(el: El) {
 }
 
 // Rounded navigation times from the two local Weather runs described in the agent guide.
-function navigationTrace(el: El) {
+/** The MCP trace behind the times above, shown on request. */
+const McpTrace = Page.component(
+  { name: "McpTrace", state: () => ({ open: false, trace: Collapsible.local({ id: "mcp-trace" }) }) },
+  (_: {}, __, ui) => {
+    const { open, trace } = ui.state.value
+    return trace.render({ open, onOpenChange: (next) => ui.state.update((s) => ({ ...s, open: next })) }, () =>
+      Collapsible.Root(
+        ui,
+        trace,
+        { attrs: { class: "trace-details" } },
+        Collapsible.Trigger(ui, trace, { attrs: { class: "trace-trigger" } }, "Inspect the MCP trace"),
+        Collapsible.Panel(
+          ui,
+          trace,
+          { slotProps: { hiddenUntilFound: true } },
+          ui.el("p", {}, "Selected fields from the delayed navigation, in milliseconds."),
+          ui.el(
+            "pre",
+            {},
+            ui.el(
+              "code",
+              {},
+              `get_bottleneck
+  totalMs           1260
+  bottleneck.millis 1218.7
+
+get_trace · LoaderEnded
+  millis            1218.7
+  outcome           success
+  simulatedMillis   1200.3`,
+            ),
+          ),
+        ),
+      ),
+    )
+  },
+)
+
+function navigationTrace(ui: UI) {
+  const { el } = ui
   const total = 1260
   const bar = (label: string, duration: number, delay: number) =>
     el(
@@ -405,32 +503,12 @@ function navigationTrace(el: El) {
         "The `weather-city` loader ran for 1,219 ms. Its trace shows that a Chaos Lab rule added 1,200 ms of that time. With the rule cleared, the same trip took 90 ms in a fresh tab.",
       ),
     ),
-    el(
-      "details",
-      {},
-      el("summary", {}, "Inspect the MCP trace"),
-      el("p", {}, "Selected fields from the delayed navigation, in milliseconds."),
-      el(
-        "pre",
-        {},
-        el(
-          "code",
-          {},
-          `get_bottleneck
-  totalMs           1260
-  bottleneck.millis 1218.7
-
-get_trace · LoaderEnded
-  millis            1218.7
-  outcome           success
-  simulatedMillis   1200.3`,
-        ),
-      ),
-    ),
+    McpTrace(ui, {}),
   )
 }
 
-function traceExample(el: El) {
+function traceExample(ui: UI) {
+  const { el } = ui
   return el(
     "section",
     { class: "runtime-example", id: "runtime-mcp" },
@@ -460,43 +538,7 @@ function traceExample(el: El) {
         icon(el, "arrow"),
       ),
     ),
-    navigationTrace(el),
-  )
-}
-
-function historyExample(el: El) {
-  return el(
-    "div",
-    { class: "runtime-panel navigation-demo", ref: navigationDemo() },
-    el("div", { class: "demo-heading" }, icon(el, "routes"), "When does a click become history?", el("code", {}, "A")),
-    el(
-      "fieldset",
-      { class: "commit-policy enhanced" },
-      el("legend", {}, "Navigation timing"),
-      el("label", {}, el("input", { type: "radio", name: "commit", value: "when-ready", checked: true }), "When ready"),
-      el("label", {}, el("input", { type: "radio", name: "commit", value: "immediate" }), "Immediate"),
-    ),
-    el(
-      "div",
-      { class: "history-map", "aria-hidden": "true" },
-      ...["A", "B", "C"].map((letter, i) =>
-        el(
-          "div",
-          { "data-page": letter, "data-state": ["current", "pending", "next"][i] },
-          el("span", {}, letter),
-          el("small", {}, ["On screen", "Loading", "Next"][i]),
-        ),
-      ),
-    ),
-    el("p", { role: "status" }, "A stays on screen while B loads. If C opens first, Back goes straight to A."),
-    el(
-      "div",
-      { class: "demo-actions enhanced" },
-      el("button", { type: "button", hidden: true }, "Open C now"),
-      el("button", { type: "button", hidden: true }, "Wait for B, then open C"),
-      el("button", { type: "button", hidden: true }, "Back"),
-      el("button", { type: "button", hidden: true }, "Try again"),
-    ),
+    navigationTrace(ui),
   )
 }
 
@@ -551,7 +593,8 @@ Build a page where I can list, create, edit and delete items. Use a typed route,
 
 Run npm run typecheck and npm test. Start the app with npm run dev and give me the local URL. If Adeptus MCP is connected, verify the save in a browser tab and show me which queries ran. Tell me what you verified and what you couldn’t check.`
 
-function agentPrompt(el: El) {
+function agentPrompt(ui: UI) {
+  const { el } = ui
   return el(
     "section",
     { id: "agent-prompt", class: "runtime-example", tabindex: -1, "aria-labelledby": "prompt-title" },
@@ -566,26 +609,19 @@ function agentPrompt(el: El) {
       ),
       el("a", { class: "learn", href: articleHref("quick-start") }, "Follow the quick start", icon(el, "arrow")),
     ),
-    el(
-      "div",
-      { class: "code-block" },
-      el(
-        "div",
-        { class: "code-header" },
-        el("span", { class: "filename" }, icon(el, "terminal"), "Agent prompt"),
-        el(
-          "button",
-          { type: "button", class: "copy enhanced", "data-copy": true, "aria-label": "Copy agent prompt" },
-          icon(el, "copy"),
-          el("span", { "aria-live": "polite" }, "Copy"),
-        ),
-      ),
-      el("pre", { tabindex: 0, "aria-label": "Agent prompt" }, el("code", {}, starterPrompt)),
-    ),
+    CodeBlock(ui, {
+      id: "copy-agent-prompt",
+      file: "Agent prompt",
+      code: starterPrompt,
+      label: "Copy agent prompt",
+      lines: [],
+      body: [starterPrompt],
+    }),
   )
 }
 
-function getStarted(el: El) {
+function getStarted(ui: UI) {
+  const { el } = ui
   return el(
     "div",
     { class: "get-started" },
@@ -595,32 +631,17 @@ function getStarted(el: El) {
       el("a", { class: "button-primary", href: "#agent-prompt" }, "Start with an agent", icon(el, "down")),
       el("a", { class: "quick-start", href: articleHref("quick-start") }, "Quick start", icon(el, "arrow")),
     ),
-    el(
-      "div",
-      { class: "install-command" },
-      el("code", {}, "npm create adeptus@latest"),
-      el(
-        "button",
-        {
-          type: "button",
-          class: "enhanced",
-          "data-copy": true,
-          "aria-label": "Copy install command",
-          "data-copy-label": "",
-        },
-        icon(el, "copy"),
-        el("span", { "aria-live": "polite" }, ""),
-      ),
-    ),
+    InstallCommand(ui, { command: "npm create adeptus@latest" }),
   )
 }
 
-export function overview(el: El) {
+export function overview(ui: UI) {
+  const { el } = ui
   return el(
     "div",
     { class: "landing" },
     el("a", { class: "skip-link", href: "#content" }, "Skip to content"),
-    header(el, "overview"),
+    header(ui, "overview"),
     el(
       "main",
       { id: "content", tabindex: -1 },
@@ -647,7 +668,7 @@ export function overview(el: El) {
             el("em", {}, hero.emphasis),
           ),
           el("p", {}, hero.description),
-          getStarted(el),
+          getStarted(ui),
         ),
       ),
       el(
@@ -655,9 +676,9 @@ export function overview(el: El) {
         { class: "home-content" },
         howItWorks(el),
         cacheExample(el),
-        traceExample(el),
-        agentPrompt(el),
-        comparison(el),
+        traceExample(ui),
+        agentPrompt(ui),
+        comparison(ui),
         el(
           "nav",
           { class: "collections", "aria-label": "Featured guides" },
@@ -685,7 +706,7 @@ export function overview(el: El) {
         ),
       ),
     ),
-    searchDialog(el),
+    SearchDialog(ui, {}),
   )
 }
 
@@ -725,40 +746,43 @@ function tableBlock(el: El, table: NonNullable<Article["sections"][number]["tabl
   )
 }
 
-function sectionView(el: El, section: Article["sections"][number]) {
+function sectionView(ui: UI, section: Article["sections"][number]) {
+  const { el } = ui
   const { id, title, body, code, file, note, callout, table, list, demo, subsection } = section
   return el(
     "section",
-    { id, class: subsection ? "doc-section subsection" : "doc-section" },
+    { id, class: subsection ? "doc-section subsection" : "doc-section", ref: outlineSection() },
     el(subsection ? "h3" : "h2", {}, el("a", { href: `#${id}` }, title)),
     ...body.split(/\n\s*\n/).map((paragraph) => el("p", {}, ...inline(el, paragraph))),
     ...(list ? [el("ul", { class: "doc-list" }, ...list.map((item) => el("li", {}, ...inline(el, item))))] : []),
     ...(table ? [tableBlock(el, table)] : []),
-    ...(demo === "history" ? [historyExample(el)] : []),
-    ...(code ? [codeBlock(el, file ?? "TypeScript", code)] : []),
-    ...(demo === "route" ? [trailControls(el)] : []),
+    ...(demo === "history" ? [NavigationDemo(ui, {})] : []),
+    ...(code ? [codeBlock(ui, `copy-${id}`, file ?? "TypeScript", code)] : []),
+    ...(demo === "route" ? [TrailControls(ui, {})] : []),
     ...(callout ? [calloutBlock(el, callout.kind, callout.body)] : []),
     ...(note ? [calloutBlock(el, "note", note)] : []),
   )
 }
 
-export function articlePage(el: El, article: Article) {
+export function articlePage(ui: UI, article: Article) {
+  const { el } = ui
   const index = articleIndex.findIndex((item) => item.slug === article.slug)
   const previous = articleIndex[index - 1]
   const next = articleIndex[index + 1]
-  const sectionLinks = () =>
-    article.sections.map(({ id, title, subsection }) =>
-      el("a", { href: `#${id}`, class: subsection ? "nested" : undefined }, title),
-    )
+  const links: ReadonlyArray<OutlineLink> = article.sections.map(({ id, title, subsection }) => ({
+    id,
+    title,
+    nested: subsection === true,
+  }))
   return shell(
-    el,
+    ui,
     article.slug,
     el(
       "div",
       { class: "article-layout" },
       el(
         "article",
-        { class: "article" },
+        { class: "article", ref: outlineObserver() },
         el(
           "header",
           { class: "article-header" },
@@ -766,13 +790,8 @@ export function articlePage(el: El, article: Article) {
           el("h1", { tabindex: -1, "data-router-focus": true }, article.title),
           el("p", { class: "lead" }, ...inline(el, article.summary)),
         ),
-        el(
-          "details",
-          { class: "toc-mobile" },
-          el("summary", {}, "On this page", icon(el, "down")),
-          el("nav", { "aria-label": "Article sections" }, ...sectionLinks()),
-        ),
-        ...article.sections.map((section) => sectionView(el, section)),
+        MobileToc(ui, { links, label: "Article sections" }),
+        ...article.sections.map((section) => sectionView(ui, section)),
         el(
           "nav",
           { class: "pager", "aria-label": "Adjacent pages" },
@@ -797,31 +816,17 @@ export function articlePage(el: El, article: Article) {
       el(
         "aside",
         { class: "toc" },
-        el(
-          "button",
-          {
-            type: "button",
-            class: "copy-page enhanced",
-            on: {
-              click: (event) => {
-                void copyPage(event.currentTarget, markdown(article, location.origin))
-              },
-            },
-            title: "Copy as Markdown",
-            "aria-label": "Copy as Markdown",
-          },
-          icon(el, "copy"),
-          el("span", { "aria-live": "polite" }, "Copy as markdown"),
-        ),
-        el("nav", { "aria-label": "On this page" }, el("h2", {}, "On this page"), ...sectionLinks()),
+        CopyPage(ui, { markdown: () => markdown(article, location.origin) }),
+        Toc(ui, { links }),
       ),
     ),
   )
 }
 
-export function notFound(el: El) {
+export function notFound(ui: UI) {
+  const { el } = ui
   return shell(
-    el,
+    ui,
     "not-found",
     el(
       "section",

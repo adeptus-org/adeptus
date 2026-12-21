@@ -1,12 +1,10 @@
 import { NavigationUnsupported, start } from "@adeptus/core/web"
-import { app } from "./app"
-import { startInteractions, updateReader } from "./interactions"
+import { app, services } from "./app"
 
-startInteractions()
 const mounted = start(app, {
   root: "#view",
   hydrate: true,
-  onScreen: updateReader,
+  provide: services,
 })
 
 void mounted.catch((error: unknown) => {

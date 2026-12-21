@@ -691,6 +691,8 @@ import { FormAction } from "@adeptus/core"
 import { ServerActions } from "@adeptus/core/server"
 import { Testing } from "@adeptus/core/testing"
 import { App, Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
 import { expect, it } from "@effect/vitest"
 
 const rename = FormAction.define({
@@ -700,14 +702,28 @@ const rename = FormAction.define({
   success: Schema.String,
   error: Schema.String,
 })
+const Fields = Page.component(
+  {
+    name: "Fields",
+    state: () => ({
+      title: Input.local({ id: "title" }),
+      save: Button.local({ id: "save", type: "submit" }),
+    }),
+  },
+  ({ intent }: { intent: { readonly name: "intent", readonly value: "rename" } }, _, ui) => {
+    const { title, save } = ui.state.value
+    return ui.el("p", {},
+      title.render({}, () => Input.Root(ui, title, { attrs: { name: "title", "aria-label": "Title" } })),
+      save.render({}, () => Button.Root(ui, save, { attrs: intent }, "Save")))
+  },
+)
 const editor = Page.define({
   path: "/edit",
   actions: { rename },
-  view: (page, { el }) =>
-    el("form", { method: "post" },
-      el("h1", {}, "Edit"),
-      el("input", { name: "title", "aria-label": "Title" }),
-      el("button", page.intent("rename"), "Save")),
+  view: (page, ui) =>
+    ui.el("form", { method: "post" },
+      ui.el("h1", {}, "Edit"),
+      Fields(ui, { intent: page.intent("rename") })),
 })
 const app = App.define({ pages: [editor] })
 const actions = ServerActions.forPage(editor, {

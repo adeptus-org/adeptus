@@ -23,7 +23,9 @@ Read [the core skill](skills/adeptus-core/SKILL.md) first. For a direct npm inst
 
 ## Choose controls before drawing the view
 
-Use the matching `@adeptus/ui` control whenever available, including buttons and inputs. Read the installed UI package's `AGENTS.md` and `skills/adeptus-ui/SKILL.md`. Import `@adeptus/ui/layer.css` once in the app stylesheet. Use `ui.el` for semantic structure, anchors, forms and elements the package does not cover. If the project needs controls and lacks `@adeptus/ui`, install it in `dependencies` at the exact version of `@adeptus/core`.
+Draw every control with `@adeptus/ui`: buttons, inputs, textareas, selects, checkboxes, dialogs, disclosures, menus and the rest of its exports. Never draw a raw `button`, `input` (except `type: "hidden"`), `select`, `textarea`, `dialog`, `details`, `progress` or `meter` with `ui.el`. Read the installed UI package's `AGENTS.md` and `skills/adeptus-ui/SKILL.md`. Import `@adeptus/ui/layer.css` once in the app stylesheet. Use `ui.el` only for semantic structure, anchors, forms and elements the package does not cover. If the project needs controls and lacks `@adeptus/ui`, install it in `dependencies` at the exact version of `@adeptus/core`.
+
+The view describes all of the DOM. Never build, query, patch or wire elements imperatively: no `document.querySelector`, `createElement`, `append`/`replaceChildren`, `setAttribute`, `textContent =`, `innerHTML`, `classList`, `style` or `dataset` writes, and no `addEventListener` for clicks, keys, pointers, input or scroll. Keep the value in `Page.component` state or a `SubscriptionRef` service, hear events through `on` in `ui.el` attrs or the control's callbacks, and derive `class`, `style`, `aria-*` and `data-*` from that state. A `Page.ref` may read its element (`focus()`, measurements, observers, `element.animate`) and own a non-DOM object such as a canvas context or a map; it never writes DOM the view could draw.
 
 ## Choose how to declare pages
 
@@ -51,6 +53,8 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 | Mock `window.history` or happy-dom for navigation | `Testing.router` and `TestClock`                                                                                                                     |
 | A loading spinner component                       | `commit: "immediate"` with `screens.loading`, or the default `"when-ready"`                                                                          |
 | Mutate the store for instant feedback             | `action({ ...form, optimistic })` with the form bound by `ServerActions.bind`                                                                        |
+| `querySelector` plus `addEventListener` on render | `on` handlers in `ui.el` attrs and state the view draws, or the `@adeptus/ui` control's callbacks                                                    |
+| A hand-styled `<button>` or `<dialog>`            | `Button`, `Dialog` and the other `@adeptus/ui` controls                                                                                              |
 | Write streamed data into the DOM from a ref       | [A service with `SubscriptionRef`, given with `provides` and drawn by components that follow it](skills/adeptus-fullstack/references/live-events.md) |
 | Browser service in a loader                       | `Page.ref` for an element-bound widget, a page service for a live feed                                                                               |
 

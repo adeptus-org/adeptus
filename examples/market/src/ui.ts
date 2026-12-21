@@ -1,6 +1,7 @@
-import { Effect, type Option } from "effect"
+import type { Option } from "effect"
 import { LinkStatus } from "@adeptus/core"
-import { Page } from "@adeptus/core/web"
+import { Page, RouterStatus } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 
 export const usd = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6, minimumFractionDigits: 2 })
 export const units = new Intl.NumberFormat("en-US", { maximumFractionDigits: 5 })
@@ -19,43 +20,53 @@ export function utc(time: string) {
 
 export type ElementBuilder = Page.TemplateUI["el"]
 
-const linkFeedbackRef = Page.ref<HTMLSpanElement, { readonly href: string; readonly key: string }>()(
-  (node, { href, key }, tools, signal) =>
-    Effect.sync(() => {
-      tools.linkState(
-        href,
-        (state) => {
-          node.dataset.state = state._tag
-          node.textContent = LinkStatus.match(state, {
-            Idle: () => "",
-            Loading: () => "Loading…",
-            Failed: ({ message }) => `${message} Open the link again to retry.`,
-          })
-        },
-        { key, until: signal },
-      )
-    }),
+interface LinkFeedbackProps {
+  readonly id: string
+  readonly href: string
+  /** The link's own `data-router-link`, which tells apart two links to one address. */
+  readonly link: string
+}
+
+/** What the last navigation from one link says: nothing, that it is loading, or why it failed. */
+const LinkFeedback = Page.component(
+  {
+    uses: { status: RouterStatus },
+    follows: ({ status }, { href, link }: LinkFeedbackProps) => ({ state: status.link(href, { key: link }) }),
+  },
+  ({ id }: LinkFeedbackProps, _, { el }, { state }) =>
+    el(
+      "span",
+      { id, class: "link-feedback", role: "status", "data-testid": "link-feedback", "data-state": state._tag },
+      LinkStatus.match(state, {
+        Idle: () => "",
+        Loading: () => "Loading…",
+        Failed: ({ message }) => `${message} Open the link again to retry.`,
+      }),
+    ),
 )
 
-export function marketLink(el: ElementBuilder, href: string, label: string, key: string, className: string) {
+export function marketLink(ui: Page.TemplateUI, href: string, label: string, key: string, className: string) {
   const id = `feedback-${key}`
-  return el(
+  return ui.el(
     "div",
     { class: "route-link" },
-    el("a", { href, class: className, "data-router-link": key, "aria-describedby": id }, label),
-    el("span", {
-      id,
-      class: "link-feedback",
-      role: "status",
-      "data-testid": "link-feedback",
-      ref: linkFeedbackRef({ href, key }),
-    }),
+    ui.el("a", { href, class: className, "data-router-link": key, "aria-describedby": id }, label),
+    LinkFeedback(ui, { id, href, link: key }),
   )
 }
 
 export function marketHeading(el: ElementBuilder, text: string) {
   return el("h1", { class: "view-title", tabindex: -1, "data-router-focus": "" }, text)
 }
+
+/** Loads the failed page again. */
+const RetryButton = Page.component(
+  { state: () => ({ retry: Button.local({ id: "market-retry" }) }) },
+  ({ again }: { readonly again: () => void }, _, ui) => {
+    const { retry } = ui.state.value
+    return retry.render({}, () => Button.Root(ui, retry, { attrs: { on: { click: () => again() } } }, "Retry"))
+  },
+)
 
 /** Why a market page could not be drawn, with a way back to the catalog. */
 export const errorView = (
@@ -69,8 +80,8 @@ export const errorView = (
     { class: "panel message", "data-testid": "route-error", role: "alert" },
     marketHeading(ui.el, "Market unavailable"),
     ui.el("p", {}, error.message),
-    ui.option(retry, (again) => ui.el("button", { type: "button", on: { click: () => again() } }, "Retry")),
-    marketLink(ui.el, catalog, "← All markets", "markets", "back"),
+    ui.option(retry, (again) => RetryButton(ui, { again })),
+    marketLink(ui, catalog, "← All markets", "markets", "back"),
   )
 
 export const loadingView = (ui: Page.TemplateUI) =>
@@ -81,5 +92,5 @@ export const notFoundView = (ui: Page.TemplateUI, catalog: string) =>
     "section",
     { class: "panel message" },
     marketHeading(ui.el, "Page not found"),
-    marketLink(ui.el, catalog, "← All markets", "markets", "back"),
+    marketLink(ui, catalog, "← All markets", "markets", "back"),
   )

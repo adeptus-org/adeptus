@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@adeptus/core": "0.6.0",
+    "@adeptus/ui": "0.6.0",
     "effect": "4.2.1"
   },
   "devDependencies": {
