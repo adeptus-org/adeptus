@@ -4,6 +4,8 @@ This package owns the docked inspector, pop-out, picker, redraw overlay, browser
 
 ## Add the panel
 
+If the closed launcher covers an app control, drag it to another corner or focus it and press an arrow key. DevTools remembers the corner across reloads. Resetting the layout returns it to the bottom right.
+
 On a private loopback Vite server, `adeptus({ devtools: { queries: true } })` adds timings for browser reads of registered `Query.endpoint` paths. Call `get_trace` with `origin: "server"`. Match the operation ID to the client loader. The static path and stage identify each measurement. The total includes authorization, argument validation, the handler and encoding. Stage positions are relative to browser receipt, not synchronized clocks. No arguments, results or error messages travel in the timing header. `devtools: true` alone leaves this off.
 
 Install `@adeptus/devtools` for development and its peer `@adeptus/ui` as a regular dependency, at the same version as `@adeptus/core`. Its other peers are `effect@~4.2.0` and, for the Vite bridge, Vite 8. The `app`, `cloudflare` and `spa` starters of `create-adeptus` already install both and enable the panel.
