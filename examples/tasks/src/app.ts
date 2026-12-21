@@ -169,16 +169,22 @@ interface RowIntents {
 /** A task drawn before the server has given it an id. */
 const pendingId = "pending"
 
+interface TaskRowProps {
+  readonly intents: RowIntents
+  readonly href: string
+  readonly task: Task
+}
+
 /** One task. A task still being created has no address and nothing to press yet. Each
  * row is keyed by its task, so its buttons stay with it. */
 const TaskRow = Page.component(
   {
-    state: () => ({
-      toggle: Button.local({ id: "task-toggle", type: "submit" }),
-      remove: Button.local({ id: "task-remove", type: "submit" }),
+    state: ({ task }: TaskRowProps) => ({
+      toggle: Button.local({ id: "toggle-" + task.id, type: "submit" }),
+      remove: Button.local({ id: "remove-" + task.id, type: "submit" }),
     }),
   },
-  ({ intents, href, task }: { readonly intents: RowIntents; readonly href: string; readonly task: Task }, _, ui) => {
+  ({ intents, href, task }, _, ui) => {
     const { toggle, remove } = ui.state.value
     const pending = task.id === pendingId
     return ui.el(

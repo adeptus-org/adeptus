@@ -1,7 +1,6 @@
 @import "@adeptus/ui/layer.css";
 
-:root,
-:root[data-app-ready]:has(.shop-shell[data-theme="light"]) {
+:root {
   --supply-header-height: 68px;
   --ink: #162d38;
   --paper: #f3f5ef;
@@ -13,11 +12,7 @@
   font-family: "Helvetica Neue", Arial, sans-serif;
   color-scheme: light;
 }
-/* Before the app takes over, the theme `index.html` kept on the document element; after it,
- * the one the shop's shell draws. The server always draws the shell light, so the shell's
- * attribute only counts once the page is ready. */
-:root[data-theme="dark"]:not([data-app-ready]),
-:root[data-app-ready]:has(.shop-shell[data-theme="dark"]) {
+:root[data-theme="dark"] {
   color-scheme: dark;
   --ink: #edf0dc;
   --paper: #172e37;

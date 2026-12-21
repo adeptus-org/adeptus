@@ -290,7 +290,7 @@ test("sticker folder, information sheet and theme work from the shell", async (t
   await page.keyboard.press("Escape")
   await page.waitForURL(url("/"))
   await page.getByRole("button", { name: "Toggle dark theme" }).click()
-  assert.equal(await page.locator(".shop-shell").getAttribute("data-theme"), "dark")
+  assert.equal(await page.locator("html").getAttribute("data-theme"), "dark")
   await page.locator(".shop-menu-toggle").click()
   await page.getByRole("link", { name: "FAQs" }).click()
   await page.getByRole("heading", { name: "FAQs" }).waitFor()
@@ -388,7 +388,7 @@ test("the catalog's layout and the theme draw their own buttons again, and nothi
   })
   await theme.click()
   await page.locator('.theme-button[aria-pressed="true"]').waitFor()
-  assert.equal(await page.locator(".shop-shell").getAttribute("data-theme"), "dark")
+  assert.equal(await page.locator("html").getAttribute("data-theme"), "dark")
   assert.equal(await theme.getAttribute("data-kept"), "theme")
   // A new document: the server draws the surface and the light theme, and the shopper's
   // own choices are back once the page is taken over.

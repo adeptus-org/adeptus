@@ -503,3 +503,38 @@ it("replaces an inner keyed input even if its outer component keeps the same key
   expect(b).not.toBe(a)
   expect(b.value).toBe("")
 })
+
+it("initializes each mount's state once, from the props of its first draw without the key", () => {
+  const seen: Array<unknown> = []
+  const Row = Page.component(
+    {
+      state: (props: { id: string; label: string }) => {
+        seen.push(props)
+        return `control-${props.id}-${props.label}`
+      },
+    },
+    ({ label }, _, ui) => ui.el("li", { id: ui.state.value }, label),
+  )
+  const page = fixture()
+  page.mount(
+    Page.template(route, ({ data }, ui) =>
+      ui.el(
+        "ul",
+        {},
+        Row(ui, { key: "first", id: "a", label: data[0] ?? "" }),
+        Row(ui, { key: data[1] ?? "", id: "b", label: data[1] ?? "" }),
+      ),
+    ),
+  )
+  const rows = () => Array.from(page.host.querySelectorAll("li"), (row) => [row.id, row.textContent])
+  expect(seen).toEqual([
+    { id: "a", label: "a" },
+    { id: "b", label: "b" },
+  ])
+  // The first row keeps its key and its state. The second has another key: another mount.
+  page.redraw(["c", "d"])
+  expect(rows()).toEqual([
+    ["control-a-a", "c"],
+    ["control-b-d", "d"],
+  ])
+})

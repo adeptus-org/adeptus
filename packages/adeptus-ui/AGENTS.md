@@ -17,7 +17,7 @@ Headless, accessible controls for Adeptus templates. Every control an app draws 
 - A control shared by several components: allocate a `SubscriptionRef` and the control with `make` in a scoped Layer that the owning route `provides`. Components follow the ref with `follows`.
 - A choice that belongs in the URL: derive it from the decoded `search` and navigate on change.
 
-Give each control an `id` that stays the same during server rendering and hydration. Draw every part inside the handle's `render` callback. Pass HTML attributes, `on` handlers and refs inside `attrs`. Use `slotProps` for a part's own inputs, such as `{ slotProps: { value: "activity" }, attrs: { class: "tab" } }` for `Tabs.Tab`.
+Give each control an `id` that stays the same during server rendering and hydration. In a list, build it from the row's props: `state: ({ id }: Row) => Button.local({ id: "remove-" + id })`. Draw every part inside the handle's `render` callback. Pass HTML attributes, `on` handlers and refs inside `attrs`. Use `slotProps` for a part's own inputs, such as `{ slotProps: { value: "activity" }, attrs: { class: "tab" } }` for `Tabs.Tab`.
 
 ## Keep a single switch local
 

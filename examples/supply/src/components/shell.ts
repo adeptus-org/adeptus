@@ -77,33 +77,26 @@ export const ThemeButton = Page.component(
   },
 )
 
-/** The root shop layout shell: header, navigation, bag drawer, and main page outlet. It draws
- * the level's theme on itself; the stylesheet lets it win over the one `index.html` put on the
- * document element for the first paint. */
-const ShopShell = Page.component(
-  { uses: { theme: Theme }, follows: ({ theme }) => ({ mode: theme.mode }) },
-  (props: { readonly cart: Cart }, _services, ui, { mode }) => {
-    const { el } = ui
-    return el(
-      "div",
-      { class: "shop-shell", "data-theme": mode },
+/** The root shop layout shell: header, navigation, bag drawer, and main page outlet. */
+export const shellView = (page: { readonly data: Cart }, ui: Page.TemplateUI) => {
+  const { el } = ui
+  return el(
+    "div",
+    { class: "shop-shell" },
+    el(
+      "header",
+      { class: "sy-header" },
+      brand(el),
       el(
-        "header",
-        { class: "sy-header" },
-        brand(el),
-        el(
-          "nav",
-          { class: "sy-nav", "aria-label": "Store" },
-          el("a", { href: "/search" }, "Search"),
-          ThemeButton(ui, {}),
-          ShopMenu(ui, {}),
-          BagToggle(ui, { quantity: props.cart.quantity }),
-        ),
+        "nav",
+        { class: "sy-nav", "aria-label": "Store" },
+        el("a", { href: "/search" }, "Search"),
+        ThemeButton(ui, {}),
+        ShopMenu(ui, {}),
+        BagToggle(ui, { quantity: page.data.quantity }),
       ),
-      BagDialog(ui, { cart: props.cart }),
-      el("main", { id: "store-page", "data-router-outlet": "" }),
-    )
-  },
-)
-
-export const shellView = (page: { readonly data: Cart }, ui: Page.TemplateUI) => ShopShell(ui, { cart: page.data })
+    ),
+    BagDialog(ui, { cart: page.data }),
+    el("main", { id: "store-page", "data-router-outlet": "" }),
+  )
+}

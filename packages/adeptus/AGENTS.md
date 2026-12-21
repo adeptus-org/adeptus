@@ -75,7 +75,7 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 
 Mark the heading that should receive focus after a navigation with `data-router-focus`. Give it `tabindex: -1` so it can take focus.
 
-Use one `head` callback for both states. Match before reading `data` (`Ready` only) or `error` (`Failed` only, `LoadError<E>`). Both states expose `params`, `search`, `url`, `href` and `under`. Return `{}` from `Failed` to keep the generic failure title. For a fixed title in both states, use `head: () => ({ title: "Projects" })`.
+Use one `head` callback for both states. Match before reading `data` (`Ready` only) or `error` (`Failed` only, `LoadError<E>`). Both states expose `params`, `search`, `url`, `href` and `under`. Return `{}` from `Failed` to keep the generic failure title. For a fixed title in both states, use `head: () => ({ title: "Projects" })`. To set the title or `<html>` attributes from a service, such as a theme, give `head: { uses, follows, compute: (page, services, now) => ({ htmlAttributes }) }`.
 
 ```ts
 import { Effect, Match, Schema } from "effect"

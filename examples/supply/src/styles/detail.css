@@ -11,8 +11,7 @@
   --sy-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
   color: var(--sy-ink);
 }
-:is(:root[data-theme="dark"]:not([data-app-ready]), :root[data-app-ready]:has(.shop-shell[data-theme="dark"]))
-  :is(.sy-product, .sy-cart, .sy-info, .sy-lightbox) {
+[data-theme="dark"] :is(.sy-product, .sy-cart, .sy-info, .sy-lightbox) {
   --sy-muted: #aec0c6;
 }
 .sy-product *,

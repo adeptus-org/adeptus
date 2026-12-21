@@ -18,8 +18,15 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Added
+
+- The `state` of `Page.component` receives the props of the mount's first draw, without `key`. A row can give its controls their own IDs: `state: ({ id }: Row) => Button.local({ id: "remove-" + id })`.
+- `head` in `Page.define` and `App.layout` also accepts `{ uses, follows, compute }`, so a page or layout can draw the title or `<html>` attributes from its services and update them in the browser.
+
 ### Fixed
 
+- A `local` control drawn while the fieldset around it is disabled becomes available again when the fieldset is enabled.
+- An `aria-label` on a part takes precedence over the control's own label part, such as `Select.Label`.
 - Chaos Lab loader failures no longer open Vite's error overlay over the app's error screen. Real loader defects still open the overlay.
 
 ## [0.6.0] - 2026-12-20

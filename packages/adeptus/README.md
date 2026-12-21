@@ -57,6 +57,28 @@ export const app = App.define({ pages: [home] })
 
 One `head` callback receives a tagged union. Both states share `params`, `search`, `url`, `href` and `under`. Only `Ready` has `data`; only `Failed` has `error` (`LoadError<E>`). Return `{}` from `Failed` to keep the generic failure title, or return a title such as `{ title: "Trail notes unavailable" }`. A static callback like `head: () => ({ title: "Trail notes" })` works unchanged and sets the same title in both states.
 
+To draw the document from a service, such as a theme on `<html>`, give `head` an object with `uses`, `follows` and `compute(page, services, now)` in `Page.define` or `App.layout`. The server computes it for the HTML it sends. The browser computes it again when a followed `SubscriptionRef` changes.
+
+```ts
+import { Context, Layer, SubscriptionRef } from "effect"
+import { App, Page } from "@adeptus/core/web"
+
+class Theme extends Context.Service<Theme, SubscriptionRef.SubscriptionRef<"light" | "dark">>()("app/Theme") {}
+
+const home = Page.define({ path: "/", view: (_, ui) => ui.el("h1", {}, "Home") })
+export const site = App.layout({
+  path: "/",
+  provides: Layer.effect(Theme, SubscriptionRef.make<"light" | "dark">("light")),
+  head: {
+    uses: { theme: Theme },
+    follows: ({ theme }) => ({ mode: theme }),
+    compute: (_page, _services, { mode }) => ({ title: "Trails", htmlAttributes: { "data-theme": mode } }),
+  },
+  view: (_, ui) => ui.outlet(),
+  pages: [home],
+})
+```
+
 Only a failure shown at the destination changes the head. Loaded layouts keep their metadata. If a lower-level `Page.head` uses services, the failed route can read services from the app and surviving layouts. If a required service is missing, Adeptus skips that head and uses the fallback title.
 
 For a Vite 8 project with ESM enabled, add this `vite.config.ts`. Vite+ projects can import `defineConfig` from `vite-plus`.
@@ -604,26 +626,44 @@ Declare a component once at module scope. Each occurrence gets its own model, ev
 
 ```ts
 import { Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 
-const Counter = Page.component({ state: () => 0 }, (_props, _services, { el, state }) =>
-  el(
-    "button",
-    {
-      type: "button",
-      on: { click: () => state.update((count) => count + 1) },
-    },
-    state.value,
-  ),
+const Counter = Page.component(
+  { state: ({ id }: { id: string }) => ({ count: 0, add: Button.local({ id }) }) },
+  (_props, _services, ui) => {
+    const { count, add } = ui.state.value
+    return add.render({}, () =>
+      Button.Root(
+        ui,
+        add,
+        { attrs: { on: { click: () => ui.state.update((s) => ({ ...s, count: s.count + 1 })) } } },
+        count,
+      ),
+    )
+  },
 )
 
 const Counters = Page.component({ uses: {} }, (_props, _services, ui) =>
-  ui.el("section", {}, Counter(ui, {}), Counter(ui, {})),
+  ui.el("section", {}, Counter(ui, { id: "first" }), Counter(ui, { id: "second" })),
 )
 ```
 
-`state.value` is the snapshot for this draw. Return `state.set(0)` to replace it or `state.update(fn)` to calculate the next value from the latest one. The event handler returns an Effect that the renderer runs. A local change redraws its component. Use `uses` and `follows` alongside `state` for data shared with other components.
+`ui.state.value` is the snapshot for this draw. Return `ui.state.set(value)` to replace it or `ui.state.update(fn)` to calculate the next value from the latest one. The event handler returns an Effect that the renderer runs. A local change redraws its component. Use `uses` and `follows` alongside `state` for data shared with other components.
 
-Within a mounted parent, the renderer matches the component definition and its place in the template. An empty `ui.when` keeps the places after it stable. In a changing list, give each row a stable key, as in `cities.map(city => Counter(ui, { key: city.slug }))`. Keys are unique among siblings and belong to the renderer. Changing a key starts a fresh mount. Removing a row discards its state, even if the same key returns later.
+Within a mounted parent, the renderer matches the component definition and its place in the template. An empty `ui.when` keeps the places after it stable. In a changing list, give each row a stable key, as in `cities.map(city => Counter(ui, { key: city.slug, id: city.slug }))`. Keys are unique among siblings and belong to the renderer. Changing a key starts a fresh mount. Removing a row discards its state, even if the same key returns later.
+
+The initializer receives the props of the mount's first draw, without `key`. Use them to give each row's controls their own IDs. Annotate the props on `state` and the draw function infers them. Later props reach the draw function but do not run the initializer again.
+
+```ts
+import { Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+
+const Remove = Page.component(
+  { state: ({ id }: { id: string; title: string }) => Button.local({ id: "remove-" + id }) },
+  ({ title }, _, ui) => ui.state.value.render({}, () => Button.Root(ui, ui.state.value, {}, "Remove ", title)),
+)
+// In a list: tasks.map((task) => Remove(ui, { key: task.id, id: task.id, title: task.title }))
+```
 
 Keep the initializer pure and deterministic. Server rendering and hydration initialize separately. Use `Page.ref` for resources that need a browser element and cleanup.
 

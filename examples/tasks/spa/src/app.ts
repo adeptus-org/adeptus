@@ -122,19 +122,20 @@ const AddTaskButton = Page.component(
   },
 )
 
+interface TaskRowProps {
+  readonly task: Task
+  readonly intents: { readonly toggle: Intent; readonly remove: Intent }
+}
+
 /** One task, keyed by its id so its buttons stay with it. */
 const TaskRow = Page.component(
   {
-    state: () => ({
-      toggle: Button.local({ id: "task-toggle", type: "submit" }),
-      remove: Button.local({ id: "task-remove", type: "submit" }),
+    state: ({ task }: TaskRowProps) => ({
+      toggle: Button.local({ id: "toggle-" + task.id, type: "submit" }),
+      remove: Button.local({ id: "remove-" + task.id, type: "submit" }),
     }),
   },
-  (
-    { task, intents }: { readonly task: Task; readonly intents: { readonly toggle: Intent; readonly remove: Intent } },
-    _,
-    ui,
-  ) => {
+  ({ task, intents }, _, ui) => {
     const { toggle, remove } = ui.state.value
     return ui.el(
       "li",

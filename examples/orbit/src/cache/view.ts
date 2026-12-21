@@ -33,7 +33,6 @@ interface ChoiceProps {
   readonly selected: string
   readonly change: (value: unknown) => Effect.Effect<void>
   readonly format: (value: string) => string
-  readonly disabled: boolean
 }
 
 // Declare each select once with its own stable id.
@@ -46,7 +45,6 @@ const choice = (id: string) =>
         {
           value: props.selected,
           open,
-          disabled: props.disabled,
           itemToLabel: (value) => props.format(String(value)),
           onValueChange: props.change,
           onOpenChange: (next) => ui.state.update((state) => ({ ...state, open: next })),
@@ -57,7 +55,7 @@ const choice = (id: string) =>
             select,
             { attrs: { class: "probe-select" } },
             // The visible caption is shorter than the control's name, which the trigger carries.
-            ui.el("span", {}, props.name),
+            Select.Label(ui, select, {}, props.name),
             Select.Trigger(
               ui,
               select,
@@ -107,13 +105,12 @@ const policyList = (ui: Tools, model: Model, buttons: Controls) =>
       selected: model.policy,
       change: pick(Policy, (policy) => choose(ui, { policy })),
       format: (id) => (Schema.is(Policy)(id) ? policies[id].label : id),
-      disabled: model.busy,
     }),
     ui.el(
       "div",
       { class: "probe-options" },
       ...Policy.literals.map((policy, index) =>
-        buttons.policy[policy].render({ disabled: model.busy }, () =>
+        buttons.policy[policy].render({}, () =>
           Button.Root(
             ui,
             buttons.policy[policy],
@@ -139,7 +136,7 @@ const targetPicker = (ui: Tools, model: Model, buttons: Controls) =>
     "div",
     { class: "probe-switch", role: "group", "aria-label": "Request target" },
     ...Target.literals.map((target) =>
-      buttons.target[target].render({ disabled: model.busy }, () =>
+      buttons.target[target].render({}, () =>
         Button.Root(
           ui,
           buttons.target[target],
@@ -170,7 +167,6 @@ const requestOptions = (ui: Tools, model: Model, buttons: Controls) =>
           selected: model.mode,
           change: pick(Mode, (mode) => choose(ui, { mode })),
           format: (value) => value,
-          disabled: model.busy,
         }),
       onFalse: () =>
         DirectiveChoice(ui, {
@@ -180,7 +176,6 @@ const requestOptions = (ui: Tools, model: Model, buttons: Controls) =>
           selected: model.directive,
           change: pick(ProxyMode, (directive) => choose(ui, { directive })),
           format: (value) => value,
-          disabled: model.busy,
         }),
     }),
     ui.when(model.policy === "vary", () =>
@@ -188,7 +183,7 @@ const requestOptions = (ui: Tools, model: Model, buttons: Controls) =>
         "div",
         { class: "probe-switch", role: "group", "aria-label": "Accept-Language" },
         ...Language.literals.map((language) =>
-          buttons.language[language].render({ disabled: model.busy }, () =>
+          buttons.language[language].render({}, () =>
             Button.Root(
               ui,
               buttons.language[language],
@@ -204,7 +199,7 @@ const requestOptions = (ui: Tools, model: Model, buttons: Controls) =>
         ),
       ),
     ),
-    buttons.once.render({ disabled: model.busy }, () =>
+    buttons.once.render({}, () =>
       Button.Root(
         ui,
         buttons.once,
@@ -213,7 +208,7 @@ const requestOptions = (ui: Tools, model: Model, buttons: Controls) =>
         "Read",
       ),
     ),
-    buttons.twice.render({ disabled: model.busy }, () =>
+    buttons.twice.render({}, () =>
       Button.Root(
         ui,
         buttons.twice,
@@ -266,7 +261,7 @@ const request = (ui: Tools, model: Model, buttons: Controls) => {
         version,
         ui.el("span", {}, failed ? "Error 503" : "Available"),
       ),
-      buttons.publish.render({ disabled: failed || model.busy }, () =>
+      buttons.publish.render({ disabled: failed }, () =>
         Button.Root(
           ui,
           buttons.publish,
@@ -276,7 +271,7 @@ const request = (ui: Tools, model: Model, buttons: Controls) => {
           version + 1,
         ),
       ),
-      buttons.origin.render({ disabled: model.busy }, () =>
+      buttons.origin.render({}, () =>
         Button.Root(
           ui,
           buttons.origin,
@@ -290,13 +285,17 @@ const request = (ui: Tools, model: Model, buttons: Controls) => {
   )
 }
 
-// Rows come and go with the history, so each keyed row owns its button. A Button draws
-// no id of its own, so the rows can share this one.
+// Rows come and go with the history, so each keyed row owns its button.
+interface ReadProps {
+  readonly number: number
+  readonly selected: boolean
+  readonly focus: () => Effect.Effect<void>
+}
 const ReadButton = Page.component(
-  { name: "CacheRead", state: () => Button.local({ id: "cache-read" }) },
-  (props: { number: number; selected: boolean; disabled: boolean; focus: () => Effect.Effect<void> }, _, ui) => {
+  { name: "CacheRead", state: ({ number }: ReadProps) => Button.local({ id: "cache-read-" + number }) },
+  (props, _, ui) => {
     const read = ui.state.value
-    return read.render({ disabled: props.disabled }, () =>
+    return read.render({}, () =>
       Button.Root(
         ui,
         read,
@@ -315,7 +314,7 @@ const ReadButton = Page.component(
 )
 
 type Row = Model["history"][number]
-const row = (ui: Tools, item: Row, selected: boolean, disabled: boolean) => {
+const row = (ui: Tools, item: Row, selected: boolean) => {
   const focus = () => ui.state.update((current) => ({ ...current, focus: item.number }))
   return ui.el(
     "tr",
@@ -328,7 +327,7 @@ const row = (ui: Tools, item: Row, selected: boolean, disabled: boolean) => {
         },
       },
     },
-    ui.el("td", {}, ReadButton(ui, { key: item.number, number: item.number, selected, disabled, focus })),
+    ui.el("td", {}, ReadButton(ui, { key: item.number, number: item.number, selected, focus })),
     ui.el(
       "td",
       {},
@@ -410,7 +409,7 @@ const journal = (ui: Tools, model: Model, buttons: Controls) =>
           ? "Reading…"
           : (model.history[0]?.number ?? 0) + " requests · " + (model.report?.reads ?? 0) + " at origin",
       ),
-      buttons.reset.render({ disabled: model.busy }, () =>
+      buttons.reset.render({}, () =>
         Button.Root(
           ui,
           buttons.reset,
@@ -461,7 +460,7 @@ const journal = (ui: Tools, model: Model, buttons: Controls) =>
               ),
             ),
           ),
-          ui.el("tbody", {}, ...model.history.map((item) => row(ui, item, model.focus === item.number, model.busy))),
+          ui.el("tbody", {}, ...model.history.map((item) => row(ui, item, model.focus === item.number))),
         ),
       ),
     ),
@@ -475,11 +474,10 @@ const Lab = Page.component(
   ({ buttons }: { buttons: Controls }, _, ui) => {
     const model = ui.state.value
     return ui.el(
-      // Each control takes `busy` as its own disabled state. A local control is drawn
-      // only with its component, which a fieldset's disabled change would not reach.
       "fieldset",
       {
         class: "cache-lab",
+        disabled: model.busy,
         "aria-busy": String(model.busy),
         "aria-label": "HTTP cache experiments",
       },

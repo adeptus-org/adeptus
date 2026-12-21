@@ -14,6 +14,15 @@ import type { Following } from "./Description"
 /** The renderer's service context is private to a mounted view. */
 export const levelOf = Symbol("adeptus/template/level")
 
+/** Draws the nearest component with local state again. For an object that state holds and that
+ * changes by itself, such as an @adeptus/ui control disabled by the fieldset around it: read
+ * it from the `ui` a component draws with, as `ui[redrawOf]`.
+ *
+ * @since 0.6.1
+ * @category Components
+ */
+export const redrawOf = Symbol("adeptus/template/redraw")
+
 /** A ref as an element follows it: told of each value after the one it was drawn
  * with, until the element is a component's no longer. */
 const following =
@@ -80,7 +89,11 @@ const withoutKey = <P>(props: P & ComponentKey): P => {
  *   ui.el("a", { href }, link._tag === "Loading" ? "Loading…" : href))
  * ```
  *
- * `state` initializes private state per mount. The draw sees a snapshot at
+ * `state(props)` initializes private state once per mount, from the props of its first
+ * draw without the renderer's key: `state: ({ id }: Row) => Button.local({ id: "vote-" + id })`
+ * gives each row a control id of its own. Annotate them there: the draw infers them.
+ * Props that change later reach the draw but do not initialize the state again: give the
+ * call another key for that. The draw sees a snapshot at
  * `ui.state.value`. Return `ui.state.set(value)` or `ui.state.update(fn)` from an
  * event to change it. A key on the call replaces sibling position for identity.
  *
@@ -115,7 +128,7 @@ export function component<S, const U extends Uses = {}, F extends Follows<F> = {
   spec: {
     readonly name?: string
     readonly uses?: U
-    readonly state: () => S
+    readonly state: (props: P) => S
     readonly follows?: (services: Resolved<U>, props: P) => F
   },
   draw: (
@@ -141,7 +154,7 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
   spec: {
     readonly name?: string
     readonly uses?: U
-    readonly state?: () => S
+    readonly state?: (props: P) => S
     readonly follows?: (services: Resolved<U>, props: P) => F
   },
   draw:
@@ -272,9 +285,10 @@ export function component<U extends Uses, F extends Follows<F>, P, N, CN, S>(
       definition,
       key: given.key,
       draw: (token) => {
-        const cell = get(token.cell)
+        const cell = get(token.cell, value?.current() ?? props)
         const result = render(
-          (props, inner, now) => draw(props, services, { ...inner, state: cell.snapshot() }, now),
+          (props, inner, now) =>
+            draw(props, services, { ...inner, state: cell.snapshot(), [redrawOf]: cell.redraw }, now),
           cell.follow,
           boundary,
         )

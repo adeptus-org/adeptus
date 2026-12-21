@@ -11,21 +11,23 @@ export const interfaces: ReadonlyArray<Article> = [
       {
         id: "local-state",
         title: "Give each row a counter",
-        body: "Create `src/vote.ts` in a fresh copy of the Quick start project. Always define a component once at module scope so Adeptus can recognize the same component across renders; each mounted instance gets its own isolated state.\n\nInside the render function, `state.value` is a snapshot for the current draw. Here it holds the count and the row's two `Button` handles from `@adeptus/ui/button`, which draw accessible native buttons inside `handle.render`. Event handlers return an Effect that Adeptus runs for you. Use `state.update` when the next value depends on the previous one, keeping the handles as they are, or `state.set` to replace the whole value. Keep the `state` initializer deterministic since both the server and browser execute it, and give each control a fixed `id`.",
+        body: "Create `src/vote.ts` in a fresh copy of the Quick start project. Always define a component once at module scope so Adeptus can recognize the same component across renders; each mounted instance gets its own isolated state.\n\nInside the render function, `state.value` is a snapshot for the current draw. Here it holds the count and the row's two `Button` handles from `@adeptus/ui/button`, which draw accessible native buttons inside `handle.render`. Event handlers return an Effect that Adeptus runs for you. Use `state.update` when the next value depends on the previous one, keeping the handles as they are, or `state.set` to replace the whole value. Keep the `state` initializer deterministic since both the server and browser execute it, and give each control an `id` of its own: `state` receives the props of the row's first draw, so each row names its buttons after its project. Annotate the props there, and the render function infers them.",
         file: "src/vote.ts",
         code: `import { Page } from "@adeptus/core/web"
 import { Button } from "@adeptus/ui/button"
 
+type Row = { id: string, title: string }
+
 export const Vote = Page.component(
   {
     name: "Vote",
-    state: () => ({
+    state: ({ id }: Row) => ({
       votes: 0,
-      vote: Button.local({ id: "vote" }),
-      reset: Button.local({ id: "reset-vote" }),
+      vote: Button.local({ id: "vote-" + id }),
+      reset: Button.local({ id: "reset-" + id }),
     }),
   },
-  ({ title }: { title: string }, _, ui) => {
+  ({ title }, _, ui) => {
     const { votes, vote, reset } = ui.state.value
     return ui.el("li", {},
       vote.render({}, () =>
@@ -43,7 +45,7 @@ export const Vote = Page.component(
       {
         id: "keyed-list",
         title: "Keep votes when the order changes",
-        body: "Here, `Board` owns the sort direction while each `Vote` row owns its own count. Pass the parent template's `ui` handle as the first argument when calling a child component. By default, Adeptus matches siblings by position, so if you reverse a list without keys, the counts stay behind in the old slots. Giving each row a stable, unique `key` lets its state travel with it when the order changes.\n\nAdeptus consumes `key` internally, so pass the ID separately if the component needs to read it. Changing a key mounts a fresh instance, and removing a row cleans up its state.",
+        body: "Here, `Board` owns the sort direction while each `Vote` row owns its own count. Pass the parent template's `ui` handle as the first argument when calling a child component. By default, Adeptus matches siblings by position, so if you reverse a list without keys, the counts stay behind in the old slots. Giving each row a stable, unique `key` lets its state travel with it when the order changes.\n\nAdeptus consumes `key` internally, so `Board` also passes `id`, which `Vote` reads to name its buttons. Changing a key mounts a fresh instance, and removing a row cleans up its state.",
         file: "src/board.ts",
         code: `import { Page } from "@adeptus/core/web"
 import { Button } from "@adeptus/ui/button"
@@ -65,7 +67,7 @@ export const Board = Page.component(
           attrs: { on: { click: () => ui.state.update(s => ({ ...s, reversed: !s.reversed })) } },
         }, "Reverse order")),
       ui.el("ol", {}, ...rows.map(row =>
-        Vote(ui, { key: row.id, title: row.title })
+        Vote(ui, { key: row.id, id: row.id, title: row.title })
       )),
     )
   },
@@ -149,7 +151,7 @@ const Rows = Page.component(
   { name: "Rows", state: () => false },
   ({ rows }: { rows: readonly Project[] }, _, ui) =>
     ui.el("ol", { "data-narrow": ui.state.value, ref: watchWidth(ui.state.set) }, ...rows.map(row =>
-      Vote(ui, { key: row.id, title: row.title })
+      Vote(ui, { key: row.id, id: row.id, title: row.title })
     )),
 )
 

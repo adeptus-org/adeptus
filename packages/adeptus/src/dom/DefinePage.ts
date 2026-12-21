@@ -28,6 +28,7 @@ import type {
   TemplateUI,
   TemplateView,
 } from "../renderer/template/Template"
+import type { Follows, Now, Resolved, Uses, UsesOf } from "../renderer/view/ViewServices"
 import type { ErrorViewProps, FrameProps, ReadyProps, ViewTools } from "./DomView"
 import {
   head,
@@ -106,6 +107,13 @@ type ScreenRoute<
   Data = never,
   E = never,
 > = DefinedRoute<FieldsOf<Params>, undefined, Data, E, never, {}, {}, FieldsOf<Search>>
+/** A head that reads services of its level, as `Page.head` does with a route: computed again
+ * in the browser whenever a ref it follows changes. */
+type FollowingHead<Page, U extends Uses, F extends Follows<F>> = {
+  readonly uses: U
+  readonly follows?: (services: Resolved<U>) => F
+  readonly compute: (page: Page, services: Resolved<U>, now: Now<F>) => DocumentHeadInput
+}
 type PageScreens<
   Params extends ParamFields | undefined,
   Search extends SearchFields | undefined,
@@ -113,8 +121,14 @@ type PageScreens<
   E,
   Loading extends ScreenRoot,
   Failure extends ScreenRoot,
+  HU extends Uses,
+  HF extends Follows<HF>,
 > = {
-  readonly head?: (page: HeadPage<ScreenRoute<Params, Search, Data, NoInfer<E>>>) => DocumentHeadInput
+  /** The document's title, tags and `<html>` attributes: a function of the page, or
+   * `{ uses, follows, compute }` to draw them from services too. */
+  readonly head?:
+    | ((page: HeadPage<ScreenRoute<Params, Search, Data, NoInfer<E>>>) => DocumentHeadInput)
+    | FollowingHead<HeadPage<ScreenRoute<Params, Search, Data, NoInfer<E>>>, HU, HF>
   /** Override the app's loading and error screens for this route. These screens use app services. */
   readonly screens?: {
     readonly loading?: Screen<FrameProps<ScreenRoute<Params, Search>>, Loading>
@@ -232,6 +246,8 @@ interface PageDeclarations<Group extends boolean, Policy extends SsrPolicy> {
     const F extends Definitions = {},
     Loading extends ScreenRoot = never,
     Failure extends ScreenRoot = never,
+    const HU extends Uses = {},
+    HF extends Follows<HF> = {},
   >(
     options: PageNoLoadOptions<Params, Search, Res, Acts, GE, GR, P, F> &
       Policy &
@@ -255,7 +271,7 @@ interface PageDeclarations<Group extends boolean, Policy extends SsrPolicy> {
         Needs,
         ClientNeeds
       > &
-      PageScreens<Params, Search, null, RouteError<never, GE, P>, Loading, Failure> &
+      PageScreens<Params, Search, null, RouteError<never, GE, P>, Loading, Failure, HU, HF> &
       ChildrenOf<Group, Path, Params, Children>,
   ): Entry<
     Group,
@@ -275,7 +291,7 @@ interface PageDeclarations<Group extends boolean, Policy extends SsrPolicy> {
       P,
       ServerOf<Policy>
     > &
-      DeclaredPage<Needs, ClientNeeds, NoInfer<Loading | Failure>> &
+      DeclaredPage<Needs | UsesOf<HU>, ClientNeeds, NoInfer<Loading | Failure>> &
       WithForms<F>
   >
   <
@@ -297,6 +313,8 @@ interface PageDeclarations<Group extends boolean, Policy extends SsrPolicy> {
     Loading extends ScreenRoot = never,
     Failure extends ScreenRoot = never,
     PublicError = Exclude<E, Redirect>,
+    const HU extends Uses = {},
+    HF extends Follows<HF> = {},
   >(
     options: PageRouteOptions<Params, Search, Data, E, R, Res, Acts, GE, GR, P, Policy, F, PublicError> &
       PageOptions<
@@ -321,7 +339,7 @@ interface PageDeclarations<Group extends boolean, Policy extends SsrPolicy> {
         Needs,
         ClientNeeds
       > &
-      PageScreens<Params, Search, Data, RouteError<LoadFailure<E, PublicError>, GE, P>, Loading, Failure> &
+      PageScreens<Params, Search, Data, RouteError<LoadFailure<E, PublicError>, GE, P>, Loading, Failure, HU, HF> &
       ChildrenOf<Group, Path, Params, Children>,
   ): Entry<
     Group,
@@ -341,7 +359,7 @@ interface PageDeclarations<Group extends boolean, Policy extends SsrPolicy> {
       P,
       ServerOf<Policy>
     > &
-      DeclaredPage<Needs, ClientNeeds, NoInfer<Loading | Failure>> &
+      DeclaredPage<Needs | UsesOf<HU>, ClientNeeds, NoInfer<Loading | Failure>> &
       WithForms<F>
   >
 }
@@ -355,6 +373,15 @@ function pageActions(actions: ErasedSpec["actions"] | Definitions) {
   return { actions: build, [pageForms]: forms }
 }
 
+const headOf = <U extends Uses, F extends Follows<F>>(
+  route: AnyRoute,
+  given: ((page: HeadPage<AnyRoute>) => DocumentHeadInput) | FollowingHead<HeadPage<AnyRoute>, U, F>,
+): HeadSpec<AnyRoute, UsesOf<U>> =>
+  Predicate.isFunction(given)
+    ? head(route, given)
+    : // Without `follows`, F is empty and `head` gives `compute` nothing to read from it.
+      head(route, given as Required<typeof given>, given.compute)
+
 function declare<Group extends boolean>(group: Group): Declare<Group>
 function declare(group: boolean): unknown {
   return (
@@ -365,7 +392,7 @@ function declare(group: boolean): unknown {
       readonly params?: ParamFields
       readonly search?: SearchFields
       readonly view: PageDraw<AnyRoute, unknown, unknown> | Lazy<LazyDraw<unknown, unknown>>
-      readonly head?: (page: never) => DocumentHeadInput
+      readonly head?: ((page: never) => DocumentHeadInput) | FollowingHead<never, Uses, Follows<{}>>
       readonly transitions?: Transitions
     },
   ) => {
@@ -380,7 +407,7 @@ function declare(group: boolean): unknown {
       transitions,
       pages,
     } = options as PageOptions<string, ParamFields, SearchFields, AnyRoute, unknown, unknown> &
-      PageScreens<ParamFields, SearchFields, unknown, unknown, ScreenRoot, ScreenRoot> &
+      PageScreens<ParamFields, SearchFields, unknown, unknown, ScreenRoot, ScreenRoot, Uses, {}> &
       SsrPolicy & { readonly pages?: PageList }
     const { [pageForms]: forms, ...actions } = pageActions(options.actions)
     const declaration = {
@@ -400,7 +427,7 @@ function declare(group: boolean): unknown {
           loading: screens?.loading && screen<FrameProps<AnyRoute>>()(screens.loading),
           error: screens?.error && screen<ErrorViewProps<unknown>>()(screens.error),
         },
-        head: metadata && head<AnyRoute>(route, metadata),
+        head: metadata && headOf(route, metadata),
         transitions,
       }),
     }
@@ -420,6 +447,10 @@ function declare(group: boolean): unknown {
  * For `ssr: true`, supply `success` and cover every typed failure except
  * redirects with `error`. Both codecs can send data to the browser.
  * Setting `ssr: false` defers the entire matched branch to the browser.
+ *
+ * `head` is a function of the page. To draw the document from services too, such as a
+ * `data-theme` on `<html>`, give `{ uses, follows, compute }`, as `Page.head` takes them:
+ * the browser computes it again whenever a followed `SubscriptionRef` changes.
  *
  * @since 0.1.0
  * @category Pages

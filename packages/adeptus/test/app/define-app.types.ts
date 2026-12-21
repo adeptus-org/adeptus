@@ -1,7 +1,8 @@
-import { Context, Effect, Layer, Schema } from "effect"
+import { Context, Effect, Layer, Schema, SubscriptionRef } from "effect"
 import { FormAction, Query, Route } from "../../src"
 import type { LoadError, ReadServicesOfTree, ServicesOfTree } from "../../src"
 import { App, Page, start, type RoutesOfApp } from "../../src/web"
+import type { Definition } from "../../src/dom/Definition"
 import { expectTypeOf } from "vitest"
 
 const trail = Page.define({
@@ -191,3 +192,41 @@ const filteredApp = App.define({ pages: [filtered] })
 // Screens are drawn without the page's layer. Its error screen still needs Theme.
 expectTypeOf<ServicesOfTree<typeof filteredApp.tree>>().toEqualTypeOf<LoadingLabel | Theme | Local>()
 expectTypeOf<ReadServicesOfTree<typeof filteredApp.tree>>().toEqualTypeOf<LoadingLabel | Theme>()
+
+// A head can follow the services of its level. The app is asked for those no layout provides.
+class Skin extends Context.Service<Skin, SubscriptionRef.SubscriptionRef<"light" | "dark">>()("test/Skin") {}
+const skinned = Page.define({
+  path: "/themed/:name",
+  params: { name: Schema.String },
+  load: ({ params }) => Effect.succeed(params.name.length),
+  head: {
+    uses: { skin: Skin },
+    follows: ({ skin }) => ({ mode: skin }),
+    compute: (page, services, now) => {
+      expectTypeOf(page.params).toEqualTypeOf<{ readonly name: string }>()
+      if (page._tag === "Ready") expectTypeOf(page.data).toEqualTypeOf<number>()
+      expectTypeOf(services.skin).toEqualTypeOf<SubscriptionRef.SubscriptionRef<"light" | "dark">>()
+      expectTypeOf(now.mode).toEqualTypeOf<"light" | "dark">()
+      return { htmlAttributes: { "data-theme": now.mode } }
+    },
+  },
+  view: (page, ui) => {
+    expectTypeOf(page.data).toEqualTypeOf<number>()
+    return ui.el("p", {}, page.data)
+  },
+})
+const skinnedApp = App.define({ pages: [skinned] })
+expectTypeOf<Extract<ServicesOfApp<typeof skinnedApp>, Skin>>().toEqualTypeOf<Skin>()
+const providedApp = App.define({
+  pages: [
+    App.layout({
+      path: "/themed",
+      provides: Layer.effect(Skin, SubscriptionRef.make<"light" | "dark">("light")),
+      view: (_, ui) => ui.outlet(),
+      pages: [skinned],
+    }),
+  ],
+})
+expectTypeOf<Extract<ServicesOfApp<typeof providedApp>, Skin>>().toEqualTypeOf<never>()
+type ServicesOfApp<D> =
+  D extends Definition<infer _Routes, infer S, infer _R, infer _PR, infer _L, infer _Self> ? S : never

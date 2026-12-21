@@ -37,8 +37,7 @@
   --sy-paper: #f3e4ad;
   --sy-grid: #b49c5378;
 }
-:is(:root[data-theme="dark"]:not([data-app-ready]), :root[data-app-ready]:has(.shop-shell[data-theme="dark"]))
-  .sy-catalog {
+[data-theme="dark"] .sy-catalog {
   --sy-paper: #25333d;
   --sy-ink: #e7f0e8;
   --sy-soft: #c2ced0;
