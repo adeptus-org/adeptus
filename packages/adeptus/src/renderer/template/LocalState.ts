@@ -40,15 +40,21 @@ const makeCell = <A>(initial: A) => {
       }
     })
   const set = (next: A) => update(() => next)
-  return { follow, snapshot: (): LocalState<A> => ({ value: value.current, set, update }) }
+  return {
+    follow,
+    /** Draws the component again with the state it has. */
+    redraw: () => notify(),
+    snapshot: (): LocalState<A> => ({ value: value.current, set, update }),
+  }
 }
 
 /** The definition keeps the type. Only a mounted occurrence holds its opaque token.
- * Abandoned drawings, server requests and retired mounts own no global registry. */
-export const localCells = <A>(init: () => A) => {
+ * Abandoned drawings, server requests and retired mounts own no global registry. The
+ * props of the first drawing initialize it: later ones reach the draw alone. */
+export const localCells = <A, P>(init: (props: P) => A) => {
   const cells = new WeakMap<object, ReturnType<typeof makeCell<A>>>()
-  return (token: object) => {
-    const cell = cells.get(token) ?? makeCell(init())
+  return (token: object, props: P) => {
+    const cell = cells.get(token) ?? makeCell(init(props))
     cells.set(token, cell)
     return cell
   }

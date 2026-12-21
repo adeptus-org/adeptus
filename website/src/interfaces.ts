@@ -11,46 +11,63 @@ export const interfaces: ReadonlyArray<Article> = [
       {
         id: "local-state",
         title: "Give each row a counter",
-        body: "Create `src/vote.ts` in a fresh copy of the Quick start project. Always define a component once at module scope so Adeptus can recognize the same component across renders; each mounted instance gets its own isolated state.\n\nInside the render function, `state.value` is a snapshot for the current draw. Event handlers return an Effect that Adeptus runs for you. Use `state.update` when the next value depends on the previous one, or `state.set` to replace it outright. Keep the `state` initializer deterministic since both the server and browser execute it.",
+        body: "Create `src/vote.ts` in a fresh copy of the Quick start project. Always define a component once at module scope so Adeptus can recognize the same component across renders; each mounted instance gets its own isolated state.\n\nInside the render function, `state.value` is a snapshot for the current draw. Here it holds the count and the row's two `Button` handles from `@adeptus/ui/button`, which draw accessible native buttons inside `handle.render`. Event handlers return an Effect that Adeptus runs for you. Use `state.update` when the next value depends on the previous one, keeping the handles as they are, or `state.set` to replace the whole value. Keep the `state` initializer deterministic since both the server and browser execute it, and give each control an `id` of its own: `state` receives the props of the row's first draw, so each row names its buttons after its project. Annotate the props there, and the render function infers them.",
         file: "src/vote.ts",
         code: `import { Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+
+type Row = { id: string, title: string }
 
 export const Vote = Page.component(
-  { name: "Vote", state: () => 0 },
-  ({ title }: { title: string }, _, { el, state }) =>
-    el("li", {},
-      el("button", {
-        type: "button",
-        on: { click: () => state.update(n => n + 1) },
-      }, "Vote for ", title, " (", state.value, ")"),
-      el("button", {
-        type: "button",
-        on: { click: () => state.set(0) },
-      }, "Reset ", title),
-    ),
+  {
+    name: "Vote",
+    state: ({ id }: Row) => ({
+      votes: 0,
+      vote: Button.local({ id: "vote-" + id }),
+      reset: Button.local({ id: "reset-" + id }),
+    }),
+  },
+  ({ title }, _, ui) => {
+    const { votes, vote, reset } = ui.state.value
+    return ui.el("li", {},
+      vote.render({}, () =>
+        Button.Root(ui, vote, {
+          attrs: { on: { click: () => ui.state.update(s => ({ ...s, votes: s.votes + 1 })) } },
+        }, "Vote for ", title, " (", votes, ")")),
+      reset.render({}, () =>
+        Button.Root(ui, reset, {
+          attrs: { on: { click: () => ui.state.update(s => ({ ...s, votes: 0 })) } },
+        }, "Reset ", title)),
+    )
+  },
 )`,
       },
       {
         id: "keyed-list",
         title: "Keep votes when the order changes",
-        body: "Here, `Board` owns the sort direction while each `Vote` row owns its own count. Pass the parent template's `ui` handle as the first argument when calling a child component. By default, Adeptus matches siblings by position, so if you reverse a list without keys, the counts stay behind in the old slots. Giving each row a stable, unique `key` lets its state travel with it when the order changes.\n\nAdeptus consumes `key` internally, so pass the ID separately if the component needs to read it. Changing a key mounts a fresh instance, and removing a row cleans up its state.",
+        body: "Here, `Board` owns the sort direction while each `Vote` row owns its own count. Pass the parent template's `ui` handle as the first argument when calling a child component. By default, Adeptus matches siblings by position, so if you reverse a list without keys, the counts stay behind in the old slots. Giving each row a stable, unique `key` lets its state travel with it when the order changes.\n\nAdeptus consumes `key` internally, so `Board` also passes `id`, which `Vote` reads to name its buttons. Changing a key mounts a fresh instance, and removing a row cleans up its state.",
         file: "src/board.ts",
         code: `import { Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 import { Vote } from "./vote"
 
 type Project = { id: string, title: string }
 
 export const Board = Page.component(
-  { name: "Board", state: () => false },
+  {
+    name: "Board",
+    state: () => ({ reversed: false, reverse: Button.local({ id: "reverse-order" }) }),
+  },
   ({ projects }: { projects: readonly Project[] }, _, ui) => {
-    const rows = ui.state.value ? [...projects].reverse() : projects
+    const { reversed, reverse } = ui.state.value
+    const rows = reversed ? [...projects].reverse() : projects
     return ui.el("div", {},
-      ui.el("button", {
-        type: "button",
-        on: { click: () => ui.state.update(reversed => !reversed) },
-      }, "Reverse order"),
+      reverse.render({}, () =>
+        Button.Root(ui, reverse, {
+          attrs: { on: { click: () => ui.state.update(s => ({ ...s, reversed: !s.reversed })) } },
+        }, "Reverse order")),
       ui.el("ol", {}, ...rows.map(row =>
-        Vote(ui, { key: row.id, title: row.title })
+        Vote(ui, { key: row.id, id: row.id, title: row.title })
       )),
     )
   },
@@ -98,22 +115,61 @@ export const app = WebRouter.define({
       {
         id: "browser-refs",
         title: "Attach browser behavior with a ref",
-        body: "When you need a real DOM element (to attach a `ResizeObserver`, measure layout, or wire up a third-party widget), declare a `Page.ref` at module scope. Import `watchWidth` into `src/board.ts` and attach `ref: watchWidth()` to the wrapper `div`, then resize your window to see its `data-narrow` attribute toggle automatically.\n\nRefs run only in the browser, and `Effect.acquireRelease` ensures the observer disconnects the moment the element leaves the page. Even better: any Effect service yielded inside `Page.ref` is tracked in a separate `ClientNeeds` type channel: `WebRouter.layer` requires it in the browser, while `ServerRouter.handler` *never* asks for browser-only services on the server. For imperative third-party widgets (charts, editors) that you want to command from event handlers, pair `Page.component` state with `Page.elementResource`.",
+        body: "When you need a real DOM element (to attach a `ResizeObserver`, measure layout, or wire up a third-party widget), declare a `Page.ref` at module scope. A ref reads its element and reports what it measured; the view draws the result. `watchWidth` hands the element's narrowness to the function it is bound with, and `tools.run` runs the Effect that function returns.\n\nRefs run only in the browser, and `Effect.acquireRelease` ensures the observer disconnects the moment the element leaves the page. Even better: any Effect service yielded inside `Page.ref` is tracked in a separate `ClientNeeds` type channel: `WebRouter.layer` requires it in the browser, while `ServerRouter.handler` *never* asks for browser-only services on the server. For imperative third-party widgets (charts, editors) that you want to command from event handlers, pair `Page.component` state with `Page.elementResource`.",
         file: "src/width.ts",
         code: `import { Effect } from "effect"
 import { Page } from "@adeptus/core/web"
 
-export const watchWidth = Page.ref<HTMLDivElement>()(element =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const observer = new ResizeObserver(([entry]) => {
-        element.toggleAttribute("data-narrow", entry.contentRect.width < 480)
-      })
-      observer.observe(element)
-      return observer
-    }),
-    observer => Effect.sync(() => observer.disconnect()),
-  )
+export const watchWidth = Page.ref<HTMLElement, (narrow: boolean) => Effect.Effect<void>>()(
+  (element, narrow, tools) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const observer = new ResizeObserver(([entry]) => {
+          tools.run(narrow(entry.contentRect.width < 480))
+        })
+        observer.observe(element)
+        return observer
+      }),
+      observer => Effect.sync(() => observer.disconnect()),
+    )
+)`,
+      },
+      {
+        id: "draw-the-width",
+        subsection: true,
+        title: "Draw what the ref measured",
+        body: "Replace `src/board.ts`. The list moves into `Rows`, a component whose state is whether it is narrow. Its `ol` binds `watchWidth` with `ui.state.set` and draws `data-narrow` from the state. A ref runs again only when its element or the value it is bound with changes, and `ui.state.set` stays the same function from one draw to the next, so the observer stays connected while you vote. Resize your window to see `data-narrow` come and go.",
+        file: "src/board.ts",
+        code: `import { Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+import { Vote } from "./vote"
+import { watchWidth } from "./width"
+
+type Project = { id: string, title: string }
+
+const Rows = Page.component(
+  { name: "Rows", state: () => false },
+  ({ rows }: { rows: readonly Project[] }, _, ui) =>
+    ui.el("ol", { "data-narrow": ui.state.value, ref: watchWidth(ui.state.set) }, ...rows.map(row =>
+      Vote(ui, { key: row.id, id: row.id, title: row.title })
+    )),
+)
+
+export const Board = Page.component(
+  {
+    name: "Board",
+    state: () => ({ reversed: false, reverse: Button.local({ id: "reverse-order" }) }),
+  },
+  ({ projects }: { projects: readonly Project[] }, _, ui) => {
+    const { reversed, reverse } = ui.state.value
+    return ui.el("div", {},
+      reverse.render({}, () =>
+        Button.Root(ui, reverse, {
+          attrs: { on: { click: () => ui.state.update(s => ({ ...s, reversed: !s.reversed })) } },
+        }, "Reverse order")),
+      Rows(ui, { rows: reversed ? [...projects].reverse() : projects }),
+    )
+  },
 )`,
       },
     ],

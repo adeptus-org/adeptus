@@ -40,7 +40,7 @@ const add = (page) => page.getByRole("button", { name: /Add to bag/ }).click({ n
 // actions can still wait for that navigation. Press once the control is stable.
 async function pressInDrawer(page, selector) {
   const position = await page.waitForFunction(async (selector) => {
-    const control = document.querySelector("#bag-drawer[open] " + selector)
+    const control = document.querySelector("#bag-drawer[data-open] " + selector)
     if (!control || control.disabled) return false
     const start = control.getBoundingClientRect()
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -182,7 +182,7 @@ test("variant replacement, cart drawer, count and independently rendered cart ag
   await page.getByRole("link", { name: "Medium", exact: true }).click()
   await page.waitForURL(url("/products/mile-marker-tee?Size=Medium"))
   await add(page)
-  await page.waitForFunction(() => document.querySelector("#bag-drawer[open]")?.textContent.includes("Medium"))
+  await page.waitForFunction(() => document.querySelector("#bag-drawer[data-open]")?.textContent.includes("Medium"))
   assert.equal(page.url(), url("/products/mile-marker-tee?Size=Medium"))
   await pressInDrawer(page, 'button[aria-label="Increase quantity of Mile Marker Tee"]')
   await page.waitForFunction(() => document.querySelector("[data-bag-count]")?.textContent === "2")
@@ -259,7 +259,7 @@ test("warm collection projects its catalog before the HTTP confirmation complete
   })
   const catalog = page.locator('.sy-catalog[data-catalog-theme="field-kit"]')
   try {
-    await page.locator(".sy-filters summary").click()
+    await page.locator(".sy-filters-toggle").click()
     await Promise.all([
       page.waitForRequest(endpoint),
       page.locator('.sy-filter-menu a[href="/collections/field-kit"]').click({ noWaitAfter: true }),
@@ -291,7 +291,7 @@ test("sticker folder, information sheet and theme work from the shell", async (t
   await page.waitForURL(url("/"))
   await page.getByRole("button", { name: "Toggle dark theme" }).click()
   assert.equal(await page.locator("html").getAttribute("data-theme"), "dark")
-  await page.locator(".shop-menu summary").click()
+  await page.locator(".shop-menu-toggle").click()
   await page.getByRole("link", { name: "FAQs" }).click()
   await page.getByRole("heading", { name: "FAQs" }).waitFor()
   await page.keyboard.press("Escape")
@@ -307,7 +307,7 @@ test("gift selection survives a shareable URL, the bag and the simulated checkou
   await page.locator('input[name="recipientName"]').fill("Demo guest")
   await page.locator('input[name="recipientEmail"]').fill("guest@example.test")
   await add(page)
-  await page.waitForFunction(() => document.querySelector("#bag-drawer[open]")?.innerText.includes("Demo guest"))
+  await page.waitForFunction(() => document.querySelector("#bag-drawer[data-open]")?.innerText.includes("Demo guest"))
   await pressInDrawer(page, 'a[href="/checkout"]')
   await page.waitForURL(url("/checkout"))
   await page.getByRole("heading", { name: /Checkout/ }).waitFor()
@@ -376,7 +376,7 @@ test("the catalog's layout and the theme draw their own buttons again, and nothi
     [".shop-shell", ".sy-catalog", ".sy-floor", ".sy-modes", '[data-mode-button="rows"]'],
   )
   // Another catalog, drawn later in the same level: it starts from the same choice.
-  await page.locator(".sy-filters summary").click()
+  await page.locator(".sy-filters-toggle").click()
   await page.locator('.sy-filter-menu a[href^="/collections/"]').first().click()
   await page.waitForURL(/\/collections\//)
   await page.locator('.sy-catalog[data-mode="rows"] [data-mode-button="rows"][aria-pressed="true"]').first().waitFor()

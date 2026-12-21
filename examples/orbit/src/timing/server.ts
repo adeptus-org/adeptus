@@ -40,7 +40,8 @@ export const createTraces = () => {
   }
 
   const document = Effect.fn("Orbit.trace.document")(function* (request: Request, template: string) {
-    if (new URL(request.url).pathname !== "/streaming") return { template, layer: silent }
+    if (new URL(request.url).pathname !== "/streaming")
+      return { template, layer: silent, timing: Option.none<string>() }
     const started = yield* Clock.monotonicTimeNanos
     const id = crypto.randomUUID()
     const reads: TraceRead[] = []
@@ -55,7 +56,13 @@ export const createTraces = () => {
       }),
     )
     const meta = '<meta name="orbit-trace" content="' + id + '">'
-    return { template: template.replace("</head>", meta + "</head>"), layer }
+    // The meta tag serves the inline early observer. The browser module reads the same
+    // handle from the document's Server-Timing entry.
+    return {
+      template: template.replace("</head>", meta + "</head>"),
+      layer,
+      timing: Option.some('orbit-trace;desc="' + id + '"'),
+    }
   })
 
   const route = HttpRouter.add(

@@ -16,6 +16,7 @@ import { templateRenderer } from "./adapter"
  * ```
  */
 export const layer = /*#__PURE__*/ Layer.succeed(ViewRenderer, templateRenderer)
+export { redrawOf } from "./Component"
 export { templateRenderer as renderer } from "./adapter"
 export { InvalidTemplate } from "./errors"
 export { elementResource, type ElementResource } from "../../dom/ElementResource"

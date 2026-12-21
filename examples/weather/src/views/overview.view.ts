@@ -4,7 +4,6 @@ import { describeWeather, formatTemp, formatWind, type CitySummary } from "../do
 import { city, overview } from "../routes"
 import { WeatherPrefs } from "../services"
 import { weatherGlyph } from "./icons"
-import { linkPendingRef } from "./link-pending"
 
 const OverviewStage = Page.component(
   {
@@ -55,7 +54,6 @@ const OverviewStage = Page.component(
               "data-router-link": item.slug,
               "data-atmosphere": desc.atmosphere,
               style: `--stagger: ${idx * 40}ms`,
-              ref: linkPendingRef({ href, key: item.slug }),
             },
             ui.el(
               "div",

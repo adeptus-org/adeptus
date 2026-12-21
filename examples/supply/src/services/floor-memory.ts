@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, MutableRef, Option } from "effect"
+import { Context, Effect, Layer, MutableRef, Option, SubscriptionRef } from "effect"
 
 // What the catalog's floor remembers between one screen and the next: where each
 // catalog was left, and what the screen being left hands the one that takes its place.
@@ -6,10 +6,16 @@ import { Context, Effect, Layer, MutableRef, Option } from "effect"
 // one shopper's on a server, and goes with the level.
 
 export interface Camera {
-  x: number
-  y: number
-  zoom: number
+  readonly x: number
+  readonly y: number
+  readonly zoom: number
+  /** Drawn where it is instead of at the copy of the sheet nearest the lens: a keyboard
+   * focus brings the live sheet's link into view, and the next move wraps again. */
+  readonly unwrapped?: boolean
 }
+
+/** Where a catalog starts: its sheet at the lens's corner, at full size. */
+export const home: Camera = { x: 0, y: 0, zoom: 1 }
 
 export interface ArtPosition {
   left: number
@@ -22,7 +28,6 @@ export interface ArtPosition {
  * one at `href` to start from. */
 export interface Arriving {
   readonly href: string
-  readonly camera: Camera
   readonly colors: string
   readonly positions: Map<string, ArtPosition>
   readonly focus: string | undefined
@@ -43,13 +48,16 @@ export interface Closing {
   readonly art: ArtPosition
 }
 
-/** Each is written by the screen that goes, as its link is pressed, and read once by
- * the one that comes: cells read and written as the DOM's events happen. */
+/** The cameras are drawn: every catalog on screen follows where its own is. The others are
+ * written by the screen that goes, as its link is pressed, and read once by the one that
+ * comes: cells read and written as the DOM's events happen. */
 export class FloorMemory extends Context.Service<
   FloorMemory,
   {
-    /** Where each catalog's camera was left, by its address: the last forty. */
-    readonly cameras: Map<string, Camera>
+    /** Where each catalog's camera is, by its address: the last forty moved. */
+    readonly cameras: SubscriptionRef.SubscriptionRef<ReadonlyMap<string, Camera>>
+    /** Moves the camera of the catalog at `href`, from where it is now. */
+    readonly move: (href: string, change: (camera: Camera) => Camera) => Effect.Effect<void>
     readonly arriving: MutableRef.MutableRef<Option.Option<Arriving>>
     readonly picked: MutableRef.MutableRef<Option.Option<Picked>>
     readonly closing: MutableRef.MutableRef<Option.Option<Closing>>
@@ -57,8 +65,20 @@ export class FloorMemory extends Context.Service<
 >()("supply/FloorMemory") {
   static readonly layer = Layer.effect(
     FloorMemory,
-    Effect.sync(() => ({
-      cameras: new Map<string, Camera>(),
+    Effect.map(SubscriptionRef.make<ReadonlyMap<string, Camera>>(new Map()), (cameras) => ({
+      cameras,
+      move: (href: string, change: (camera: Camera) => Camera) =>
+        SubscriptionRef.update(cameras, (all) => {
+          const next = new Map(all)
+          const moved = change(all.get(href) ?? home)
+          next.delete(href)
+          next.set(href, moved)
+          for (const oldest of next.keys()) {
+            if (next.size <= 40) break
+            next.delete(oldest)
+          }
+          return next
+        }),
       arriving: MutableRef.make(Option.none<Arriving>()),
       picked: MutableRef.make(Option.none<Picked>()),
       closing: MutableRef.make(Option.none<Closing>()),

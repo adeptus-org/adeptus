@@ -127,24 +127,22 @@ test("Back restores the horizontal scroll position", async (t) => {
 })
 
 test("HMR closes the controls’ scope before mounting them again", async (t) => {
-  const page = await atHome(t, () => {
-    window.controlSignals = []
-    const add = EventTarget.prototype.addEventListener
-    EventTarget.prototype.addEventListener = function (type, listener, options) {
-      if (this instanceof HTMLElement && this.id === "via-router" && type === "click") {
-        window.controlSignals.push(options?.signal)
-      }
-      return add.call(this, type, listener, options)
-    }
-  })
-  assert.deepEqual(await page.evaluate(() => window.controlSignals.map((signal) => signal?.aborted)), [false])
+  const page = await atHome(t)
+  await page.locator("#via-router").waitFor()
+  await page.evaluate(() => (window.oldControl = document.querySelector("#via-router")))
   const client = server.environments.client
   const main = await client.moduleGraph.getModuleByUrl("/src/entry.client.ts")
   assert.ok(main)
   await client.reloadModule(main)
-  await page.waitForFunction(() => window.controlSignals.length === 2)
-  assert.deepEqual(await page.evaluate(() => window.controlSignals.map((signal) => signal?.aborted)), [true, false])
-  await page.locator("[data-project=atlas]").waitFor()
+  // The panel of the closed scope is taken out, and one panel is drawn again.
+  await page.waitForFunction(() => {
+    const controls = document.querySelectorAll("#via-router")
+    return controls.length === 1 && controls[0] !== window.oldControl
+  })
+  assert.equal(await page.evaluate(() => window.oldControl.isConnected), false)
+  // The new panel's controls reach the new router.
+  await page.evaluate(() => document.querySelector("#via-router").click())
+  await page.waitForFunction(() => document.querySelector("#navigate-result").textContent.includes("→"))
 })
 test("the selected artwork gets its view transition name from the clicked link", async (t) => {
   const page = await atHome(t)

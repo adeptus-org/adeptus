@@ -1,14 +1,18 @@
 import { Effect, Match, Option } from "effect"
-import { Form, Page, RouterStatus } from "@adeptus/core/web"
+import { Form, Navigator, Page, RouterStatus } from "@adeptus/core/web"
 import type { ViewTools } from "@adeptus/core/web"
-import { CloseProductLink } from "../components/close-product-link"
+import { Button } from "@adeptus/ui/button"
+import { DateInput } from "@adeptus/ui/date-input"
+import { Input, Textarea } from "@adeptus/ui/input"
+import { readPartState } from "@adeptus/ui/primitive"
+import { CloseProductLink, closeProduct } from "../components/close-product-link"
 import { productCarousel } from "../components/product-carousel"
 import { ProductGallery } from "../components/product-gallery"
 import { shop } from "../app"
 import type { Catalog, Product } from "../domain/data"
 import { BagDrawer } from "../services"
 import { productBackdrop } from "./catalog-backdrop"
-import { fold, formatPrice, formatTitle, mutationFields, type El, type UI } from "./shared"
+import { fold, formatPrice, formatTitle, mutationFields, type UI } from "./shared"
 
 function mountProduct(node: HTMLElement, tools: ViewTools, signal: AbortSignal) {
   queueMicrotask(() => {
@@ -26,14 +30,13 @@ const mountProductRef = Page.ref<HTMLElement>()((node, tools, signal) =>
   Effect.sync(() => mountProduct(node, tools, signal)),
 )
 
-const buyingRef = Page.ref<HTMLFormElement>()(
-  Effect.fnUntraced(function* (form, tools) {
+// A successful add opens the bag over the page, whatever drew the button.
+const openBagRef = Page.ref<HTMLButtonElement>()(
+  Effect.fnUntraced(function* (button, tools) {
     const bag = yield* BagDrawer
-    for (const button of form.querySelectorAll<HTMLButtonElement>("button[type=submit]")) {
-      tools.submitState(button, (state) => {
-        if (state._tag === "Succeeded") tools.run(bag.show)
-      })
-    }
+    tools.submitState(button, (state) => {
+      if (state._tag === "Succeeded") tools.run(bag.show)
+    })
   }),
 )
 
@@ -44,9 +47,15 @@ interface AddToBagProps {
 
 // Declared rather than inferred: it follows the shop's action, and the shop's pages
 // include the product sheet that draws it.
-const AddToBagControls: (ui: UI, props: AddToBagProps) => Page.TemplateElement<RouterStatus> = Page.component(
-  { uses: { status: RouterStatus }, follows: ({ status }) => ({ add: status.action(shop.layout, "add") }) },
-  (props: AddToBagProps, _services, { el }, { add }) => {
+const AddToBagControls: (ui: UI, props: AddToBagProps) => Page.TemplateRoot<RouterStatus, BagDrawer> = Page.component(
+  {
+    uses: { status: RouterStatus },
+    follows: ({ status }) => ({ add: status.action(shop.layout, "add") }),
+    state: () => ({ submit: Button.local({ id: "add-to-bag", type: "submit" }) }),
+  },
+  (props: AddToBagProps, _services, ui, { add }) => {
+    const { el } = ui
+    const { submit } = ui.state.value
     // The quantity a refused submission sent marks itself invalid and points to why,
     // also on the page the server draws again for a form sent without JavaScript.
     const quantity = Form.field(add, { name: "quantity", id: "buy-quantity" })
@@ -54,17 +63,21 @@ const AddToBagControls: (ui: UI, props: AddToBagProps) => Page.TemplateElement<R
       "div",
       { class: "sy-buy-controls" },
       el("input", { ...quantity.control, type: "hidden", value: 1 }),
-      el(
-        "button",
-        {
-          class: "sy-primary",
-          type: "submit",
-          value: "add",
-          disabled: !props.available || add._tag === "Pending",
-          "data-unavailable": String(!props.available),
-        },
-        el("span", {}, props.available ? "Add to bag" : "Sold out"),
-        el("span", {}, props.amount),
+      submit.render({ disabled: !props.available || add._tag === "Pending" }, () =>
+        Button.Root(
+          ui,
+          submit,
+          {
+            attrs: {
+              class: "sy-primary",
+              value: "add",
+              "data-unavailable": String(!props.available),
+              ref: openBagRef(),
+            },
+          },
+          el("span", {}, props.available ? "Add to bag" : "Sold out"),
+          el("span", {}, props.amount),
+        ),
       ),
       el(
         "span",
@@ -87,74 +100,129 @@ const AddToBagControls: (ui: UI, props: AddToBagProps) => Page.TemplateElement<R
   },
 )
 
-function giftFields(el: El) {
-  const today = new Date()
-  const deadline = new Date(today)
-  deadline.setUTCDate(deadline.getUTCDate() + 90)
-  return el(
-    "fieldset",
-    { class: "sy-gift-fields" },
-    el("legend", {}, "Gift recipient"),
-    el(
-      "label",
-      {},
-      "Recipient name",
-      el("input", { type: "text", name: "recipientName", required: true, maxlength: 60, autocomplete: "off" }),
-    ),
-    el(
-      "label",
-      {},
-      "Recipient email",
-      el("input", { type: "email", name: "recipientEmail", required: true, autocomplete: "off" }),
-    ),
-    el(
-      "label",
-      {},
-      "Gift message (optional)",
-      el("textarea", {
-        name: "giftMessage",
-        rows: 3,
-        maxlength: 200,
-        "aria-describedby": "gift-remaining",
+const GIFT_MESSAGE_LIMIT = 200
+
+/** Who a gift card is for. The message counts what it has left as it is typed. */
+const GiftFields = Page.component(
+  {
+    state: () => ({
+      left: GIFT_MESSAGE_LIMIT,
+      name: Input.local({ id: "gift-recipient-name" }),
+      email: Input.local({ id: "gift-recipient-email" }),
+      message: Textarea.local({ id: "gift-message" }),
+      sendOn: DateInput.local({ id: "gift-send-on", name: "sendOn" }),
+    }),
+  },
+  (_props: {}, _services, ui) => {
+    const { el } = ui
+    const { left, name, email, message, sendOn } = ui.state.value
+    const today = new Date()
+    const deadline = new Date(today)
+    deadline.setUTCDate(deadline.getUTCDate() + 90)
+    return el(
+      "fieldset",
+      { class: "sy-gift-fields" },
+      el("legend", {}, "Gift recipient"),
+      el(
+        "label",
+        {},
+        "Recipient name",
+        name.render({}, () =>
+          Input.Root(ui, name, {
+            slotProps: { required: true },
+            attrs: { type: "text", name: "recipientName", maxlength: 60, autocomplete: "off" },
+          }),
+        ),
+      ),
+      el(
+        "label",
+        {},
+        "Recipient email",
+        email.render({}, () =>
+          Input.Root(ui, email, {
+            slotProps: { required: true },
+            attrs: { type: "email", name: "recipientEmail", autocomplete: "off" },
+          }),
+        ),
+      ),
+      el(
+        "label",
+        {},
+        "Gift message (optional)",
+        message.render(
+          { onValueChange: (value) => ui.state.update((s) => ({ ...s, left: GIFT_MESSAGE_LIMIT - value.length })) },
+          () =>
+            Textarea.Root(ui, message, {
+              attrs: {
+                name: "giftMessage",
+                rows: 3,
+                maxlength: GIFT_MESSAGE_LIMIT,
+                "aria-describedby": "gift-remaining",
+              },
+            }),
+        ),
+      ),
+      el("small", { id: "gift-remaining" }, `${left} characters remaining`),
+      el(
+        "div",
+        { class: "sy-date-field" },
+        el("span", { id: "gift-send-on-label" }, "Send on (optional)"),
+        sendOn.render({ min: today.toISOString().slice(0, 10), max: deadline.toISOString().slice(0, 10) }, () =>
+          DateInput.Root(
+            ui,
+            sendOn,
+            {
+              attrs: {
+                class: "sy-date-input",
+                "aria-labelledby": "gift-send-on-label",
+                "aria-describedby": "gift-delivery",
+              },
+            },
+            ...readPartState(sendOn, "root").segments.map((segment) =>
+              DateInput.Segment(ui, sendOn, { slotProps: { segment } }),
+            ),
+            DateInput.HiddenInput(ui, sendOn),
+          ),
+        ),
+      ),
+      el("small", { id: "gift-delivery" }, "Choose a day in the next 90 days. Gift delivery is simulated."),
+    )
+  },
+)
+
+/** The scene behind every product sheet. `slug` is the product drawn under it, by the product page's own params.
+ * Escape closes the product from anywhere in it, unless a dialog of its own takes it first. */
+const ProductScene = Page.component(
+  { uses: { nav: Navigator } },
+  (props: { readonly catalog: Catalog; readonly slug: string | undefined }, { nav }, ui) => {
+    const { el } = ui
+    return el(
+      "section",
+      {
+        class: "sy-product-scene",
         on: {
-          input: (e) => {
-            const input = e.currentTarget as HTMLTextAreaElement
-            const count = input.ownerDocument.getElementById("gift-remaining")
-            if (count) count.textContent = `${200 - input.value.length} characters remaining`
+          keydown: (event) => {
+            if (event.key !== "Escape" || event.defaultPrevented) return
+            if (event.target instanceof Element && event.target.closest("[role=dialog]")) return
+            event.preventDefault()
+            return closeProduct(nav)
           },
         },
-      }),
-    ),
-    el("small", { id: "gift-remaining" }, "200 characters remaining"),
-    el(
-      "label",
-      {},
-      "Send on (optional)",
-      el("input", {
-        type: "date",
-        name: "sendOn",
-        min: today.toISOString().slice(0, 10),
-        max: deadline.toISOString().slice(0, 10),
-        "aria-describedby": "gift-delivery",
-      }),
-    ),
-    el("small", { id: "gift-delivery" }, "Choose a day in the next 90 days. Gift delivery is simulated."),
-  )
-}
+      },
+      productBackdrop(props.catalog, ui, props.slug),
+      CloseProductLink(ui, { class: "sy-product-dismiss", tabindex: -1, "aria-hidden": "true" }),
+      // The sheet scrolls on its own: another product starts it at its top, a variant leaves it where it is.
+      el("div", { class: "sy-product-outlet", "data-router-outlet": "", "data-router-scroll": "product" }),
+      productCarousel(props.catalog, ui),
+    )
+  },
+)
 
-/** The scene behind every product sheet. `slug` is the product drawn under it, by the product page's own params. */
-export function productSceneView(catalog: Catalog, slug: string | undefined, ui: UI) {
-  const { el } = ui
-  return el(
-    "section",
-    { class: "sy-product-scene" },
-    productBackdrop(catalog, ui, slug),
-    CloseProductLink(ui, { class: "sy-product-dismiss", tabindex: -1, "aria-hidden": "true" }),
-    // The sheet scrolls on its own: another product starts it at its top, a variant leaves it where it is.
-    el("div", { class: "sy-product-outlet", "data-router-outlet": "", "data-router-scroll": "product" }),
-    productCarousel(catalog, slug, ui),
-  )
-}
+export const productSceneView = (catalog: Catalog, slug: string | undefined, ui: UI) =>
+  ProductScene(ui, { catalog, slug })
+
+const DetailsFold = fold("product-details")
+const DeliveryFold = fold("product-delivery")
 
 export function productView(product: Product, url: URL, ui: UI) {
   const { el } = ui
@@ -225,16 +293,18 @@ export function productView(product: Product, url: URL, ui: UI) {
         ),
         el(
           "form",
-          { method: "post", class: "sy-buy", ref: buyingRef() },
+          { method: "post", class: "sy-buy" },
           ...mutationFields(el, product, selected?.id ?? "", "add"),
-          ui.when(gift, () => giftFields(el)),
+          ui.when(gift, () => GiftFields(ui, {})),
           AddToBagControls(ui, { available: Boolean(available), amount }),
         ),
-        fold(el, "Object details", el("ul", {}, ...product.details.map((line) => el("li", {}, line)))),
-        fold(
-          el,
-          gift ? "Delivery" : "Shipping and returns",
-          el(
+        DetailsFold(ui, {
+          summary: "Object details",
+          body: el("ul", {}, ...product.details.map((line) => el("li", {}, line))),
+        }),
+        DeliveryFold(ui, {
+          summary: gift ? "Delivery" : "Shipping and returns",
+          body: el(
             "p",
             {},
             gift
@@ -243,7 +313,7 @@ export function productView(product: Product, url: URL, ui: UI) {
             el("a", { href: "/faq" }, "Read the FAQs"),
             ".",
           ),
-        ),
+        }),
         el(
           "a",
           { class: "sy-collection-link", href: collectionHref },

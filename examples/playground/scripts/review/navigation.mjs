@@ -175,7 +175,7 @@ test("a slower full-document navigation supersedes a pending SPA load", async (t
 test("anchor while waiting preserves the identity of the source link on failure", async (t) => {
   const p = await pageFor(t)
   await waitReady(p)
-  await p.evaluate(() => document.querySelector("input[value=origin]").click())
+  await p.evaluate(() => document.querySelector("#scenario-panel [role=radio][data-value=origin]").click())
   await p.evaluate(() => document.querySelector("[data-project=prisma] a").click())
   await waitPending(p, B)
   const key = (await state(p)).pending.key
@@ -278,7 +278,7 @@ test("a same-origin POST action on the current screen does not restart another p
 
 test("a cold initial view respects focus already moved to a test panel", async (t) => {
   const p = await pageFor(t, A)
-  const selector = "input[name=scenario]"
+  const selector = "#scenario-panel [role=radio]"
   await p.evaluate((s) => document.querySelector(s).focus(), selector)
   assert.equal(await p.evaluate((s) => document.activeElement === document.querySelector(s), selector), true)
   await waitReady(p)
@@ -519,7 +519,7 @@ test("changing session aborts a submitted form and clears its optimistic state",
   })
   await page.waitForFunction(() => window.actionSignal && navProbe.state().runs.some((run) => run.status === "pending"))
   const before = await page.evaluate(() => navProbe.state().screen.screenId)
-  await page.evaluate(() => document.querySelector("input[name=user][value=bob]").click())
+  await page.evaluate(() => document.querySelector("#session-panel [role=radio][data-value=bob]").click())
   await page.waitForFunction((oldId) => {
     const { screen } = navProbe.state()
     return actionSignal.aborted && screen._tag === "Ready" && screen.screenId !== oldId

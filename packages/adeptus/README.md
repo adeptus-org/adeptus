@@ -57,6 +57,28 @@ export const app = App.define({ pages: [home] })
 
 One `head` callback receives a tagged union. Both states share `params`, `search`, `url`, `href` and `under`. Only `Ready` has `data`; only `Failed` has `error` (`LoadError<E>`). Return `{}` from `Failed` to keep the generic failure title, or return a title such as `{ title: "Trail notes unavailable" }`. A static callback like `head: () => ({ title: "Trail notes" })` works unchanged and sets the same title in both states.
 
+To draw the document from a service, such as a theme on `<html>`, give `head` an object with `uses`, `follows` and `compute(page, services, now)` in `Page.define` or `App.layout`. The server computes it for the HTML it sends. The browser computes it again when a followed `SubscriptionRef` changes.
+
+```ts
+import { Context, Layer, SubscriptionRef } from "effect"
+import { App, Page } from "@adeptus/core/web"
+
+class Theme extends Context.Service<Theme, SubscriptionRef.SubscriptionRef<"light" | "dark">>()("app/Theme") {}
+
+const home = Page.define({ path: "/", view: (_, ui) => ui.el("h1", {}, "Home") })
+export const site = App.layout({
+  path: "/",
+  provides: Layer.effect(Theme, SubscriptionRef.make<"light" | "dark">("light")),
+  head: {
+    uses: { theme: Theme },
+    follows: ({ theme }) => ({ mode: theme }),
+    compute: (_page, _services, { mode }) => ({ title: "Trails", htmlAttributes: { "data-theme": mode } }),
+  },
+  view: (_, ui) => ui.outlet(),
+  pages: [home],
+})
+```
+
 Only a failure shown at the destination changes the head. Loaded layouts keep their metadata. If a lower-level `Page.head` uses services, the failed route can read services from the app and surviving layouts. If a required service is missing, Adeptus skips that head and uses the fallback title.
 
 For a Vite 8 project with ESM enabled, add this `vite.config.ts`. Vite+ projects can import `defineConfig` from `vite-plus`.
@@ -196,12 +218,32 @@ For a custom mount, supply `src/entry.client.ts`. A custom `index.html` controls
 
 ### Connect a form to a server action
 
-Declare each form once in the page's `actions` object. The key is the intent. `page.intent("rename")` generates the submit button's name and value, and TypeScript checks that the intent exists.
+Declare each form once in the page's `actions` object. The key is the intent. `page.intent("rename")` generates the submit button's name and value, and TypeScript checks that the intent exists. Draw the fields and the submit button with `Input` and `Button` from `@adeptus/ui` inside the native form, so it submits with and without JavaScript.
 
 ```ts
 import { Schema } from "effect"
 import { FormAction } from "@adeptus/core"
 import { App, Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
+
+const Fields = Page.component(
+  {
+    state: () => ({
+      name: Input.local({ id: "profile-name" }),
+      save: Button.local({ id: "profile-save", type: "submit" }),
+    }),
+  },
+  (intent: { name: "intent"; value: "rename" }, _, ui) => {
+    const { name, save } = ui.state.value
+    return ui.el(
+      "div",
+      {},
+      name.render({}, () => Input.Root(ui, name, { attrs: { name: "name", "aria-label": "Display name" } })),
+      save.render({}, () => Button.Root(ui, save, { attrs: intent }, "Save")),
+    )
+  },
+)
 
 export const editor = Page.define({
   path: "/profile",
@@ -212,13 +254,7 @@ export const editor = Page.define({
       error: Schema.String,
     }),
   },
-  view: (page, { el }) =>
-    el(
-      "form",
-      { method: "post" },
-      el("input", { name: "name", "aria-label": "Display name" }),
-      el("button", page.intent("rename"), "Save"),
-    ),
+  view: (page, ui) => ui.el("form", { method: "post" }, Fields(ui, page.intent("rename"))),
 })
 
 export const app = App.define({ pages: [editor] })
@@ -271,10 +307,10 @@ Without an explicit redirect, a native form returns to its URL. An enhanced form
 ```ts
 import { Form } from "@adeptus/core/web"
 
-ui.el("button", { ...page.intent("rename"), ref: Form.resetOnSuccess() }, "Save")
+save.render({}, () => Button.Root(ui, save, { attrs: { ...intent, ref: Form.resetOnSuccess() } }, "Save"))
 ```
 
-The ref preserves edits made while waiting for a reply. If a component stores a draft in `ui.state`, clear the draft in the form's `on.reset` handler too. For example, use `on: { reset: () => ui.state.set({ text: "" }) }` for a component whose state is `{ text: string }`. A textarea accepts `ui.el("textarea", { name: "body", value: text })`. An explicit value takes precedence over child text and is escaped in server HTML.
+The ref preserves edits made while waiting for a reply. If a component stores a draft in `ui.state`, clear the draft in the form's `on.reset` handler too. For example, use `on: { reset: () => ui.state.set({ text: "" }) }` for a component whose state is `{ text: string }`. `Textarea.Root` from `@adeptus/ui/input` takes the draft as `attrs: { name: "body", value: text }`. An explicit value takes precedence over child text and is escaped in server HTML.
 
 ### Revalidate after a save
 
@@ -303,6 +339,7 @@ When a native POST is invalid or refused, the server draws the page again with t
 ```ts
 import { Match } from "effect"
 import { Navigator, Page, RouterStatus } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 
 export const Feedback = Page.component(
   {
@@ -343,8 +380,12 @@ export const Link = Page.component(
     ),
 )
 
-export const Back = Page.component({ uses: { nav: Navigator } }, (_, { nav }, ui) =>
-  ui.el("button", { type: "button", on: { click: () => nav.back } }, "Back"),
+export const Back = Page.component(
+  { state: () => ({ back: Button.local({ id: "back" }) }), uses: { nav: Navigator } },
+  (_, { nav }, ui) => {
+    const { back } = ui.state.value
+    return back.render({}, () => Button.Root(ui, back, { attrs: { on: { click: () => nav.back } } }, "Back"))
+  },
 )
 
 export const Progress = Page.component(
@@ -394,14 +435,7 @@ const Saved = Page.component(
 export const editor = Page.define({
   path: "/profile",
   actions: { rename },
-  view: (page, ui) =>
-    ui.el(
-      "form",
-      { method: "post" },
-      ui.el("input", { name: "name", "aria-label": "Display name" }),
-      ui.el("button", page.intent("rename"), "Save"),
-      Saved(ui, {}),
-    ),
+  view: (page, ui) => ui.el("form", { method: "post" }, Fields(ui, page.intent("rename")), Saved(ui, {})),
 })
 ```
 
@@ -420,10 +454,12 @@ This ref holds a blocker while the form is on screen. The reader confirms before
 ```ts
 import { Effect } from "effect"
 import { Navigator, Page } from "@adeptus/core/web"
+import { Textarea } from "@adeptus/ui/input"
 
 const edited = (form: HTMLFormElement) =>
-  Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")).some(
-    (field) => field.value !== field.defaultValue,
+  Array.from(form.elements).some(
+    (field) =>
+      (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.value !== field.defaultValue,
   )
 
 const keepEdits = Page.ref<HTMLFormElement>()((form) =>
@@ -435,10 +471,14 @@ const keepEdits = Page.ref<HTMLFormElement>()((form) =>
   }),
 )
 
+const Body = Page.component({ state: () => ({ body: Textarea.local({ id: "note-body" }) }) }, (_: {}, __, ui) => {
+  const { body } = ui.state.value
+  return body.render({}, () => Textarea.Root(ui, body, { attrs: { name: "body", "aria-label": "Note" } }))
+})
+
 export const note = Page.define({
   path: "/notes/new",
-  view: (_, ui) =>
-    ui.el("form", { method: "post", ref: keepEdits() }, ui.el("textarea", { name: "body", "aria-label": "Note" })),
+  view: (_, ui) => ui.el("form", { method: "post", ref: keepEdits() }, Body(ui, {})),
 })
 ```
 
@@ -586,51 +626,73 @@ Declare a component once at module scope. Each occurrence gets its own model, ev
 
 ```ts
 import { Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 
-const Counter = Page.component({ state: () => 0 }, (_props, _services, { el, state }) =>
-  el(
-    "button",
-    {
-      type: "button",
-      on: { click: () => state.update((count) => count + 1) },
-    },
-    state.value,
-  ),
+const Counter = Page.component(
+  { state: ({ id }: { id: string }) => ({ count: 0, add: Button.local({ id }) }) },
+  (_props, _services, ui) => {
+    const { count, add } = ui.state.value
+    return add.render({}, () =>
+      Button.Root(
+        ui,
+        add,
+        { attrs: { on: { click: () => ui.state.update((s) => ({ ...s, count: s.count + 1 })) } } },
+        count,
+      ),
+    )
+  },
 )
 
 const Counters = Page.component({ uses: {} }, (_props, _services, ui) =>
-  ui.el("section", {}, Counter(ui, {}), Counter(ui, {})),
+  ui.el("section", {}, Counter(ui, { id: "first" }), Counter(ui, { id: "second" })),
 )
 ```
 
-`state.value` is the snapshot for this draw. Return `state.set(0)` to replace it or `state.update(fn)` to calculate the next value from the latest one. The event handler returns an Effect that the renderer runs. A local change redraws its component. Use `uses` and `follows` alongside `state` for data shared with other components.
+`ui.state.value` is the snapshot for this draw. Return `ui.state.set(value)` to replace it or `ui.state.update(fn)` to calculate the next value from the latest one. The event handler returns an Effect that the renderer runs. A local change redraws its component. Use `uses` and `follows` alongside `state` for data shared with other components.
 
-Within a mounted parent, the renderer matches the component definition and its place in the template. An empty `ui.when` keeps the places after it stable. In a changing list, give each row a stable key, as in `cities.map(city => Counter(ui, { key: city.slug }))`. Keys are unique among siblings and belong to the renderer. Changing a key starts a fresh mount. Removing a row discards its state, even if the same key returns later.
+Within a mounted parent, the renderer matches the component definition and its place in the template. An empty `ui.when` keeps the places after it stable. In a changing list, give each row a stable key, as in `cities.map(city => Counter(ui, { key: city.slug, id: city.slug }))`. Keys are unique among siblings and belong to the renderer. Changing a key starts a fresh mount. Removing a row discards its state, even if the same key returns later.
+
+The initializer receives the props of the mount's first draw, without `key`. Use them to give each row's controls their own IDs. Annotate the props on `state` and the draw function infers them. Later props reach the draw function but do not run the initializer again.
+
+```ts
+import { Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+
+const Remove = Page.component(
+  { state: ({ id }: { id: string; title: string }) => Button.local({ id: "remove-" + id }) },
+  ({ title }, _, ui) => ui.state.value.render({}, () => Button.Root(ui, ui.state.value, {}, "Remove ", title)),
+)
+// In a list: tasks.map((task) => Remove(ui, { key: task.id, id: task.id, title: task.title }))
+```
 
 Keep the initializer pure and deterministic. Server rendering and hydration initialize separately. Use `Page.ref` for resources that need a browser element and cleanup.
 
 ### Own an imperative object for one element
 
-Use `Page.elementResource` when a ref needs to share its acquired value with subsequent draws or a sibling's event handler. Allocate one handle per element in `state`. This example assumes an application function `mountMap(canvas)` that returns a map with `select`, `reset` and `destroy` methods.
+Use `Page.elementResource` when a ref needs to share its acquired value with subsequent draws or a sibling's event handler. Allocate one handle per element in `state`, next to the `@adeptus/ui` handles of its controls. This example assumes an application function `mountMap(canvas)` that returns a map with `select`, `reset` and `destroy` methods.
 
 ```ts
 const MapPanel = Page.component(
   {
-    state: () =>
-      Page.elementResource<HTMLCanvasElement>()((canvas) =>
+    state: () => ({
+      scene: Page.elementResource<HTMLCanvasElement>()((canvas) =>
         Effect.acquireRelease(
           Effect.sync(() => mountMap(canvas)),
           (map) => Effect.sync(() => map.destroy()),
         ),
       ),
+      reset: Button.local({ id: "reset-map" }),
+    }),
   },
   (props: { city: string }, _, ui) => {
-    const scene = ui.state.value
+    const { scene, reset } = ui.state.value
     return ui.el(
       "section",
       {},
       ui.el("canvas", { ref: scene.bind((map) => map.select(props.city)) }),
-      ui.el("button", { type: "button", on: { click: () => scene.use((map) => map.reset()) } }, "Reset"),
+      reset.render({}, () =>
+        Button.Root(ui, reset, { attrs: { on: { click: () => scene.use((map) => map.reset()) } } }, "Reset"),
+      ),
     )
   },
 )

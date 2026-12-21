@@ -1,7 +1,7 @@
-import { Effect, Option, Schema } from "effect"
+import { Option, Schema } from "effect"
 import { Page, SubmitStatus } from "@adeptus/core/web"
+import { Collapsible } from "@adeptus/ui/collapsible"
 import { SupplyError } from "../api/client"
-import type { ViewTools } from "@adeptus/core/web"
 import type { Cart, Product } from "../domain/data"
 
 export type El = Page.TemplateUI["el"]
@@ -21,58 +21,54 @@ export const formatTitle = (slug: string) =>
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(" ")
 
-export function fold(el: El, text: string, body: Page.TemplateNode) {
-  return el("details", { class: "sy-fold" }, el("summary", {}, text), el("div", { class: "sy-fold-content" }, body))
-}
-
-export function closeOnEscape(node: HTMLElement, _tools: ViewTools, signal: AbortSignal) {
-  node.ownerDocument.addEventListener(
-    "keydown",
-    (event) => {
-      if (event.key !== "Escape" || event.defaultPrevented || node.ownerDocument.querySelector("dialog:modal")) return
-      if ((event.target as Element | null)?.closest(".shop-menu")) return
-      const close =
-        node.closest(".sy-product-scene")?.querySelector<HTMLAnchorElement>(".sy-product-dismiss") ??
-        node.querySelector<HTMLAnchorElement>("[data-close-sheet]")
-      if (close) {
-        event.preventDefault()
-        close.click()
-      }
+/**
+ * A fold of a product or an information sheet: a disclosure the shopper opens and closes.
+ * Each place it is drawn makes its own with a fixed id, the same on the server and in the
+ * browser. Its panel stays in the page while closed, so find in page reaches its text.
+ */
+export const fold = (id: string) =>
+  Page.component(
+    { state: () => ({ open: false, fold: Collapsible.local({ id }) }) },
+    (props: { readonly summary: string; readonly body: Page.TemplateNode }, _services, ui) => {
+      const { open, fold } = ui.state.value
+      return fold.render({ open, onOpenChange: (next) => ui.state.update((s) => ({ ...s, open: next })) }, () =>
+        Collapsible.Root(
+          ui,
+          fold,
+          { attrs: { class: "sy-fold" } },
+          Collapsible.Trigger(ui, fold, { attrs: { class: "sy-fold-summary" } }, props.summary),
+          Collapsible.Panel(
+            ui,
+            fold,
+            { slotProps: { keepMounted: true, hiddenUntilFound: true }, attrs: { class: "sy-fold-content" } },
+            props.body,
+          ),
+        ),
+      )
     },
-    { signal },
   )
-}
 
-export const closeOnEscapeRef = Page.ref<HTMLElement>()((node, tools, signal) =>
-  Effect.sync(() => closeOnEscape(node, tools, signal)),
-)
-
-export function mountMutation(form: HTMLElement, tools: ViewTools) {
-  const status = form.querySelector<HTMLElement>("[data-form-status]")!
-  const buttons = [...form.querySelectorAll<HTMLButtonElement>("button[type=submit]")]
-  // Lock this line for the duration of its own write. A failed write keeps the controls available to retry.
-  let submitting: HTMLButtonElement | undefined
-  for (const button of buttons) {
-    tools.submitState(button, (state) => {
-      if ((state._tag === "Idle" || state._tag === "Succeeded") && submitting !== button) return
-      submitting = state._tag === "Pending" ? button : undefined
-      for (const control of buttons)
-        control.disabled = state._tag === "Pending" || control.dataset.unavailable === "true"
-      status.textContent = SubmitStatus.match(state, {
-        Idle: () => "",
-        Pending: () => "Updating bag…",
-        Succeeded: () => "",
-        Invalid: () => "Check the line.",
-        Refused: ({ error }) => (Schema.is(SupplyError)(error) ? error.message : "The bag could not be updated."),
-        Failed: ({ message }) => message,
-      })
-    })
+/** Controls of a component that draws one per item, such as a button per line: each made
+ * the first time its key is drawn, with an id of its own, and kept with the component's state. */
+export const controls = <H>(make: (id: string) => H) => {
+  const made = new Map<string, H>()
+  return (id: string): H => {
+    const handle = made.get(id) ?? make(id)
+    made.set(id, handle)
+    return handle
   }
 }
 
-export const mountMutationRef = Page.ref<HTMLFormElement>()((form, tools) =>
-  Effect.sync(() => mountMutation(form, tools)),
-)
+/** What a cart line's own write says while it runs and once it ends. */
+export const mutationMessage = (state: SubmitStatus) =>
+  SubmitStatus.match(state, {
+    Idle: () => "",
+    Pending: () => "Updating bag…",
+    Succeeded: () => "",
+    Invalid: () => "Check the line.",
+    Refused: ({ error }) => (Schema.is(SupplyError)(error) ? error.message : "The bag could not be updated."),
+    Failed: ({ message }) => message,
+  })
 
 export function mutationFields(el: El, product: Product, variantId: string, intent: "add" | "update") {
   return [

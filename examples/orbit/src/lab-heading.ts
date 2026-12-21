@@ -1,6 +1,20 @@
-import { Boolean as Bool } from "effect"
-import type { Page } from "@adeptus/core/web"
+import { Boolean as Bool, Effect } from "effect"
+import { Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 import { icon } from "./graphics"
+
+const Reload = Page.component({ name: "LabReload", state: () => Button.local({ id: "lab-reload" }) }, (_, __, ui) => {
+  const reload = ui.state.value
+  return reload.render({}, () =>
+    Button.Root(
+      ui,
+      reload,
+      { attrs: { class: "orb-btn", on: { click: () => Effect.sync(() => window.location.reload()) } } },
+      icon(ui, "refresh", 16),
+      import.meta.env.MODE === "csr" ? "Reload with CSR" : "Reload with SSR",
+    ),
+  )
+})
 
 export const labHeading = (ui: Page.TemplateUI, title: "Streaming" | "Regions", other: string, next: string) =>
   ui.el(
@@ -23,12 +37,7 @@ export const labHeading = (ui: Page.TemplateUI, title: "Streaming" | "Regions", 
     ui.el(
       "div",
       { class: "inline-actions" },
-      ui.el(
-        "button",
-        { class: "orb-btn", type: "button", on: { click: () => window.location.reload() } },
-        icon(ui, "refresh", 16),
-        import.meta.env.MODE === "csr" ? "Reload with CSR" : "Reload with SSR",
-      ),
+      Reload(ui, {}),
       ui.el(
         "a",
         { class: "orb-btn primary", href: next, "data-router-link": "next-run" },

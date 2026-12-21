@@ -1,6 +1,7 @@
 import { Effect, Match, Schema } from "effect"
 import { FormAction, Route, type QueryContext } from "@adeptus/core"
 import { App, Page, RouterStatus, type ErrorViewProps } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 import { catalogView } from "./catalog.view"
 import {
   marketDetailEndpoint,
@@ -10,7 +11,7 @@ import {
   marketTradesEndpoint,
   MarketTrades,
 } from "./data"
-import { detailView, tradesBranches } from "./detail.view"
+import { detailView, tradesBranches, TradesRetry } from "./detail.view"
 import { LiveFeed } from "./live"
 import { liveView } from "./live.view"
 import { MarketDetails, MarketFailure, MarketId, type MarketError } from "./market"
@@ -37,7 +38,7 @@ export const catalog = Page.define({
   persist: true,
   commit: "immediate",
   head: () => title("USD markets"),
-  view: (page, ui): Page.TemplateRoot =>
+  view: (page, ui): Page.TemplateRoot<RouterStatus> =>
     catalogView(ui, page.data, page.search.q ?? "", {
       filter: page.hrefSelf(),
       detail: (id) => page.href(detail, { id }),
@@ -45,13 +46,29 @@ export const catalog = Page.define({
     }),
 })
 
+type Intent = { readonly name: string; readonly value: string }
+
+/** The refresh form's submit button, named by the page's `refresh` intent. */
+const RefreshQuote = Page.component(
+  { state: () => ({ submit: Button.local({ id: "refresh-quote", type: "submit" }) }) },
+  ({ intent }: { readonly intent: Intent }, _, ui) => {
+    const { submit } = ui.state.value
+    return submit.render({}, () =>
+      Button.Root(ui, submit, { attrs: { ...intent, class: "secondary" } }, "Refresh quote"),
+    )
+  },
+)
+
 const RefreshFeedback = Page.component(
   {
+    state: () => ({ again: Button.local({ id: "retry-refresh", type: "submit" }) }),
     uses: { status: RouterStatus },
     follows: ({ status }) => ({ refresh: status.action(detail, "refresh") }),
   },
-  ({ intent }: { readonly intent: { readonly name: string; readonly value: string } }, _, { el }, { refresh }) =>
-    el(
+  ({ intent }: { readonly intent: Intent }, _, ui, { refresh }) => {
+    const { el } = ui
+    const { again } = ui.state.value
+    return el(
       "span",
       { class: "refresh-feedback" },
       el(
@@ -66,17 +83,23 @@ const RefreshFeedback = Page.component(
           Succeeded: () => "",
         }),
       ),
-      el(
-        "button",
-        {
-          ...intent,
-          class: "secondary",
-          hidden: refresh._tag !== "Refused" && refresh._tag !== "Failed",
-          "data-testid": "retry-action",
-        },
-        "Retry",
+      again.render({}, () =>
+        Button.Root(
+          ui,
+          again,
+          {
+            attrs: {
+              ...intent,
+              class: "secondary",
+              hidden: refresh._tag !== "Refused" && refresh._tag !== "Failed",
+              "data-testid": "retry-action",
+            },
+          },
+          "Retry",
+        ),
       ),
-    ),
+    )
+  },
 )
 
 export const detail = Page.define({
@@ -85,6 +108,7 @@ export const detail = Page.define({
   query: ({ params }: QueryContext<{ readonly id: string }>) => Route.query(MarketDetail, params),
   resources: ({ data }) => ({ trades: Route.query(MarketTrades, { id: data.market.id }) }),
   persist: true,
+  provides: TradesRetry.layer,
   // The same contract is bound on the server in detail.actions.server.ts. After it
   // succeeds, the quote and the trades are read again, past their freshness.
   actions: ({ action }) => ({
@@ -94,12 +118,12 @@ export const detail = Page.define({
     }),
   }),
   head: (page) => (page._tag === "Ready" ? title(page.data.market.id) : {}),
-  view: (page, ui): Page.TemplateRoot<RouterStatus> =>
-    detailView(ui, page.data, {
+  view: (page, ui): Page.TemplateRoot<RouterStatus | TradesRetry, TradesRetry> =>
+    detailView<RouterStatus | TradesRetry, TradesRetry>(ui, page.data, {
       catalog: page.href(catalog),
       live: page.href(live, { id: page.data.market.id }),
       self: page.hrefSelf(),
-      refresh: ui.el("button", { ...page.intent("refresh"), class: "secondary" }, "Refresh quote"),
+      refresh: RefreshQuote(ui, { intent: page.intent("refresh") }),
       feedback: RefreshFeedback(ui, { intent: page.intent("refresh") }),
       trades: ui.stream(page.resources.trades, tradesBranches(ui, page.data.market), { "data-testid": "trades" }),
     }),
@@ -113,7 +137,7 @@ export const live = Page.define({
   commit: "immediate",
   provides: LiveFeed.layer,
   head: (page) => (page._tag === "Ready" ? title(`${page.data} live`) : {}),
-  view: (page, ui): Page.TemplateRoot<LiveFeed, LiveFeed> =>
+  view: (page, ui): Page.TemplateRoot<LiveFeed | RouterStatus, LiveFeed> =>
     liveView(ui, page.data, {
       catalog: page.href(catalog),
       summary: page.href(detail, { id: page.data }),
@@ -129,10 +153,10 @@ const canonical = Page.define({ path: "/public-demo", guard: toCatalog, view: op
 export const app = App.define({
   pages: [root, canonical, catalog, detail, live],
   screens: {
-    error: Page.screen<ErrorViewProps<MarketError>>((page, ui) =>
+    error: Page.screen<ErrorViewProps<MarketError>>()((page, ui) =>
       errorView(ui, page.error, page.retry, page.href(catalog)),
     ),
     loading: Page.screen((_, ui) => loadingView(ui)),
-    notFound: Page.screen((page, ui) => notFoundView(ui, page.href(catalog))),
+    notFound: Page.screen()((page, ui) => notFoundView(ui, page.href(catalog))),
   },
 })

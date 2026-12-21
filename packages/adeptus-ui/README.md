@@ -16,7 +16,7 @@ npm install effect@~4.2.0 @adeptus/core@0.6.0 @adeptus/ui@0.6.0
 
 Import a control from its subpath, for example `import { Switch } from "@adeptus/ui/switch"`. Create the handle with `Switch.make` in a scoped service, then render `Switch.Root` and `Switch.Thumb` inside the handle’s `render` callback. Every `make` takes a required `id`: the server and the browser draw the parts with it, so give each control on a page its own fixed ID, such as `Switch.make({ id: "compact" })`.
 
-Every control also has `local`, for a control owned by a single component: allocate `Switch.local({ id, checked })`, `Dialog.local({ id, open: false })` or `Tabs.local({ id, value })` in `Page.component`'s `state` initializer. Give each live control a distinct DOM ID that is stable across SSR and hydration. Draw the parts inside `render`, passing the current value and change callback, and update your state from the callback: a local control redraws only when its component does, so control every value it changes. The control starts when its first part mounts and releases its observers once none is mounted. A new component key creates a fresh instance. Use `.make` for a service-owned control with an explicit Effect scope and a `tick` subscription. A `make` control redraws only where a `Page.component` follows its tick, as in `follows: () => ({ invite: invite.tick })`; when it changes on the page and nothing draws it again within a second, it logs a warning naming its id.
+Every control also has `local`, for a control owned by a single component: allocate `Switch.local({ id, checked })`, `Dialog.local({ id, open: false })` or `Tabs.local({ id, value })` in `Page.component`'s `state` initializer. Give each live control a distinct DOM ID that is stable across SSR and hydration. In a list, build it from the row's props, which `state` receives: `state: ({ id }: Row) => Button.local({ id: "remove-" + id })`. Draw the parts inside `render`, passing the current value and change callback, and update your state from the callback: a local control redraws only when its component does, so control every value it changes. The control starts when its first part mounts and releases its observers once none is mounted. A new component key creates a fresh instance. Use `.make` for a service-owned control with an explicit Effect scope and a `tick` subscription. A `make` control redraws only where a `Page.component` follows its tick, as in `follows: () => ({ invite: invite.tick })`; when it changes on the page and nothing draws it again within a second, it logs a warning naming its id.
 
 A callback such as `onCheckedChange` or `onOpenChange` may return an Effect instead of running one: return `ui.state.update(…)` or `SubscriptionRef.set(…)` directly. The control runs it at once on a fiber of its own, with the services of whoever created it (the scope of `make`, or the page that draws a `local` control), and interrupts it when the control goes away. An action, such as a Menu's `onAction` or a Close part's `action`, may return an Effect too: the part stays pending until it ends, and a failure keeps it open with the error in its state.
 
@@ -81,6 +81,12 @@ Render `Compact(ui, {})` in the page. The button has `role="switch"`, `data-slot
 ```
 
 Set `disabled`, `readOnly` or `required` to add `data-disabled`, `data-readonly` or `data-required` to both parts. The button also exposes the matching `aria-disabled`, `aria-readonly` or `aria-required` attribute with the value `"true"`.
+
+Native buttons and inputs inside `ui.el("fieldset", { disabled })` are disabled with it, so you do not need to disable each `Button` or `Input`. A control that holds a value, such as `Select` or `Slider`, reads the fieldset through its hidden input part. If you do not draw that part, pass `disabled` to `render` to get its `data-disabled` state and to disable parts that are not native buttons.
+
+## Name a control
+
+Text in the part, a label part such as `Select.Label`, or an `aria-label` in the part's `attrs` names a control. When a control has both a label part and an `aria-label`, the `aria-label` is its accessible name. Include the visible label's words in it so voice control still matches what people read.
 
 ## Find selectors for other parts
 

@@ -1,5 +1,6 @@
 import { Boolean as Bool } from "effect"
 import { Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 import type { Pass } from "./data"
 import { Fleet } from "./fleet"
 import { icon, utc } from "./graphics"
@@ -17,24 +18,46 @@ const Playback = Page.component(
     name: "Playback",
     uses: { live: OrbitLive },
     follows: ({ live }) => ({ link: live.link }),
+    state: () => Button.local({ id: "signal-playback" }),
   },
-  (_, { live }, ui, { link }) =>
-    Bool.match(link.sse === "paused", {
-      onTrue: () =>
-        ui.el(
-          "button",
-          { class: "orb-btn primary", on: { click: () => live.resume("sse") } },
-          icon(ui, "play", 15),
-          "Resume signal",
-        ),
-      onFalse: () =>
-        ui.el(
-          "button",
-          { class: "orb-btn", on: { click: () => live.pause("sse") } },
-          icon(ui, "pause", 15),
-          "Pause signal",
-        ),
-    }),
+  (_, { live }, ui, { link }) => {
+    const playback = ui.state.value
+    return playback.render({}, () =>
+      Bool.match(link.sse === "paused", {
+        onTrue: () =>
+          Button.Root(
+            ui,
+            playback,
+            { attrs: { class: "orb-btn primary", on: { click: () => live.resume("sse") } } },
+            icon(ui, "play", 15),
+            "Resume signal",
+          ),
+        onFalse: () =>
+          Button.Root(
+            ui,
+            playback,
+            { attrs: { class: "orb-btn", on: { click: () => live.pause("sse") } } },
+            icon(ui, "pause", 15),
+            "Pause signal",
+          ),
+      }),
+    )
+  },
+)
+
+const RefreshPasses = Page.component(
+  { name: "RefreshPasses", state: () => Button.local({ id: "refresh-passes", type: "submit" }) },
+  (intent: { name: "intent"; value: "refresh" }, _, ui) => {
+    const refresh = ui.state.value
+    return refresh.render({}, () =>
+      Button.Root(
+        ui,
+        refresh,
+        { attrs: { ...intent, class: "small-btn", title: "Refresh passes", "aria-label": "Refresh passes" } },
+        icon(ui, "refresh", 16),
+      ),
+    )
+  },
 )
 
 const schedule = (ui: Page.TemplateUI, rows: readonly Pass[]) =>
@@ -78,16 +101,7 @@ export const monitorView = Page.template(monitor, (page, ui) => {
           "div",
           { class: "card-header" },
           ui.el("h2", {}, "Upcoming passes"),
-          ui.el(
-            "form",
-            { method: "post" },
-            ui.el("input", { type: "hidden", name: "intent", value: "refresh" }),
-            ui.el(
-              "button",
-              { type: "submit", class: "small-btn", title: "Refresh passes", "aria-label": "Refresh passes" },
-              icon(ui, "refresh", 16),
-            ),
-          ),
+          ui.el("form", { method: "post" }, RefreshPasses(ui, page.intent("refresh"))),
         ),
         ui.stream(page.resources.passes, {
           loading: () => ui.el("div", { class: "skeletons", role: "status" }, "Loading contact windows…"),

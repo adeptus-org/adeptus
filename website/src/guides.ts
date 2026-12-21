@@ -48,11 +48,53 @@ export const services = Layer.unwrap(Effect.gen(function* () {
     {
       id: "login-page",
       title: "Declare the sign-in forms",
-      body: "The sign-in page declares two forms. `Schema.Trim` cleans the e-mail; the password is checked as given. The handlers in the next step decide what each form does.",
+      body: "The sign-in page declares two forms. `Schema.Trim` cleans the e-mail; the password is checked as given. `SignInFields` draws the fields with `Input` and `PasswordInput` from `@adeptus/ui`, whose toggle shows or hides the password, and each submit button is a `Button` that carries its intent through `attrs`. The handlers in the next step decide what each form does.",
       file: "src/app.ts",
       code: `import { Effect, Schema } from "effect"
 import { FormAction, Route, Session } from "@adeptus/core"
 import { App, Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
+import { PasswordInput } from "@adeptus/ui/password-input"
+
+type Intent = { readonly name: "intent", readonly value: string }
+
+const SignInFields = Page.component(
+  {
+    name: "SignInFields",
+    state: () => ({
+      visible: false,
+      email: Input.local({ id: "email" }),
+      password: PasswordInput.local({ id: "password" }),
+      submit: Button.local({ id: "sign-in", type: "submit" }),
+    }),
+  },
+  ({ intent }: { intent: Intent }, _, ui) => {
+    const { visible, email, password, submit } = ui.state.value
+    return ui.el("div", {},
+      email.render({}, () => Input.Root(ui, email, {
+        attrs: { name: "email", type: "email", autocomplete: "username", "aria-label": "E-mail" },
+      })),
+      password.render({
+        visible,
+        onVisibleChange: (next) => ui.state.update(s => ({ ...s, visible: next })),
+      }, () => PasswordInput.Root(ui, password, {},
+        PasswordInput.Control(ui, password, {
+          attrs: { name: "password", autocomplete: "current-password", "aria-label": "Password" },
+        }),
+        PasswordInput.Toggle(ui, password, {}, visible ? "Hide" : "Show"))),
+      submit.render({}, () => Button.Root(ui, submit, { attrs: intent }, "Sign in")),
+    )
+  },
+)
+
+const SignOut = Page.component(
+  { name: "SignOut", state: () => ({ submit: Button.local({ id: "sign-out", type: "submit" }) }) },
+  ({ intent }: { intent: Intent }, _, ui) => {
+    const { submit } = ui.state.value
+    return submit.render({}, () => Button.Root(ui, submit, { attrs: intent }, "Sign out"))
+  },
+)
 
 export const login = Page.define({
   path: "/login",
@@ -67,14 +109,11 @@ export const login = Page.define({
     }),
     signOut: FormAction.define({ input: Schema.Struct({}), success: Schema.Boolean, error: Schema.String }),
   },
-  view: (page, { el }) =>
-    el("section", {},
-      el("h1", { tabindex: "-1", "data-router-focus": "" }, "Sign in"),
-      el("form", { method: "post" },
-        el("input", { name: "email", type: "email", autocomplete: "username", "aria-label": "E-mail" }),
-        el("input", { name: "password", type: "password", autocomplete: "current-password", "aria-label": "Password" }),
-        el("button", page.intent("signIn"), "Sign in")),
-      el("form", { method: "post" }, el("button", page.intent("signOut"), "Sign out"))),
+  view: (page, ui) =>
+    ui.el("section", {},
+      ui.el("h1", { tabindex: "-1", "data-router-focus": "" }, "Sign in"),
+      ui.el("form", { method: "post" }, SignInFields(ui, { intent: page.intent("signIn") })),
+      ui.el("form", { method: "post" }, SignOut(ui, { intent: page.intent("signOut") }))),
 })
 
 const signedIn = Effect.gen(function* () {

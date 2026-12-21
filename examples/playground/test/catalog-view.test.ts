@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { Context, Effect, Option, Schema } from "effect"
 import { expect, it } from "vite-plus/test"
+import { Navigator } from "@adeptus/core/web"
 import type { Page, ViewTools } from "@adeptus/core/web"
 import { catalogView } from "../src/app/catalog/catalog.view"
 import { catalog } from "../src/app/catalog/routes"
@@ -59,7 +60,14 @@ it("reconciles catalog membership and row subscriptions across updates", () => {
         retryResource: noop,
         run: (job) => void Effect.runFork(job, { signal: lifetime.signal }),
         follow: noop,
-        services: Context.empty(),
+        // A card's retry navigates: none of this test's cards does.
+        services: Context.make(Navigator, {
+          go: () => Effect.void,
+          back: Effect.void,
+          forward: Effect.void,
+          urlAt: () => Option.none(),
+          block: () => Effect.void,
+        }),
         store: { update: noop, invalidate: noop },
         onUpdate: (notify) => {
           update = notify

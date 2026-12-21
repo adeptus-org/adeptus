@@ -35,8 +35,9 @@ export interface PrimitiveParts<P extends Primitive> {
   /** Gives the callbacks among a slot's props, as its props schema names them, the control's
    * runner. */
   readonly [runs]: <Props extends object>(schema: unknown, props: Props) => Props
-  /** Tells the control that one of its parts was drawn. */
-  readonly [drawn]: () => void
+  /** Tells the control that one of its parts was drawn, and how to draw again the component
+   * whose state holds it, if one does. */
+  readonly [drawn]: (redraw: (() => void) | undefined) => void
   /** Whether a part may wait for a prop the part around it gives: only inside `render`, which
    * draws every part still waiting once its draw returns. */
   readonly [waits]: () => boolean
@@ -73,6 +74,10 @@ export interface PrimitiveHandle<P extends Primitive, T = never> extends LocalPr
   readonly destroy: () => void
 }
 
+/** The SDK's state keys for a control or fieldset disabled by the fieldset around it. No
+ * option carries it and no callback reports it. */
+const surroundings: ReadonlySet<string> = new Set(["formDisabled", "inherited"])
+
 const isBrowser = () => typeof document !== "undefined"
 
 // The SDK's generic components declare their options in terms of this["T"].
@@ -90,7 +95,7 @@ const renderer = <P extends Primitive, T>(
   active: (instance: ReturnType<P>) => PrimitiveParts<P>[typeof activation],
   destroyed: () => boolean,
   runner: () => Option.Option<Runner>,
-  drew: () => void,
+  drew: PrimitiveParts<P>[typeof drawn],
 ): LocalPrimitive<P, T> => {
   const owner = `The control "${initial.id}"`
   // Primitive erases the concrete instance. This exact factory constructed
@@ -156,7 +161,8 @@ const renderer = <P extends Primitive, T>(
  * An abandoned render and SSR start no observers. A part's ref can rebind with the same local
  * state, so the SDK's external work starts while any of its parts is mounted and stops,
  * reversibly, once none is, instead of being destroyed. While mounted, it runs the Effects its
- * callbacks return with the services of the page that draws it.
+ * callbacks return with the services of the page that draws it, and draws its component again
+ * when the fieldset around it is disabled or enabled.
  *
  * @since 0.2.0
  * @category Controls
@@ -166,6 +172,7 @@ export const localPrimitive = <P extends Primitive, T = never>(
   options: PrimitiveOptions<P, T> & { readonly id: string },
 ): LocalPrimitive<P, T> => {
   let mounted = 0
+  let redraw: (() => void) | undefined
   let current = Option.none<{ readonly runner: Runner; readonly scope: Scope.Closeable }>()
   const mount = Effect.gen(function* () {
     mounted += 1
@@ -173,6 +180,14 @@ export const localPrimitive = <P extends Primitive, T = never>(
     const scope = yield* Scope.make()
     const runner = yield* Scope.provide(makeRunner, scope)
     current = Option.some({ runner, scope })
+    // Only this: any other change is one the component controls, and drawing it before the
+    // component takes the change would publish the value it still has over the new one.
+    const unsubscribe = instance.subscribe(
+      (_liveOnly = false, _delivered = false, changed: ReadonlyArray<string> = []) => {
+        if (changed.some((key) => surroundings.has(key))) redraw?.()
+      },
+    )
+    yield* Scope.addFinalizer(scope, Effect.sync(unsubscribe))
     keep(instance)
   })
   const unmount = Effect.suspend(() => {
@@ -190,7 +205,9 @@ export const localPrimitive = <P extends Primitive, T = never>(
       () => Option.some(Effect.acquireRelease(mount, () => unmount)),
       constFalse,
       () => Option.map(current, ({ runner }) => runner),
-      constVoid,
+      (again) => {
+        redraw = again
+      },
     ),
   )
   const { instance } = parts

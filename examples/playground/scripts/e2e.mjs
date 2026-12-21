@@ -48,7 +48,8 @@ async function until(page, fn, arg) {
   throw new Error(`Timed out: ${fn}`)
 }
 const press = (page, selector) => page.$eval(selector, (element) => element.click())
-const choose = (page, value) => page.$eval(`input[value=${value}]`, (element) => element.click())
+const choose = (page, value) =>
+  page.$eval(`#scenario-panel [role=radio][data-value=${value}]`, (element) => element.click())
 const goBack = (page) => page.evaluate(() => void navigation.back())
 const goForward = (page) => page.evaluate(() => void navigation.forward())
 const settled = (page, h1) => until(page, (h1) => document.querySelector("h1")?.textContent === h1, h1)
@@ -89,13 +90,13 @@ async function scenario(type, mode) {
   const entriesOpen = await page.evaluate(() => navigation.entries().length)
   const screenBefore = await page.evaluate(() => document.querySelector("#view h1"))
   await page.evaluate(() => window.scrollTo(0, 120))
-  await press(page, "summary")
+  await press(page, "[data-section=notes] .notes-title")
   await until(page, () => location.search === "?open=notes")
   await page.waitForTimeout(100)
   const opened = await page.evaluate(() => ({
     entries: navigation.entries().length,
     scrollY,
-    open: document.querySelector("details").open,
+    open: document.querySelector("[data-section=notes] .notes-title").getAttribute("aria-expanded") === "true",
     source: document.querySelector("#source").textContent,
   }))
   check(
@@ -112,7 +113,11 @@ async function scenario(type, mode) {
   await settled(page, "Orbit")
   check(
     "Forward restores the open notes section from the URL",
-    await page.evaluate(() => location.search === "?open=notes" && document.querySelector("details").open),
+    await page.evaluate(
+      () =>
+        location.search === "?open=notes" &&
+        document.querySelector("[data-section=notes] .notes-title").getAttribute("aria-expanded") === "true",
+    ),
     null,
   )
   // Resources: the screen is drawn without them, and they arrive by themselves.
@@ -425,7 +430,8 @@ async function scenario(type, mode) {
   await press(page, "form.search button")
   await until(page, () => document.querySelector(".detail-meta")?.textContent.includes("Yes"))
   await until(page, () => document.querySelector("[data-section=members] .notes-content")?.dataset.state === "Ready")
-  await page.$eval("[data-section=members]", (details) => (details.open = true))
+  await press(page, "[data-section=members] .notes-title")
+  await until(page, () => location.search.includes("members"))
   await page.waitForTimeout(100)
   await page.reload({ waitUntil: "commit" }) // the browser's own reload: a new document, like F5
   await until(
@@ -449,7 +455,7 @@ async function scenario(type, mode) {
   await until(page, () => document.querySelector("#source").textContent === "network")
   const revalidated = await page.evaluate(() => document.querySelector(".detail-meta").textContent)
   check("reload revalidates in the background and confirms the saved change", revalidated.includes("Yes"), revalidated)
-  const kept = await page.evaluate(() => document.querySelector("[data-section=members]").open)
+  const kept = await page.evaluate(() => document.querySelector("[data-section=members]").hasAttribute("data-open"))
   check("reload restores the open sections from the URL", kept, await page.evaluate(() => location.search))
 
   await browser.close()
@@ -561,7 +567,7 @@ async function sessionSwitch(type) {
   await press(page, "a[href='/inbox']")
   await until(page, () => location.pathname === "/inbox")
   await page.waitForTimeout(300)
-  await press(page, "input[name=user][value=bob]")
+  await press(page, "#session-panel [role=radio][data-value=bob]")
   await until(page, () => document.querySelectorAll(".inbox-item").length > 0)
   const shown = await inboxItems()
   check(
@@ -611,7 +617,7 @@ const serverMarkup = (page, html) =>
       payload: JSON.parse(
         document.querySelector('script#router-state[type="application/json"]')?.textContent ?? "null",
       ),
-      open: [...document.querySelectorAll("details[open]")].map((node) => node.dataset.section),
+      open: [...document.querySelectorAll("[data-section][data-open]")].map((node) => node.dataset.section),
       patches: [...document.querySelectorAll("template[data-router-patch]")].map((node) => ({
         id: node.dataset.routerPatch,
         rows: node.content.querySelectorAll("li.note-item").length,

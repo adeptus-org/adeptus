@@ -1,4 +1,7 @@
-import type { El } from "./view"
+import { Page } from "@adeptus/core/web"
+import type { Child } from "@adeptus/core/renderer/template"
+import { Select } from "@adeptus/ui/select"
+import type { El, UI } from "./view"
 
 const support = {
   built: { symbol: "✓", label: "Built in" },
@@ -125,14 +128,60 @@ const inspection: Feature[] = [
   ["Export a router recording to Vitest", built("In-memory replay"), missing, missing, missing],
 ]
 
-function picker(el: El, columns: Columns) {
-  return el(
-    "label",
-    { class: "matrix-picker" },
-    "Compare " + columns[0] + " with",
-    el("select", {}, ...columns.slice(1).map((name, i) => el("option", { value: String(i) }, name))),
+/** A group of tables with the product a narrow screen compares to the first column. `id`
+ * names its picker, one on the page. */
+const comparedMatrix = (id: string) =>
+  Page.component(
+    { name: "ComparedMatrix", state: () => ({ compared: "0", open: false, picker: Select.local({ id }) }) },
+    ({ columns, tables }: { readonly columns: Columns; readonly tables: ReadonlyArray<Child> }, _, ui) => {
+      const { compared, open, picker } = ui.state.value
+      return ui.el(
+        "div",
+        { class: "matrix", "data-compare": compared },
+        picker.render(
+          {
+            value: compared,
+            open,
+            onValueChange: (value) => ui.state.update((state) => ({ ...state, compared: value ?? state.compared })),
+            onOpenChange: (next) => ui.state.update((state) => ({ ...state, open: next })),
+          },
+          () =>
+            Select.Root(
+              ui,
+              picker,
+              { attrs: { class: "matrix-picker" } },
+              Select.Label(ui, picker, {}, "Compare " + columns[0] + " with"),
+              Select.Trigger(
+                ui,
+                picker,
+                { attrs: { class: "matrix-picker-trigger" } },
+                Select.Value(ui, picker, {}, columns[Number(compared) + 1] ?? ""),
+                ui.el("span", { class: "icon", style: "--icon:url('/icons.svg#down')", "aria-hidden": "true" }),
+              ),
+              Select.Content(
+                ui,
+                picker,
+                { attrs: { class: "matrix-picker-options" } },
+                ...columns
+                  .slice(1)
+                  .map((name, i) =>
+                    Select.Item(
+                      ui,
+                      picker,
+                      { slotProps: { value: String(i), label: name }, attrs: { class: "matrix-picker-option" } },
+                      name,
+                    ),
+                  ),
+              ),
+            ),
+        ),
+        ...tables,
+      )
+    },
   )
-}
+
+const FrameworkMatrix = comparedMatrix("compare-frameworks")
+const ToolMatrix = comparedMatrix("compare-tools")
 
 function matrix(el: El, title: string, columns: Columns, rows: Feature[]) {
   return el(
@@ -169,7 +218,8 @@ function matrix(el: El, title: string, columns: Columns, rows: Feature[]) {
   )
 }
 
-export function comparison(el: El) {
+export function comparison(ui: UI) {
+  const { el } = ui
   return el(
     "section",
     { class: "story-section comparison", id: "compare" },
@@ -186,21 +236,21 @@ export function comparison(el: El) {
         el("li", {}, el("span", { class: "support-mark", "data-kind": kind, "aria-hidden": "true" }, symbol), label),
       ),
     ),
-    el(
-      "div",
-      { class: "matrix" },
-      picker(el, frameworks),
-      matrix(el, "Routing and rendering", frameworks, navigation),
-      matrix(el, "Data and storage", frameworks, data),
-      matrix(el, "DevTools and AI", frameworks, devtools),
-    ),
+    FrameworkMatrix(ui, {
+      columns: frameworks,
+      tables: [
+        matrix(el, "Routing and rendering", frameworks, navigation),
+        matrix(el, "Data and storage", frameworks, data),
+        matrix(el, "DevTools and AI", frameworks, devtools),
+      ],
+    }),
     el("h3", {}, "What can your agent check?"),
     el(
       "p",
       {},
       "With permission to edit files and run tests, an agent can work with all four stacks. Adeptus MCP also lets it pause a specific load, navigate away and export the recording to Vitest. The agent can add a Back assertion and rerun the test after each edit.",
     ),
-    el("div", { class: "matrix" }, picker(el, tools), matrix(el, "Agent tools", tools, inspection)),
+    ToolMatrix(ui, { columns: tools, tables: [matrix(el, "Agent tools", tools, inspection)] }),
     el("a", { class: "learn", href: "/docs/comparison#scope" }, "Sources and comparison notes"),
   )
 }
