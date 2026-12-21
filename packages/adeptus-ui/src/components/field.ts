@@ -5,6 +5,7 @@ import {
   fieldSet,
   type FieldSetOptions as SdkFieldSetOptions,
 } from "@ui-sdk/core/field"
+import type { TemplateNode } from "@adeptus/core/renderer/template"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
 /**
@@ -24,13 +25,54 @@ const fieldParts = createParts(field, {
   control: "input",
 })
 
+// The SDK adopts a nested text control on mount. Give the server HTML the
+// same association without mutating templates reused by another field.
+const Root: typeof fieldParts.Root = (ui, handle, options, ...children) => {
+  const root = fieldParts.Root(ui, handle, options, ...children)
+  const fallback = `${handle.instance.id}-control`
+  type Node = TemplateNode<unknown, unknown>
+  let found = false
+  let id = fallback
+  const wire = (node: Node): Node => {
+    if (found) return node
+    if (node._tag !== "Element" && node._tag !== "Fragment") return node
+    if (node._tag === "Element") {
+      const slot = node.attrs["data-slot"]
+      if (slot === "field") return node
+      if (slot === "field-control" || ((slot === "input" || slot === "textarea") && node.attrs.type !== "hidden")) {
+        found = true
+        if (typeof node.attrs.id === "string") {
+          id = node.attrs.id
+          return node
+        }
+        return { ...node, attrs: { ...node.attrs, id } }
+      }
+    }
+    const nested = node.children.map(wire)
+    return found ? { ...node, children: nested } : node
+  }
+  const wired = root.children.map(wire)
+  if (!found) return root
+  if (id === fallback) return { ...root, children: wired }
+  const label = (node: Node): Node => {
+    if (node._tag !== "Element" && node._tag !== "Fragment") return node
+    if (node._tag === "Element") {
+      if (node.attrs["data-slot"] === "field") return node
+      if (node.attrs["data-slot"] === "field-label" && node.attrs.for === fallback)
+        return { ...node, attrs: { ...node.attrs, for: id } }
+    }
+    return { ...node, children: node.children.map(label) }
+  }
+  return { ...root, children: wired.map(label) }
+}
+
 /**
  * A form field that ties a label, a description and an error message to its control.
  *
  * `Control` is the `<input>` people type in: it carries `aria-labelledby`, `aria-describedby`
  * and `aria-invalid`, `Label` points at it, and `Error` follows the SDK’s visibility and `slotProps.match` rules.
  * A control of this package, such as `Input.Root`, can take its place inside `Root`, which
- * finds it and labels it once the page runs. `disabled` and `invalid` apply to either. The
+ * links its label to a nested `Input` or `Textarea` before hydration. `disabled` and `invalid` apply to either. The
  * field's `name` is the one a control found inside `Root` submits under: give `Control` its
  * own `name` in its `attrs`. A `Select` trigger inside `Root` leaves naming itself to `Label`.
  * Give each of several `Description` or `Error` parts its own `value` in `slotProps`, which
@@ -92,6 +134,7 @@ export const Field = {
    */
   local: (options: PrimitiveInit<FieldOptions>) => localPrimitive(field, options),
   ...fieldParts,
+  Root,
 } as const
 
 /**

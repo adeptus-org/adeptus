@@ -232,6 +232,25 @@ it.live("runs a toast's progress bar, which takes the toast's id from it", () =>
   }),
 )
 
+it.live("focuses a select's native label target without opening the list", () =>
+  Effect.gen(function* () {
+    const model = yield* Select.make({ id: "model" })
+    const root = yield* mount((ui) =>
+      model.render({}, () =>
+        Select.Root(ui, model, {}, Select.Label(ui, model, {}, "Model"), Select.Trigger(ui, model)),
+      ),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("button")).not.toBeNull())
+    const label = root.querySelector("label")
+    const trigger = root.querySelector("button")
+    if (!label || !trigger) throw new Error("Missing select parts")
+    expect(label.htmlFor).toBe(trigger.id)
+    label.click()
+    expect(document.activeElement).toBe(trigger)
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+  }),
+)
+
 it.live("names a select's trigger by the label of the field around it", () =>
   Effect.gen(function* () {
     const field = yield* Field.make({ id: "country-field" })
