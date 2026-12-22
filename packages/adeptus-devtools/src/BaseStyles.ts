@@ -35,12 +35,16 @@ export const css = `
 /* 4-state floating launcher pill (07-launcher.png + 09-popout-states.png) */
 .launcher {
   position: fixed; right: 14px; bottom: 14px; z-index: 2147483646;
+  touch-action: none; user-select: none;
   display: inline-flex; gap: 8px; align-items: center;
   padding: 6px 12px 6px 6px; border-radius: 999px;
   border: 1px solid var(--line-strong); background: var(--surface); color: var(--text);
   font: 500 12px/1 var(--sans); box-shadow: 0 8px 24px rgba(0,0,0,.45); cursor: pointer;
 }
+.launcher[data-corner^="top"] { top: 14px; bottom: auto; }
+.launcher[data-corner$="left"] { left: 14px; right: auto; }
 .launcher:hover { border-color: var(--accent); }
+.launcher:active { cursor: grabbing; }
 .launcher .brand-badge {
   width: 24px; height: 24px; border-radius: 7px; background: var(--accent); color: #0E0F12;
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;

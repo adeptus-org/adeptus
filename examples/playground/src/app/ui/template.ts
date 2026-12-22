@@ -1,5 +1,6 @@
 import type { Option } from "effect"
-import type { Page } from "@adeptus/core/web"
+import { Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 import type { ProjectCard } from "../projects/domain"
 
 type El = Page.TemplateUI["el"]
@@ -26,12 +27,19 @@ export const skeleton = (el: El, classes: string, widths: readonly string[]) =>
     ...widths.map((width) => el("div", { class: `skeleton ${width}` })),
   )
 
-export function errorScreen(
-  { el, option }: Page.TemplateUI,
-  title: string,
-  message: string,
-  retry: Option.Option<() => void>,
-) {
+/** Tries the failed load again. */
+const RetryButton = Page.component(
+  { state: () => ({ button: Button.local({ id: "route-retry" }) }) },
+  ({ again }: { readonly again: () => void }, _, ui) => {
+    const { button } = ui.state.value
+    return button.render({}, () =>
+      Button.Root(ui, button, { attrs: { class: "retry-button", on: { click: () => again() } } }, "Retry"),
+    )
+  },
+)
+
+export function errorScreen(ui: Page.TemplateUI, title: string, message: string, retry: Option.Option<() => void>) {
+  const { el, option } = ui
   return el(
     "section",
     {},
@@ -41,9 +49,7 @@ export function errorScreen(
       { class: "route-error" },
       heading(el, title),
       el("p", { class: "view-description" }, message),
-      option(retry, (again) =>
-        el("button", { class: "retry-button", type: "button", on: { click: () => again() } }, "Retry"),
-      ),
+      option(retry, (again) => RetryButton(ui, { again })),
     ),
   )
 }

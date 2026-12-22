@@ -7,6 +7,13 @@ const catalogPath = /^\/(?:$|(?:collections|categories)\/|(?:stickers|search)$)/
 const catalogBefore = (urlAt: (delta: number) => Option.Option<URL>) =>
   Option.filter(urlAt(-1), (url) => catalogPath.test(url.pathname))
 
+/** Closes the product: Back to the catalog the reader came from, or to the home in its place. */
+export const closeProduct = (nav: Navigator["Service"]) =>
+  Option.match(catalogBefore(nav.urlAt), {
+    onSome: () => nav.back,
+    onNone: () => nav.go("/", { history: "replace" }),
+  })
+
 export interface CloseProductLinkProps {
   readonly class?: string
   readonly tabindex?: number
@@ -46,10 +53,7 @@ export const CloseProductLink = Page.component(
             )
               return
             event.preventDefault()
-            return Option.match(catalogBefore(nav.urlAt), {
-              onSome: () => nav.back,
-              onNone: () => nav.go("/", { history: "replace" }),
-            })
+            return closeProduct(nav)
           },
         },
       },

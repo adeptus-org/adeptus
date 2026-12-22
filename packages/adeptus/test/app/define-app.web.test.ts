@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Effect, Schema } from "effect"
+import { Context, Effect, Layer, Schema, SubscriptionRef } from "effect"
 import { expect, it } from "@effect/vitest"
 import { FormAction, InvalidTree, Query, Route } from "../../src"
 import * as Navigation from "../../src/navigation"
@@ -262,3 +262,51 @@ it("prefers page screens for a failed SSR query and an immediate navigation, fal
     document.body.replaceChildren()
   }
 })
+
+it.live("draws <html> from a service the head of a page or layout follows, on the server and the browser", () =>
+  Effect.gen(function* () {
+    class Theme extends Context.Service<Theme, SubscriptionRef.SubscriptionRef<string>>()("test/define/Theme") {}
+    const Toggle = Page.component({ uses: { theme: Theme } }, (_: {}, { theme }, ui) =>
+      ui.el("i", { on: { click: () => SubscriptionRef.set(theme, "dark") } }),
+    )
+    const home = Page.define({
+      path: "/",
+      head: {
+        uses: { theme: Theme },
+        follows: ({ theme }) => ({ mode: theme }),
+        compute: (page, _services, { mode }) => ({ title: page._tag + " " + mode }),
+      },
+      view: (_, ui) => Toggle(ui, {}),
+    })
+    const site = App.layout({
+      path: "/",
+      provides: Layer.effect(Theme, SubscriptionRef.make("light")),
+      head: {
+        uses: { theme: Theme },
+        follows: ({ theme }) => ({ mode: theme }),
+        compute: (_page, _services, { mode }) => ({ htmlAttributes: { "data-theme": mode } }),
+      },
+      view: (_, ui) => ui.outlet(),
+      pages: [home],
+    })
+    const app = App.define({ pages: [site] })
+    const url = "https://example.org/"
+    const response = yield* Effect.provide(served(ServerRouter.handler(app, {}), shell)(new Request(url)), headless)
+    const html = yield* Effect.promise(() => response.text())
+    expect(html).toContain('<html data-theme="light">')
+    expect(html).toContain("<title>Ready light</title>")
+
+    const root = document.createElement("main")
+    document.body.append(root)
+    yield* Effect.addFinalizer(() => Effect.sync(() => root.remove()))
+    yield* Effect.acquireRelease(
+      Effect.promise(() => start(app, { root, navigation: Navigation.layerMemory(url) })),
+      (running) => Effect.promise(() => running.dispose()),
+    )
+    const theme = () => document.documentElement.dataset.theme
+    yield* Effect.promise(() => expect.poll(theme).toBe("light"))
+    root.querySelector("i")?.click()
+    yield* Effect.promise(() => expect.poll(theme).toBe("dark"))
+    expect(document.title).toBe("Ready dark")
+  }),
+)

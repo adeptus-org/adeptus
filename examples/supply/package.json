@@ -7,6 +7,7 @@
     "build": "vp build",
     "start": "node dist/server/start.mjs",
     "sync": "adeptus sync",
+    "lint": "vp lint src",
     "typecheck": "npm run sync && tsc --noEmit && tsc -p cloud/api/tsconfig.json",
     "test": "node --test ./test/*.test.mjs",
     "test:live": "node --test cloud/live.test.mjs",
@@ -15,15 +16,16 @@
     "build:worker": "vp build --mode cloudflare"
   },
   "dependencies": {
-    "@adeptus/core": "0.6.0",
+    "@adeptus/core": "0.7.0",
+    "@adeptus/ui": "0.7.0",
     "effect": "4.2.1"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "2.0.0-rc.10",
-    "@cloudflare/workers-types": "5.20261207.1",
+    "@cloudflare/vite-plugin": "2.2.0",
+    "@cloudflare/workers-types": "5.20261217.1",
     "@types/node": "^24.12.0",
-    "cf": "1.0.0-rc.9",
-    "playwright": "1.63.0",
+    "cf": "1.2.0",
+    "playwright": "1.66.1",
     "typescript": "~7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
     "vite-plus": "1.9.0"

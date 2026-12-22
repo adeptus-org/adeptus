@@ -34,8 +34,7 @@
 .sy-product a:focus-visible,
 .sy-product button:focus-visible,
 .sy-cart :is(a, button):focus-visible,
-.sy-info :is(a, summary):focus-visible,
-.sy-product summary:focus-visible {
+.sy-info :is(a, button):focus-visible {
   outline: 2px solid var(--sy-ink);
   outline-offset: 3px;
 }
@@ -331,11 +330,13 @@
   height: min(85svh, 800px);
   max-height: 95svh;
 }
-.sy-lightbox[open] {
+.sy-lightbox {
   display: grid;
   place-items: center;
 }
-.sy-lightbox::backdrop {
+.sy-lightbox-backdrop {
+  position: fixed;
+  inset: 0;
   background: rgb(10 22 32 / 76%);
 }
 .sy-lightbox img {
@@ -496,6 +497,42 @@
 .sy-gift-fields textarea {
   resize: vertical;
 }
+.sy-date-field {
+  display: grid;
+  gap: 4px;
+  margin-top: 5px;
+  font-size: 13px;
+  font-weight: 570;
+}
+.sy-date-input {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--sy-ink);
+  background: var(--sy-paper);
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+.sy-date-input:focus-within {
+  outline: 3px solid #ff7739;
+  outline-offset: 3px;
+}
+.sy-gift-fields .sy-date-input input {
+  display: inline-block;
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+.sy-gift-fields .sy-date-input input:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--sy-accent) 22%, transparent);
+}
 .sy-gift-fields small {
   font: 10px/1.5 var(--sy-mono);
   color: var(--sy-muted);
@@ -512,25 +549,25 @@
 .sy-fold {
   border-top: 1px solid var(--sy-line);
 }
-.sy-fold summary {
+.sy-fold .sy-fold-summary {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+  width: 100%;
   cursor: pointer;
   padding: 15px 0;
   font-weight: 570;
   font-size: 14px;
-  list-style: none;
+  text-align: start;
+  background: none;
+  border: 0;
 }
-.sy-fold summary::-webkit-details-marker {
-  display: none;
-}
-.sy-fold summary::after {
+.sy-fold .sy-fold-summary::after {
   content: "+";
   font: 18px var(--sy-mono);
 }
-.sy-fold[open] summary::after {
+.sy-fold-summary[aria-expanded="true"]::after {
   content: "−";
 }
 .sy-fold-content {
@@ -771,15 +808,16 @@
   position: absolute;
   inset: 0;
 }
+/* The dialog content sits in the top layer: placed where the section's padding put it. */
 .sy-info-sheet {
-  position: relative;
-  inset: auto;
+  position: fixed;
+  inset: calc(var(--supply-header-height) + 16px) 16px auto auto;
   margin: 0;
   border: 1px solid var(--sy-line);
   border-radius: 4px;
   color: var(--sy-ink);
-  max-height: 100%;
-  width: min(570px, 100%);
+  max-height: calc(100dvh - var(--supply-header-height) - 32px);
+  width: min(570px, calc(100vw - 32px));
   background: var(--sy-paper);
   box-shadow: -2px 0 15px rgb(12 30 40 / 9%);
   padding: clamp(24px, 4vw, 50px);
@@ -890,7 +928,9 @@
     padding: 8px;
   }
   .sy-info-sheet {
-    width: min(100%, 490px);
+    inset: calc(var(--supply-header-height) + 8px) 8px auto auto;
+    max-height: calc(100dvh - var(--supply-header-height) - 16px);
+    width: min(calc(100vw - 16px), 490px);
   }
 }
 @keyframes sy-product-arrive {

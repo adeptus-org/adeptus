@@ -3,6 +3,7 @@ import type { Feature } from "@ui-sdk/core/renderer"
 import {
   attrs as partAttrs,
   commit as commitPart,
+  directNames,
   handlers as partHandlers,
   partState,
   present as isPresent,
@@ -20,6 +21,7 @@ import type {
   TemplateElement,
   TemplateNode,
 } from "@adeptus/core/renderer/template"
+import { redrawOf } from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
 import { slotSchema } from "./callbacks"
 import { activation, drawn, handoff, type PrimitiveParts, runs, waits } from "./handle"
@@ -142,14 +144,29 @@ const mergeHandlers = <E extends HTMLElement>(part: Part, userOn: ElementEvents<
   return merged
 }
 
+/**
+ * An author's `aria-label` names a part over a label the control makes, as in the SDK, which
+ * knows the ids it made by a prefix that this package's fixed ids do not have. The SDK writes
+ * `aria-labelledby` straight on some parts once their label mounts, unless one is there: those
+ * refer to themselves, which reads their own `aria-label`.
+ */
+const namedByAuthor = (id: string, part: Part, core: Attrs, user: Attributes<never, unknown>): Attrs => {
+  const reference = core["aria-labelledby"]
+  const label = user["aria-label"]
+  const made = typeof reference === "string" && reference.split(/\s+/).every((one) => one.startsWith(`${id}-`))
+  if (!made || typeof label !== "string" || label.trim() === "") return core
+  const own = typeof user.id === "string" ? user.id : core.id
+  return { ...core, "aria-labelledby": directNames(part)?.includes("aria-labelledby") ? own : undefined }
+}
+
 const mergeAttributes = <E extends HTMLElement, CN>(
-  { part, props, commit, active }: ReturnType<typeof resolve>,
+  { id, part, props, commit, active }: ReturnType<typeof resolve>,
   userAttrs: Attributes<E, CN> = {},
 ): Attributes<E, CN> => {
   takeOwnId(part, typeof userAttrs.id === "string" ? userAttrs.id : undefined)
 
   const rawCore: Attrs = yieldToAuthor(
-    partAttrs(part, props),
+    namedByAuthor(id, part, partAttrs(part, props), userAttrs),
     (name) => userAttrs[name] !== undefined,
     (name) => userAttrs[name],
   )
@@ -216,12 +233,18 @@ const resolve = (handle: PrimitiveParts<Primitive>, slot: string, schema: unknow
       publish()
     })
   const active = handle[activation]
-  return { part, props, present: isPresent(part, props), commit, active }
+  return { id: handle.instance.id, part, props, present: isPresent(part, props), commit, active }
 }
 
 // Drawing a part, unlike reading it, tells the control it was drawn again.
-const drawPart = (handle: PrimitiveParts<Primitive>, slot: string, schema: unknown, slotProps: unknown) => {
-  handle[drawn]()
+const drawPart = (
+  ui: Page.TemplateUI,
+  handle: PrimitiveParts<Primitive>,
+  slot: string,
+  schema: unknown,
+  slotProps: unknown,
+) => {
+  handle[drawn](ui[redrawOf])
   return resolve(handle, slot, schema, slotProps)
 }
 
@@ -246,6 +269,7 @@ interface SlotDrawing<R> {
  * A part of a slot an SDK feature adds registers the feature first.
  */
 const drawSlot = <R extends TemplateNode<unknown, unknown>>(
+  ui: Page.TemplateUI,
   handle: PrimitiveParts<Primitive>,
   slot: string,
   plan: SlotPlan,
@@ -261,12 +285,13 @@ const drawSlot = <R extends TemplateNode<unknown, unknown>>(
   const waiting: Heir = {
     owner,
     needs,
-    redraw: (more, settles) => drawSlot(handle, slot, plan, given, { ...inherited, ...more }, last || settles, drawing),
+    redraw: (more, settles) =>
+      drawSlot(ui, handle, slot, plan, given, { ...inherited, ...more }, last || settles, drawing),
   }
   if (needs.some((need) => need._tag === "Slot") && handle[waits]()) return awaiting(drawing.pending(), waiting)
   const giver = { owner, control: handle.primitive.name, slot, props }
   const pass: Pass = plan.gives ? (children) => passDown(giver, children) : (children) => children
-  const node = drawing.draw(drawPart(handle, slot, plan.schema, props), pass)
+  const node = drawing.draw(drawPart(ui, handle, slot, plan.schema, props), pass)
   return needs.length === 0 ? node : awaiting(node, waiting)
 }
 
@@ -329,7 +354,7 @@ export const partEl = <
   config: PartConfig<P, NoInfer<S>, T, CN>,
   ...children: C
 ): TemplateElement<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>> => {
-  return drawSlot(handle, slot, planOf(handle.primitive.slots, slot, undefined), config.slotProps, {}, false, {
+  return drawSlot(ui, handle, slot, planOf(handle.primitive.slots, slot, undefined), config.slotProps, {}, false, {
     draw: (slotPart, pass) => ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...pass(children)),
     pending: () => ui.el(config.tag, {}),
   })
@@ -367,7 +392,7 @@ export const whenPart = <
   config: PartConfig<P, NoInfer<S>, T, CN>,
   ...children: C
 ): TemplateNode<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>> => {
-  return drawSlot(handle, slot, planOf(handle.primitive.slots, slot, undefined), config.slotProps, {}, false, {
+  return drawSlot(ui, handle, slot, planOf(handle.primitive.slots, slot, undefined), config.slotProps, {}, false, {
     draw: (slotPart, pass) =>
       ui.when(slotPart.present, () => ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...pass(children))),
     pending: () => ui.when(false, () => ui.el(config.tag, {})),
@@ -568,7 +593,7 @@ export function createParts<P extends Primitive, const S extends Readonly<Record
     ) => {
       const tag = alternates.find((alternate) => alternate === options?.as) ?? fixed
       const attrs = defaultAttrs ? { ...defaultAttrs, ...options?.attrs } : options?.attrs
-      return drawSlot(handle, slotName, plan, options?.slotProps, {}, false, {
+      return drawSlot(ui, handle, slotName, plan, options?.slotProps, {}, false, {
         draw: (slotPart, pass) => {
           const draw = () =>
             unlinked === undefined

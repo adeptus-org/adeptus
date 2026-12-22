@@ -45,6 +45,10 @@ async function exercise(engine, address) {
       await settled()
     }
     const policy = (id) => click("policy", id)
+    const select = async (name, option) => {
+      await lab.getByRole("combobox", { name }).click()
+      await page.getByRole("option", { name: option, exact: true }).click()
+    }
     const action = (id) => click("cache-action", id)
     let total = 0
     const query = async (mode = "once") => {
@@ -121,10 +125,10 @@ async function exercise(engine, address) {
     await action("publish")
     await query()
     assert.equal(await value("version"), "v1")
-    await lab.getByLabel("Request mode").selectOption("reload")
+    await select("Request mode", "reload")
     await query()
     assert.equal(await value("version"), "v2")
-    await lab.getByLabel("Request mode").selectOption("default")
+    await select("Request mode", "default")
     await policy("vary")
     await query()
     await lab.getByRole("button", { name: "ES", exact: true }).click()
@@ -153,11 +157,11 @@ async function exercise(engine, address) {
     await query("twice")
     assert.equal(await outcome(), "HIT")
     await verify("proxy", [[200, null, "reused"]])
-    await lab.getByLabel("Request mode").selectOption("min-fresh=30")
+    await select("Request mode", "min-fresh=30")
     await policy("public")
     await query("twice")
     assert.equal(await outcome(), "REVALIDATED")
-    await lab.getByLabel("Request mode").selectOption("default")
+    await select("Request mode", "default")
     await policy("vary")
     await query()
     await lab.getByRole("button", { name: "ES", exact: true }).click()
@@ -179,7 +183,7 @@ async function exercise(engine, address) {
     await verify("proxy", [[200, 503, "reused"]])
     await action("recover")
     await page.setViewportSize({ width: 375, height: 812 })
-    await lab.getByRole("combobox", { name: "Response policy" }).selectOption("no-cache")
+    await select("Response policy", "No-cache")
     await query("twice")
     assert.equal(await outcome(), "REVALIDATED")
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))

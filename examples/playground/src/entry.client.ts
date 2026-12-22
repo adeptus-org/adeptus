@@ -1,10 +1,11 @@
-import { Effect, Fiber, Layer } from "effect"
-import { WebRouter } from "@adeptus/core/web"
+import { Context, Effect, Fiber, Layer, Option } from "effect"
+import { Page, WebRouter } from "@adeptus/core/web"
 import { Devtools } from "@adeptus/devtools"
 import { app } from "./app/app"
 import { ClientServices } from "./app/services"
 import { SignedIn, userFromCookie } from "./app/session"
-import { dom } from "./app/ui/dom"
+import { draw } from "./app/ui/standalone"
+import { heading } from "./app/ui/template"
 import { HoldAlice, NextScenario } from "./playground/api.fake"
 import { cache, navigationMode, panel } from "./playground/panel"
 
@@ -38,12 +39,20 @@ const AppLive = WebRouter.layer(app, {
   Layer.provideMerge(WebRouter.platform({ cache, navigationMode })),
 )
 
-// The page's own building blocks, for what is drawn outside the router.
-const { element, heading } = dom(document)
+// What a start that failed shows in place of the router's outlet.
+const startupError = (title: string, message: string) =>
+  Page.screen((_, { el }) => el("div", {}, heading(el, title), el("p", { class: "view-description" }, message)))
 
 function showStartupError(title: string, message: string) {
   const show = () =>
-    document.querySelector("#view")?.replaceChildren(heading(title), element("p", "view-description", message))
+    document.querySelector("#view")?.replaceChildren(
+      draw(startupError(title, message), {
+        document,
+        services: Context.empty(),
+        run: (effect) => void Effect.runFork(effect),
+        signal: new AbortController().signal,
+      }),
+    )
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", show, { once: true })
   else show()
 }
@@ -51,7 +60,7 @@ function showStartupError(title: string, message: string) {
 // Every failure of the start is typed in E: the browser has no Navigation API, the
 // pages are not one per route, or #view is not there.
 const rootFiber = Effect.runFork(
-  panel({ firstUser }).pipe(
+  panel(() => Option.fromNullishOr(document.querySelector("#panel"))).pipe(
     Effect.provide(AppLive),
     Effect.scoped,
     Effect.catchTags({

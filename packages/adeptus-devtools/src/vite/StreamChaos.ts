@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto"
 import type { IncomingMessage, ServerResponse } from "node:http"
-import { Match } from "effect"
+import { Clock, Effect, Match } from "effect"
 import { refusal } from "./LocalAccess"
 
 const matches = (pattern: string, path: string) => {
@@ -13,6 +14,7 @@ const matches = (pattern: string, path: string) => {
 }
 
 export interface Rule {
+  readonly id: string
   readonly match: string
   readonly hold: boolean
   readonly delay: number
@@ -25,14 +27,14 @@ export const streamChaos = (id: string) => {
   const rules = new Map<string, Rule>()
   const active = new Map<ServerResponse, { path: string; key: string }>()
   const retries = new Map<string, number>()
-  const held = new Set<() => void>()
+  const held = new Map<() => void, { id: string; match: string; ruleId: string; startedAt: number }>()
   const delayed = new Set<() => void>()
   const clear = () => {
     rules.clear()
     retries.clear()
   }
   const release = () => {
-    for (const resume of held) resume()
+    for (const resume of held.keys()) resume()
   }
   const drop = (pattern: string, status: number | undefined) => {
     let dropped = 0
@@ -69,8 +71,8 @@ export const streamChaos = (id: string) => {
       active.delete(response)
     })
     return Match.value(rule).pipe(
-      Match.when({ hold: true }, () => {
-        held.add(resume)
+      Match.when({ hold: true }, ({ id, match }) => {
+        held.set(resume, { id: randomUUID(), match, ruleId: id, startedAt: Effect.runSync(Clock.currentTimeMillis) })
       }),
       Match.when({ delay: (ms: number) => ms > 0 }, ({ delay }) => {
         delayed.add(resume)
@@ -85,6 +87,19 @@ export const streamChaos = (id: string) => {
     drop,
     clear,
     release,
+    // Report the supplied pattern, never the resolved path or retry token.
+    snapshot: () => ({
+      rules: Array.from(rules.values(), ({ id, match, delay, fail, hold }) => ({
+        id,
+        match,
+        target: "sse",
+        enabled: true,
+        ...(delay && { delayMillis: delay }),
+        ...(fail && { fail: "HTTP 502" }),
+        ...(hold && { hold }),
+      })),
+      held: Array.from(held.values(), (call) => ({ ...call, target: "sse" })),
+    }),
     set: (rule: Rule) => {
       rules.set(rule.match, rule)
     },

@@ -16,6 +16,7 @@ const entry = {
   worker: "src/worker/index.ts",
   vite: "src/vite/index.ts",
   testing: "src/testing/index.ts",
+  lint: "src/lint/index.ts",
   internal: "src/internal.ts",
   adeptus: "src/vite/Cli.ts",
 }

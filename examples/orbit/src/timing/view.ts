@@ -1,5 +1,6 @@
 import { Boolean as Bool, Match } from "effect"
 import { Page } from "@adeptus/core/web"
+import { Collapsible } from "@adeptus/ui/collapsible"
 import { Sensor } from "./model"
 import { type Sample, empty, timeRegions } from "./browser"
 import { icon } from "../graphics"
@@ -88,6 +89,47 @@ const summary = (sample: Sample) => {
     ),
   )
 }
+
+const TimingHelp = Page.component(
+  { name: "TimingHelp", state: () => ({ open: false, help: Collapsible.local({ id: "timing-help" }) }) },
+  ({ rows }: { rows: ReadonlyArray<ReturnType<typeof readsOf>> }, _, ui) => {
+    const { open, help } = ui.state.value
+    return help.render({ open, onOpenChange: (next) => ui.state.update((state) => ({ ...state, open: next })) }, () =>
+      Collapsible.Root(
+        ui,
+        help,
+        { attrs: { class: "measurement-help" } },
+        Collapsible.Trigger(ui, help, {}, "How timing works"),
+        Collapsible.Panel(
+          ui,
+          help,
+          {},
+          ui.el(
+            "p",
+            {},
+            "The Reads column counts completed SSR runs and HTTP requests for this key, including revalidations while the view stays open. Browser timing starts with the document or an in-app navigation. The server uses a separate clock that starts when rendering begins. The bars align the two clocks approximately.",
+          ),
+          ui.el(
+            "p",
+            {},
+            "Patch marks when the HTML fragment was detected. DOM marks when the result or error first appeared in the document. It doesn’t measure paint. A second request may follow. A dash means the event wasn’t observed.",
+          ),
+          ...rows.map((r) =>
+            ui.el(
+              "p",
+              {},
+              r.sensor,
+              " · SSR ",
+              r.ssr.map((x) => ms(x.start) + " → " + ms(x.end)).join(", ") || "—",
+              " · HTTP ",
+              r.http.map((x) => ms(x.start) + " → " + ms(x.end)).join(", ") || "—",
+            ),
+          ),
+        ),
+      ),
+    )
+  },
+)
 
 export const Waterfall = Page.component({ name: "StreamTiming", state: empty }, ({ run }: { run: string }, _, ui) => {
   const sample = ui.state.value
@@ -179,31 +221,6 @@ export const Waterfall = Page.component({ name: "StreamTiming", state: empty }, 
       icon(ui, repeated ? "warn" : "clock", 16),
       ui.el("p", {}, summary(sample)),
     ),
-    ui.el(
-      "details",
-      { class: "measurement-help" },
-      ui.el("summary", {}, "How timing works"),
-      ui.el(
-        "p",
-        {},
-        "The Reads column counts completed SSR runs and HTTP requests for this key, including revalidations while the view stays open. Browser timing starts with the document or an in-app navigation. The server uses a separate clock that starts when rendering begins. The bars align the two clocks approximately.",
-      ),
-      ui.el(
-        "p",
-        {},
-        "Patch marks when the HTML fragment was detected. DOM marks when the result or error first appeared in the document. It doesn’t measure paint. A second request may follow. A dash means the event wasn’t observed.",
-      ),
-      ...rows.map((r) =>
-        ui.el(
-          "p",
-          {},
-          r.sensor,
-          " · SSR ",
-          r.ssr.map((x) => ms(x.start) + " → " + ms(x.end)).join(", ") || "—",
-          " · HTTP ",
-          r.http.map((x) => ms(x.start) + " → " + ms(x.end)).join(", ") || "—",
-        ),
-      ),
-    ),
+    TimingHelp(ui, { rows }),
   )
 })

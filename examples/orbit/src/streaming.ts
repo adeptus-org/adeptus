@@ -1,7 +1,9 @@
 import { Page } from "@adeptus/core/web"
+import { Collapsible } from "@adeptus/ui/collapsible"
 import { type Packet, type Scenario } from "./data"
 import { icon, type Icon, utc } from "./graphics"
 import { Waterfall } from "./timing/view"
+import { markArrival } from "./timing/browser"
 import { delays, spectrumPolicy } from "./timing/delays"
 import timingSource from "./timing/delays.ts?raw"
 import resourceSource from "./timing/resources.ts?raw"
@@ -34,7 +36,37 @@ const hints = {
   fault: "Temperature fails. Check that the other regions resolve independently.",
 } satisfies Record<Scenario, string>
 
-const packet = (ui: Page.TemplateUI, sensor: Sensor, name: string, symbol: Icon, policy: string, info: string) => {
+// Declare each source panel once with its own stable control id.
+const sourcePanel = (id: string) =>
+  Page.component(
+    { name: "SourcePanel", state: () => ({ open: false, panel: Collapsible.local({ id }) }) },
+    (props: { title: string; file: string; code: string }, _, ui) => {
+      const { open, panel } = ui.state.value
+      return panel.render(
+        { open, onOpenChange: (next) => ui.state.update((state) => ({ ...state, open: next })) },
+        () =>
+          Collapsible.Root(
+            ui,
+            panel,
+            { attrs: { class: "card timing-source" } },
+            Collapsible.Trigger(ui, panel, {}, props.title, ui.el("code", {}, props.file)),
+            Collapsible.Panel(ui, panel, {}, ui.el("pre", { tabindex: 0 }, ui.el("code", {}, props.code))),
+          ),
+      )
+    },
+  )
+const ResourceSource = sourcePanel("resource-source")
+const TimingSource = sourcePanel("timing-source")
+
+const packet = (
+  ui: Page.TemplateUI,
+  run: string,
+  sensor: Sensor,
+  name: string,
+  symbol: Icon,
+  policy: string,
+  info: string,
+) => {
   const head = () => ui.el("h2", {}, icon(ui, symbol, 20), name)
   const tail = () => ui.el("div", { class: "packet-policy" }, ui.el("code", {}, policy), ui.el("p", {}, info))
   return {
@@ -49,7 +81,7 @@ const packet = (ui: Page.TemplateUI, sensor: Sensor, name: string, symbol: Icon,
     ready: (p: Packet) =>
       ui.el(
         "section",
-        { class: "card packet", "data-sensor": sensor, "data-packet": "ready" },
+        { class: "card packet", "data-sensor": sensor, "data-packet": "ready", ref: markArrival({ run, sensor }) },
         head(),
         ui.el("strong", {}, p.reading),
         ui.el("div", { class: "arrived" }, icon(ui, "tick", 15), "Sensor ", p.elapsed, " ms · ", utc(p.at), " UTC"),
@@ -58,7 +90,12 @@ const packet = (ui: Page.TemplateUI, sensor: Sensor, name: string, symbol: Icon,
     error: () =>
       ui.el(
         "section",
-        { class: "card packet error", "data-sensor": sensor, "data-packet": "error" },
+        {
+          class: "card packet error",
+          "data-sensor": sensor,
+          "data-packet": "error",
+          ref: markArrival({ run, sensor }),
+        },
         head(),
         ui.el("strong", {}, "No data"),
         ui.el("div", { role: "alert" }, icon(ui, "warn", 16), "Sensor failure"),
@@ -70,6 +107,7 @@ const packet = (ui: Page.TemplateUI, sensor: Sensor, name: string, symbol: Icon,
 export const streamingView = Page.template(streaming, (page, ui) => {
   const mode = page.search.mode ?? "normal"
   const run = page.search.run ?? "1"
+  const key = mode + "-" + run
   const href = (scenario: Scenario, n: string) => page.href(streaming, { search: { mode: scenario, run: n } })
   const next = String((Number(run) % 99999999) + 1)
   const [inclination, temp, frequency] = delays(mode, run)
@@ -112,30 +150,24 @@ export const streamingView = Page.template(streaming, (page, ui) => {
       { class: "packet-row" },
       ui.stream(
         page.resources.attitude,
-        packet(ui, "attitude", "Inclination", "globe", "staleTime · 60 s", inclination + " ms simulated"),
+        packet(ui, key, "attitude", "Inclination", "globe", "staleTime · 60 s", inclination + " ms simulated"),
       ),
       ui.stream(
         page.resources.thermal,
-        packet(ui, "thermal", "Temperature", "waves", "max-age=8, must-revalidate", temp + " ms simulated"),
+        packet(ui, key, "thermal", "Temperature", "waves", "max-age=8, must-revalidate", temp + " ms simulated"),
       ),
       ui.stream(
         page.resources.spectrum,
-        packet(ui, "spectrum", "Frequency", "signal", policy, frequency + " ms simulated"),
+        packet(ui, key, "spectrum", "Frequency", "signal", policy, frequency + " ms simulated"),
       ),
     ),
-    Waterfall(ui, { key: mode + "-" + run, run: mode + "-" + run }),
-    ui.el(
-      "details",
-      { class: "card timing-source" },
-      ui.el("summary", {}, "View resource delivery code", ui.el("code", {}, "timing/resources.ts")),
-      ui.el("pre", { tabindex: 0 }, ui.el("code", {}, resourceSource.trim())),
-    ),
-    ui.el(
-      "details",
-      { class: "card timing-source" },
-      ui.el("summary", {}, "View timing and cache code", ui.el("code", {}, "timing/delays.ts")),
-      ui.el("pre", { tabindex: 0 }, ui.el("code", {}, timingSource.trim())),
-    ),
+    Waterfall(ui, { key, run: key }),
+    ResourceSource(ui, {
+      title: "View resource delivery code",
+      file: "timing/resources.ts",
+      code: resourceSource.trim(),
+    }),
+    TimingSource(ui, { title: "View timing and cache code", file: "timing/delays.ts", code: timingSource.trim() }),
     ui.el(
       "div",
       { class: "stream-guide" },

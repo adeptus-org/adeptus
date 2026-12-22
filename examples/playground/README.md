@@ -35,4 +35,4 @@ The `adeptus-playground` Worker renders pages on the server and gives each brows
 
 To deploy your own copy, choose a unique Worker name in [cloudflare.config.ts](cloudflare.config.ts). Run `npm run deploy` from `examples/playground` with the Cloudflare CLI authenticated.
 
-To deploy from a package tarball, run `npm run deploy:demo -- playground ./path/to/adeptus-core-0.6.0.tgz` at the workspace root. This installs the tarball in an isolated project, builds the client and Worker with Vite+ and deploys the Worker and assets together.
+To deploy from a package tarball, run `npm run deploy:demo -- playground ./path/to/adeptus-core-0.7.0.tgz` at the workspace root. This installs the tarball in an isolated project, builds the client and Worker with Vite+ and deploys the Worker and assets together.

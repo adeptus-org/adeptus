@@ -19,90 +19,9 @@
         <main id="view" tabindex="-1"><!--router-view--></main>
       </div>
 
-      <!-- The demo's controls. Fixed beside the page: what they say changes as
-           navigations run, and none of it moves the page. -->
-      <aside class="sidebar" aria-label="Playground controls">
-        <section class="side-block">
-          <h2 class="side-title">Router state</h2>
-          <dl class="status">
-            <div>
-              <dt>URL</dt>
-              <dd id="current-path"></dd>
-            </div>
-            <div>
-              <dt>Commit</dt>
-              <dd id="mode"></dd>
-            </div>
-            <div>
-              <dt>Data</dt>
-              <dd id="source"></dd>
-            </div>
-            <div>
-              <dt>Status</dt>
-              <dd id="pending"></dd>
-            </div>
-          </dl>
-        </section>
-
-        <fieldset class="side-block" id="session-panel">
-          <legend class="side-title">Session</legend>
-          <label><input type="radio" name="user" value="alice" /> Alice</label>
-          <label><input type="radio" name="user" value="bob" /> Bob</label>
-          <label><input type="checkbox" id="hold-alice" /> Hold Alice’s inbox response</label>
-          <p class="side-note">
-            Switch users to clear the previous session’s data. The router ignores any responses that arrive after the
-            switch.
-          </p>
-        </fieldset>
-
-        <fieldset class="side-block" id="commit-panel">
-          <legend class="side-title">Commit mode</legend>
-          <label><input type="radio" name="commit" value="auto" /> Automatic</label>
-          <label><input type="radio" name="commit" value="native" /> Native (<code>precommitHandler</code>)</label>
-          <label><input type="radio" name="commit" value="emulated" /> Emulated</label>
-          <p class="side-note" id="mode-explained"></p>
-        </fieldset>
-
-        <fieldset class="side-block" id="storage-panel">
-          <legend class="side-title">Cache storage</legend>
-          <label><input type="radio" name="storage" value="none" /> No cache (router default)</label>
-          <label><input type="radio" name="storage" value="memory" /> Memory only</label>
-          <label><input type="radio" name="storage" value="session" /> sessionStorage (this tab)</label>
-          <label><input type="radio" name="storage" value="local" /> localStorage (all tabs)</label>
-          <p class="side-note">
-            Pass a layer from <code>@adeptus/core/cache</code> to <code>WebRouter.platform({ cache })</code>. Choose
-            <code>Cache.memory</code>, <code>Cache.sessionStorage</code> or <code>Cache.localStorage</code>.
-          </p>
-          <div class="side-buttons"><button type="button" id="clear-storage">Clear storage and reload</button></div>
-        </fieldset>
-
-        <fieldset class="side-block">
-          <legend class="side-title">Next server request</legend>
-          <label><input type="radio" name="scenario" value="success" checked /> Succeed</label>
-          <label><input type="radio" name="scenario" value="origin" /> Show an error on the link</label>
-          <label
-            ><input type="radio" name="scenario" value="destination" /> Show an error on the destination page</label
-          >
-          <label><input type="radio" name="scenario" value="action" /> Fail the next action</label>
-        </fieldset>
-
-        <fieldset class="side-block">
-          <legend class="side-title">Other ways to navigate</legend>
-          <p class="side-note">Each of these triggers a <code>navigate</code> event.</p>
-          <div class="side-buttons">
-            <button type="button" id="via-navigation">navigation.navigate(Orbit)</button>
-            <button type="button" id="via-location">location.href = Prism</button>
-            <button type="button" id="via-router">router.navigate(Atlas)</button>
-            <button type="button" id="via-back">Back</button>
-            <button type="button" id="via-reload">Reload data</button>
-            <button type="button" id="invalidate-projects">ProjectById.invalidateAll</button>
-          </div>
-          <p class="side-note">
-            The panel invalidates project data in the same <code>Store</code> the router reads from.
-          </p>
-          <p class="side-note result" id="navigate-result"></p>
-        </fieldset>
-      </aside>
+      <!-- The demo's controls (src/playground/panel.ts draws them). Fixed beside the
+           page: what they say changes as navigations run, and none of it moves the page. -->
+      <aside class="sidebar" id="panel" aria-label="Playground controls"></aside>
     </div>
     <!-- async: under npm run dev:ssr the page's response stays open while its
          resources arrive; the app starts as soon as its code is here, not when the

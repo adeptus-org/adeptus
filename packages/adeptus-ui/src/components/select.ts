@@ -60,6 +60,35 @@ const selectParts = createParts(select, {
   "value-icon": { tag: "span", feature: selectItemIcons },
 })
 
+const Label: typeof selectParts.Label = (ui, handle, options, ...children) => {
+  const attrs = options?.attrs
+  return selectParts.Label(
+    ui,
+    handle,
+    {
+      ...options,
+      attrs: {
+        for: `${handle.instance.id}-trigger`,
+        ...attrs,
+        on: {
+          ...attrs?.on,
+          click: (event) => {
+            const result = attrs?.on?.click?.(event)
+            // Keep the SDK's focus-only label press. A browser-forwarded click
+            // would also toggle the trigger and open the list.
+            if (!event.defaultPrevented) {
+              event.preventDefault()
+              handle.instance.api.focus()
+            }
+            return result
+          },
+        },
+      },
+    },
+    ...children,
+  )
+}
+
 /**
  * The options of `Select.Value`: the text shown while nothing is selected, and the
  * element's attributes.
@@ -160,6 +189,7 @@ export const Select = {
    */
   local: (options: PrimitiveInit<SelectOptions>) => localPrimitive(select, options),
   ...selectParts,
+  Label,
   // Parts newer than the control. The API reference describes each from its slot.
   /** @since 0.2.0 */
   Arrow: selectParts.Arrow,

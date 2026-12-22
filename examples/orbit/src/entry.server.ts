@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Option } from "effect"
 import { Session } from "@adeptus/core"
 import * as Cache from "@adeptus/core/cache"
 import * as Templates from "@adeptus/core/renderer/template"
@@ -40,9 +40,17 @@ export function render(request: Request, template: string) {
         scriptNonce: import.meta.env.PROD,
         requestLayer: () => reads.pipe(Layer.provide(trace.layer)),
       })
-      return yield* run(request).pipe(
+      const response = yield* run(request).pipe(
         Effect.provide(Layer.mergeAll(Session.anonymous, DocumentShell.layer(trace.template), Templates.layer)),
       )
+      return Option.match(trace.timing, {
+        onNone: () => response,
+        onSome: (timing) => {
+          const headers = new Headers(response.headers)
+          headers.append("server-timing", timing)
+          return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+        },
+      })
     }),
   )
 }

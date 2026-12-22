@@ -17,12 +17,13 @@ export const Recording = /*#__PURE__*/ Schema.Struct({
 })
 export type Recording = typeof Recording.Type
 
-/** What the reader did, in order, at the time it did it.
+/** Reader actions and external invalidations in recorded order.
  *
  * @since 0.1.0
  * @category Testing
  */
 export type Input =
+  | { readonly _tag: "Invalidate"; readonly at: number; readonly keys: ReadonlyArray<string> }
   | { readonly _tag: "Navigate"; readonly at: number; readonly href: string; readonly history: "push" | "replace" }
   | { readonly _tag: "Reload"; readonly at: number; readonly href: string }
   | { readonly _tag: "Traverse"; readonly at: number; readonly href: string }
@@ -40,11 +41,22 @@ export type Input =
  * @since 0.1.0
  * @category Testing
  */
-export const inputsOf = (recording: Recording): ReadonlyArray<Input> =>
-  Arr.flatMap(
+export const inputsOf = (recording: Recording): ReadonlyArray<Input> => {
+  // Submitting again reproduces the action's own expirations. A live feed can
+  // inherit a layout operation, so a parent alone does not imply an action.
+  const actions = new Set<string>()
+  for (const event of recording.events) {
+    if (event.origin !== "server" && event._tag === "ActionRun" && event.operationId) actions.add(event.operationId)
+  }
+  return Arr.flatMap(
     recording.events.filter((event) => event.origin !== "server"),
     (event): ReadonlyArray<Input> =>
       Match.value(event).pipe(
+        Match.when({ _tag: "KeysExpired", cause: "explicit" }, (expiry): ReadonlyArray<Input> =>
+          expiry.parentIds?.some((id) => actions.has(id))
+            ? []
+            : [{ _tag: "Invalidate", at: expiry.at, keys: expiry.requested ?? expiry.keys }],
+        ),
         Match.when({ _tag: "NavigationStarted", by: "user" }, (started): ReadonlyArray<Input> =>
           Match.value(started.kind).pipe(
             Match.when("traverse", (): ReadonlyArray<Input> => [
@@ -72,6 +84,7 @@ export const inputsOf = (recording: Recording): ReadonlyArray<Input> =>
         Match.orElse((): ReadonlyArray<Input> => []),
       ),
   )
+}
 
 /** What each loader answered, by key, in the order it answered.
  *

@@ -156,7 +156,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
         )
         return [hits, { ...stamped, clock: stamped.clock + 1 }] as const
       })
-      yield* whileOpen(publishExpiry(batches, [...new Set([...hit, ...keys])], cause))
+      yield* whileOpen(publishExpiry(batches, [...new Set([...hit, ...keys])], cause, names))
       return hit
     })
   })

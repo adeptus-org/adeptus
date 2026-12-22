@@ -41,7 +41,7 @@ export const make: Effect.Effect<CacheShape, never, Scope.Scope> = /*#__PURE__*/
   const expire = (names: ReadonlyArray<string>) =>
     Effect.suspend(() => {
       const { hits, keys } = current().expire(names)
-      return Effect.as(publishExpiry(batches, keys, "explicit"), hits)
+      return Effect.as(publishExpiry(batches, keys, "explicit", names), hits)
     })
 
   yield* Effect.forkScoped(

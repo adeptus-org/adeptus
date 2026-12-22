@@ -17,7 +17,7 @@ import type { VoidTag } from "../Html"
 import { slotAttributes, type ViewScope } from "../Markers"
 import type { RenderedView, ServerViewTarget } from "../view/ViewRenderer"
 import { InvalidTemplate } from "./errors"
-import { levelOf } from "./Component"
+import { levelOf, type redrawOf } from "./Component"
 export type { LocalState } from "./LocalState"
 import { nodeOf, Region } from "./Nodes"
 import { inspecting } from "./MountInspection"
@@ -243,6 +243,7 @@ const draws = {
  */
 export type TemplateUI = typeof draws & {
   readonly [levelOf]: { readonly services: Context.Context<never>; readonly inspecting: boolean }
+  readonly [redrawOf]?: () => void
 }
 
 /** What a template is drawn with in a level of those services: `ui` for a component

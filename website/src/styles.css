@@ -1,3 +1,5 @@
+@import "@adeptus/ui/layer.css";
+
 @font-face {
   font-family: "Inter Variable";
   font-style: normal;
@@ -59,6 +61,16 @@ summary {
 button,
 summary {
   cursor: pointer;
+}
+/* The buttons that open a disclosure look like the summaries they replaced. */
+.nav-group-trigger,
+.dropdown-trigger,
+.trace-trigger {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
 }
 a {
   color: inherit;
@@ -237,7 +249,7 @@ html:not([data-enhanced]) .enhanced {
   height: 16px;
 }
 .theme-trigger,
-.mobile-nav > summary {
+.mobile-nav > .dropdown-trigger {
   display: grid;
   place-items: center;
   width: 32px;
@@ -248,7 +260,7 @@ html:not([data-enhanced]) .enhanced {
   color: var(--muted);
 }
 .theme-trigger:hover,
-.mobile-nav > summary:hover {
+.mobile-nav > .dropdown-trigger:hover {
   background: var(--soft);
 }
 .theme-trigger span {
@@ -350,41 +362,41 @@ html:not([data-enhanced]) .enhanced {
   color: var(--ink);
   border-color: var(--faint);
 }
-.nav-group > summary {
+.nav-group-trigger {
   display: flex;
   align-items: center;
   gap: 11px;
   min-height: 42px;
-  list-style: none;
   color: var(--ink);
   font-size: 14px;
   font-weight: 555;
   letter-spacing: -0.018em;
 }
-.nav-group > summary::-webkit-details-marker {
-  display: none;
-}
-.nav-group > summary .icon {
+.nav-group-trigger .icon {
   width: 17px;
   height: 17px;
   color: var(--faint);
 }
-.nav-group > summary .icon:last-child {
+.nav-group-trigger .icon:last-child {
   margin-left: auto;
   width: 14px;
   height: 14px;
 }
-.nav-group[open] > summary .icon:last-child {
+.nav-group[data-open] > .nav-group-trigger .icon:last-child {
   transform: rotate(90deg);
 }
-.nav-group > summary:hover,
-.nav-group > summary:hover .icon,
-.nav-group:has([aria-current]) > summary .icon:first-child {
+.nav-group-trigger:hover,
+.nav-group-trigger:hover .icon,
+.nav-group:has([aria-current]) > .nav-group-trigger .icon:first-child {
   color: var(--accent);
 }
 .group-links {
   margin: 1px 0 12px 8px;
   border-left: 1px solid var(--line);
+}
+/* A closed group stays in the page for find in page, without taking room. */
+.group-links[hidden] {
+  margin-block: 0;
 }
 .side-link {
   display: block;
@@ -872,11 +884,19 @@ pre code,
   background: var(--surface);
   padding: 0;
   width: min(580px, calc(100vw - 32px));
+  inset: 0 0 auto;
   margin: min(13vh, 96px) auto auto;
   box-shadow: 0 24px 64px #00000038;
   overflow: hidden;
 }
-#doc-search::backdrop {
+.search-backdrop {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
   background: #09090b7a;
   backdrop-filter: blur(3px);
 }
@@ -924,8 +944,9 @@ pre code,
   padding: 4px 10px 10px;
   scrollbar-width: thin;
 }
-.search-results a {
+.search-results [role="option"] {
   display: grid;
+  cursor: pointer;
   gap: 3px;
   padding: 10px 12px;
   border-radius: 6px;
@@ -934,9 +955,8 @@ pre code,
   color: var(--ink);
   border: 1px solid transparent;
 }
-.search-results a:hover,
-.search-results a:focus-visible,
-.search-results a[data-active="true"] {
+.search-results [role="option"]:hover,
+.search-results [role="option"][data-highlighted] {
   background: var(--active);
   color: var(--active-ink);
   border-color: color-mix(in srgb, var(--accent) 28%, transparent);
@@ -1030,22 +1050,18 @@ pre code,
   [data-enhanced] .doc-section {
     scroll-margin-top: calc(var(--header) + 68px);
   }
-  .toc-mobile summary {
+  .toc-mobile > .dropdown-trigger {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    list-style: none;
     padding: 14px 0;
     font-weight: 600;
-  }
-  .toc-mobile summary::-webkit-details-marker {
-    display: none;
   }
   .toc-mobile .icon {
     width: 14px;
     height: 14px;
   }
-  .toc-mobile[open] .icon {
+  .toc-mobile[data-open] .icon {
     transform: rotate(180deg);
   }
   .toc-mobile nav {
@@ -1089,13 +1105,7 @@ pre code,
   .mobile-nav {
     display: block;
   }
-  .mobile-nav > summary {
-    list-style: none;
-  }
-  .mobile-nav > summary::-webkit-details-marker {
-    display: none;
-  }
-  .mobile-nav[open] > summary {
+  .mobile-nav[data-open] > .dropdown-trigger {
     background: var(--soft);
   }
   .mobile-nav .sidebar-nav {
@@ -1590,6 +1600,28 @@ footer a:hover {
 .matrix-picker {
   display: none;
 }
+.matrix-picker-options {
+  min-width: var(--anchor-width, 200px);
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 12px 24px #121a1418;
+  font-size: 16px;
+}
+.matrix-picker-option {
+  padding: 9px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.matrix-picker-option[data-highlighted] {
+  background: var(--active);
+  color: var(--active-ink);
+}
+.matrix-picker-option[data-selected] {
+  font-weight: 600;
+}
 .matrix table {
   width: 100%;
   table-layout: fixed;
@@ -1642,19 +1674,28 @@ footer a:hover {
     font-size: 14px;
     font-weight: 560;
   }
-  .matrix-picker select {
+  .matrix-picker-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
     color: var(--ink);
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: 6px;
     padding: 10px;
-    font: inherit;
     font-size: 16px;
     max-width: 100%;
+    text-align: left;
   }
-  .matrix:has(option[value="0"]:checked) tr > :is(:nth-child(4), :nth-child(5)),
-  .matrix:has(option[value="1"]:checked) tr > :is(:nth-child(3), :nth-child(5)),
-  .matrix:has(option[value="2"]:checked) tr > :is(:nth-child(3), :nth-child(4)) {
+  .matrix-picker-trigger .icon {
+    width: 14px;
+    height: 14px;
+    color: var(--muted);
+  }
+  .matrix[data-compare="0"] tr > :is(:nth-child(4), :nth-child(5)),
+  .matrix[data-compare="1"] tr > :is(:nth-child(3), :nth-child(5)),
+  .matrix[data-compare="2"] tr > :is(:nth-child(3), :nth-child(4)) {
     display: none;
   }
   .matrix th:first-child {
@@ -1662,7 +1703,7 @@ footer a:hover {
   }
 }
 @media (max-width: 560px) {
-  .matrix-picker select {
+  .matrix-picker-trigger {
     width: 100%;
   }
   .matrix :is(thead, tbody) {
@@ -1786,14 +1827,30 @@ footer a:hover {
   border-radius: 2px;
   margin-right: 6px;
 }
-.runtime-panel details {
+.trace-details {
   margin-top: 20px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
-.runtime-panel summary {
+.trace-trigger {
   font-weight: 560;
   color: var(--active-ink);
+}
+/* The triangle a summary shows. */
+.trace-trigger::before {
+  content: "▶";
+  display: inline-block;
+  width: 1.1em;
+  font-size: 0.75em;
+}
+.trace-trigger[data-open]::before {
+  content: "▼";
+}
+/* A click outside an open dropdown closes it: this layer catches it under the dropdown. */
+.dropdown-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
 }
 .runtime-panel pre {
   white-space: pre-wrap;
@@ -1812,10 +1869,6 @@ footer a:hover {
   border: 0;
   min-width: 0;
 }
-.commit-policy legend {
-  position: absolute;
-  clip-path: inset(50%);
-}
 .commit-policy label {
   display: inline-flex;
   align-items: center;
@@ -1823,13 +1876,28 @@ footer a:hover {
   padding-block: 7px;
   cursor: pointer;
 }
-.commit-policy input {
-  accent-color: var(--active-ink);
+.commit-radio {
+  display: grid;
+  place-items: center;
   width: 16px;
   height: 16px;
   margin: 0;
+  padding: 0;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+  background: var(--surface);
 }
-.commit-policy label:has(:checked) {
+.commit-radio[data-checked] {
+  border-color: var(--active-ink);
+  background: var(--active-ink);
+}
+.commit-dot[data-checked] {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+.commit-policy label:has([data-checked]) {
   color: var(--active-ink);
   font-weight: 600;
 }

@@ -1,6 +1,6 @@
 {
   "name": "@adeptus-example/weather",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,14 +8,15 @@
     "build": "vp build",
     "preview": "vp preview",
     "start": "node dist/server/start.mjs",
+    "lint": "vp lint src",
     "typecheck": "tsc --noEmit",
     "test": "vp test run",
     "test:browser": "node test/controls.browser.mjs"
   },
   "dependencies": {
-    "@adeptus/core": "0.6.0",
-    "@adeptus/devtools": "0.6.0",
-    "@adeptus/ui": "0.6.0",
+    "@adeptus/core": "0.7.0",
+    "@adeptus/devtools": "0.7.0",
+    "@adeptus/ui": "0.7.0",
     "effect": "4.2.1"
   },
   "devDependencies": {

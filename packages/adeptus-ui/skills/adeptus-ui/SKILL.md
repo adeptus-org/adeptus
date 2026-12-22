@@ -9,7 +9,7 @@ If the task adds UI state, first read section 4 of `skills/adeptus-core/SKILL.md
 
 Read `AGENTS.md` beside each installed package manifest. From the app directory run `node -p "require.resolve('@adeptus/ui/package.json')"` for UI and `node -p "require.resolve('@adeptus/core/package.json')"` for pages, including in hoisted workspaces. List the controls from this package's `package.json` exports and read the subpath's declarations for its parts, options and events. Import `@adeptus/ui/layer.css` once.
 
-Use these controls whenever a matching primitive exists, including `Button` and `Input`. Keep forms, headings, links and layout in `ui.el`. For a working form, see “Save a form” in `skills/adeptus-fullstack/SKILL.md` inside `@adeptus/core`.
+Use these controls for every control a primitive covers, including `Button`, `Input` and `Textarea`. Never draw a raw `button`, visible `input`, `select`, `textarea`, `dialog` or `details`, and never wire one with `querySelector` or `addEventListener`: the control owns its keyboard, focus and ARIA behavior. Keep forms, headings, links and layout in `ui.el`. For a working form, see “Save a form” in `skills/adeptus-fullstack/SKILL.md` inside `@adeptus/core`.
 
 ## 1. Choose one state owner
 
@@ -43,7 +43,8 @@ export const Notifications = Page.component(
 )
 ```
 
-- Give every control an `id` that is the same on the server and in the browser, and unique on the page.
+- Give every control an `id` that is the same on the server and in the browser, and unique on the page. In a list, `state` receives the row's props: `state: ({ id }: Row) => Button.local({ id: "remove-" + id })`.
+- To disable a group of buttons and inputs, set `disabled` on the `fieldset` around them. A `Select`, `Slider` or other value control also needs its hidden input part drawn, or `disabled` passed to `render`.
 - Draw every part inside the handle's `render` callback. Keep the handle in state so it survives redraws.
 - For a URL-controlled drawer, pass `open` to `render` and navigate in `onOpenChange`. Omit `Drawer.Trigger` when the URL opens it. Include `Drawer.Title` and `Drawer.Close` in `Drawer.Content`.
 - Pass HTML attributes, `on` handlers and refs under `attrs`. Pass a part's own inputs under `slotProps`.
@@ -59,7 +60,8 @@ Select parts by role and data attributes, for example `[role="switch"][data-chec
 
 ## 4. Check
 
-- Every control has an accessible name.
+- If the project has a `lint` script, it passes. Fix an `adeptus-dom` error by drawing the control or state it names. Ask before turning a rule off for a file.
+- Every control has an accessible name. An `aria-label` replaces the name a label part gives, so repeat the visible words in it.
 - Tab order, Space and Enter activation, Escape closing an overlay and focus returning to its trigger.
 - Disabled and read-only states.
 - Two instances on one page stay independent.

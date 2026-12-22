@@ -48,11 +48,53 @@ export const services = Layer.unwrap(Effect.gen(function* () {
     {
       id: "login-page",
       title: "Declare the sign-in forms",
-      body: "The sign-in page declares two forms. `Schema.Trim` cleans the e-mail; the password is checked as given. The handlers in the next step decide what each form does.",
+      body: "The sign-in page declares two forms. `Schema.Trim` cleans the e-mail; the password is checked as given. `SignInFields` draws the fields with `Input` and `PasswordInput` from `@adeptus/ui`, whose toggle shows or hides the password, and each submit button is a `Button` that carries its intent through `attrs`. The handlers in the next step decide what each form does.",
       file: "src/app.ts",
       code: `import { Effect, Schema } from "effect"
 import { FormAction, Route, Session } from "@adeptus/core"
 import { App, Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
+import { PasswordInput } from "@adeptus/ui/password-input"
+
+type Intent = { readonly name: "intent", readonly value: string }
+
+const SignInFields = Page.component(
+  {
+    name: "SignInFields",
+    state: () => ({
+      visible: false,
+      email: Input.local({ id: "email" }),
+      password: PasswordInput.local({ id: "password" }),
+      submit: Button.local({ id: "sign-in", type: "submit" }),
+    }),
+  },
+  ({ intent }: { intent: Intent }, _, ui) => {
+    const { visible, email, password, submit } = ui.state.value
+    return ui.el("div", {},
+      email.render({}, () => Input.Root(ui, email, {
+        attrs: { name: "email", type: "email", autocomplete: "username", "aria-label": "E-mail" },
+      })),
+      password.render({
+        visible,
+        onVisibleChange: (next) => ui.state.update(s => ({ ...s, visible: next })),
+      }, () => PasswordInput.Root(ui, password, {},
+        PasswordInput.Control(ui, password, {
+          attrs: { name: "password", autocomplete: "current-password", "aria-label": "Password" },
+        }),
+        PasswordInput.Toggle(ui, password, {}, visible ? "Hide" : "Show"))),
+      submit.render({}, () => Button.Root(ui, submit, { attrs: intent }, "Sign in")),
+    )
+  },
+)
+
+const SignOut = Page.component(
+  { name: "SignOut", state: () => ({ submit: Button.local({ id: "sign-out", type: "submit" }) }) },
+  ({ intent }: { intent: Intent }, _, ui) => {
+    const { submit } = ui.state.value
+    return submit.render({}, () => Button.Root(ui, submit, { attrs: intent }, "Sign out"))
+  },
+)
 
 export const login = Page.define({
   path: "/login",
@@ -67,14 +109,11 @@ export const login = Page.define({
     }),
     signOut: FormAction.define({ input: Schema.Struct({}), success: Schema.Boolean, error: Schema.String }),
   },
-  view: (page, { el }) =>
-    el("section", {},
-      el("h1", { tabindex: "-1", "data-router-focus": "" }, "Sign in"),
-      el("form", { method: "post" },
-        el("input", { name: "email", type: "email", autocomplete: "username", "aria-label": "E-mail" }),
-        el("input", { name: "password", type: "password", autocomplete: "current-password", "aria-label": "Password" }),
-        el("button", page.intent("signIn"), "Sign in")),
-      el("form", { method: "post" }, el("button", page.intent("signOut"), "Sign out"))),
+  view: (page, ui) =>
+    ui.el("section", {},
+      ui.el("h1", { tabindex: "-1", "data-router-focus": "" }, "Sign in"),
+      ui.el("form", { method: "post" }, SignInFields(ui, { intent: page.intent("signIn") })),
+      ui.el("form", { method: "post" }, SignOut(ui, { intent: page.intent("signOut") }))),
 })
 
 const signedIn = Effect.gen(function* () {
@@ -477,6 +516,61 @@ export const agents: Article = {
       code: `npx adeptus init`,
     },
     {
+      id: "lint",
+      title: "Enforce the practices with lint",
+      body: "`@adeptus/core/lint` refuses patterns the guides rule out. Each message names what to write instead, so an agent can correct its own code. The starters turn the rules on: run `npm run lint`. In an existing app, add them to `vite.config.ts` and run `npx vp lint src`. `recommended` turns on every rule below, under the prefix `adeptus-app/`. To allow an exception, add an override that turns a rule off for the files that need it. The rules read one file at a time, so they do not follow a link or a request into a helper from another file. [`@adeptus/ui/lint`](/docs/ui#enforce-controls) adds the rules for controls and the DOM.",
+      file: "vite.config.ts",
+      code: `import { recommended } from "@adeptus/core/lint"
+import { adeptus } from "@adeptus/core/vite"
+import { defineConfig } from "vite-plus"
+
+export default defineConfig({
+  plugins: [adeptus()],
+  lint: {
+    jsPlugins: ["@adeptus/core/lint"],
+    overrides: [{ files: ["src/**"], excludeFiles: ["src/**/*.test.ts"], rules: recommended }],
+  },
+})`,
+      table: {
+        headers: ["Rule", "What it refuses, and what to write"],
+        rows: [
+          [
+            "`no-built-href`",
+            'A link joined from strings, such as `"/trails/" + name`. Use `page.href`, `page.hrefSelf` or `app.href`.',
+          ],
+          [
+            "`no-browser-navigation`",
+            "`history.pushState`, `history.back` or writing `location.href`. Use the `Navigator` service, or `tools.navigate` in a ref.",
+          ],
+          [
+            "`no-fetch-in-view`",
+            "`fetch`, `EventSource` or `WebSocket` in a view, component or ref. Use `load`, `query` or `resources`, or a service the page `provides`.",
+          ],
+          [
+            "`no-browser-in-loader`",
+            "`window`, `document` or `localStorage` in a loader, query or guard. Use the loader's `params`, `search` or `url`, or a page service.",
+          ],
+          [
+            "`no-run-in-view`",
+            "`Effect.runSync`, `runPromise` or `runFork` in a page or component. Return the Effect.",
+          ],
+          [
+            "`no-module-state`",
+            "A module variable, `Map` or `Ref` that functions change. Use component state, a `SubscriptionRef` service or `Query.define`.",
+          ],
+          ["`no-tag-chain`", "A chain of `_tag` checks on one value, or a `switch` over it. Use `Match.valueTags`."],
+          [
+            "`no-random-id`",
+            "A control or element `id` from `Math.random`, `randomUUID` or a counter. Use a fixed id, or one built from the row's props.",
+          ],
+          [
+            "`data-before-view`",
+            "A `query` or `load` that takes `params` or `search` and is written after the `head`, `actions` or `view` that reads it. Write it first, so TypeScript infers `data`.",
+          ],
+        ],
+      },
+    },
+    {
       id: "mcp",
       title: "Register the DevTools MCP server",
       body: "With `adeptus({ devtools: true })` (enabled by the `app`, `spa` and `cloudflare` templates), `npm run dev` serves a Streamable HTTP MCP server at `/__adeptus/mcp` and prints its URL. The templates register it in `.mcp.json` for port 5173; change the port there if Vite picks another. Open the app in a browser tab: the tools act on connected tabs.",
@@ -572,7 +666,7 @@ the evidence and clear the rule even if the navigation fails.`,
       id: "loop",
       title: "A verification loop",
       list: [
-        "Run `npm run typecheck` and `npm test` after each change.",
+        "Run `npm run typecheck`, `npm run lint` and `npm test` after each change. A lint message names what to write instead; see [Enforce the practices](/docs/agents#lint).",
         'Open the page in a tab, call `list_tabs`, then call `navigate` with the path in `href`, for example `{ "href": "/orders" }`.',
         "Read `get_console` for errors and `get_dom` for what the reader sees.",
         "After a reload of a server-rendered URL, `get_hydration_report` says whether hydration reused the server's work.",

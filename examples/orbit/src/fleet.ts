@@ -1,5 +1,6 @@
-import { Boolean as Bool } from "effect"
+import { Boolean as Bool, Record } from "effect"
 import { Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 import { vehicle } from "./data"
 import { icon } from "./graphics"
 import { ids, OrbitLive, type Sample, type SatelliteId } from "./live"
@@ -41,7 +42,11 @@ const craft = (ui: Page.TemplateUI, id: SatelliteId) => {
 
 const SatelliteRow = Page.component(
   { name: "SatelliteRow", state: () => false },
-  (props: { id: SatelliteId; href: string; current: boolean; sample: Sample }, _, ui) => {
+  (
+    props: { id: SatelliteId; href: string; current: boolean; sample: Sample; star: ReturnType<typeof Button.local> },
+    _,
+    ui,
+  ) => {
     const sat = vehicle[props.id]
     const saved = ui.state.value
     return ui.el(
@@ -65,17 +70,21 @@ const SatelliteRow = Page.component(
           " dBm",
         ),
       ),
-      ui.el(
-        "button",
-        {
-          type: "button",
-          class: "star-btn",
-          "aria-pressed": String(saved),
-          title: "Highlight " + sat.name,
-          "aria-label": "Highlight " + sat.name,
-          on: { click: () => ui.state.update(Bool.not) },
-        },
-        icon(ui, "star", 16),
+      props.star.render({}, () =>
+        Button.Root(
+          ui,
+          props.star,
+          {
+            attrs: {
+              class: "star-btn",
+              "aria-pressed": String(saved),
+              title: "Highlight " + sat.name,
+              "aria-label": "Highlight " + sat.name,
+              on: { click: () => ui.state.update(Bool.not) },
+            },
+          },
+          icon(ui, "star", 16),
+        ),
       ),
     )
   },
@@ -84,13 +93,19 @@ const SatelliteRow = Page.component(
 export const Fleet = Page.component(
   {
     name: "Constellation",
-    state: () => false,
+    // The rows are keyed by satellite, so the list owns one star button per satellite.
+    state: () => ({
+      sorted: false,
+      sort: Button.local({ id: "fleet-sort" }),
+      stars: Record.map(vehicle, (_, id) => Button.local({ id: "fleet-star-" + id })),
+    }),
     uses: { live: OrbitLive },
     follows: ({ live }) => ({ history: live.history }),
   },
   (props: { selected: SatelliteId; href: (sat: SatelliteId) => string }, _, ui, { history }) => {
+    const { sorted: bySignal, sort, stars } = ui.state.value
     const rows = ids.map((id) => ({ id, sample: history[id][history[id].length - 1] }))
-    const sorted = Bool.match(ui.state.value, {
+    const sorted = Bool.match(bySignal, {
       onTrue: () => rows.toSorted((a, b) => b.sample.signal - a.sample.signal),
       onFalse: () => rows,
     })
@@ -101,23 +116,35 @@ export const Fleet = Page.component(
         "div",
         { class: "card-header" },
         ui.el("h2", {}, "Satellites", ui.el("span", { class: "count" }, rows.length)),
-        ui.el(
-          "button",
-          {
-            class: "text-btn",
-            "aria-label": "Sort by signal",
-            "aria-pressed": String(ui.state.value),
-            on: { click: () => ui.state.update(Bool.not) },
-          },
-          icon(ui, "sort", 15),
-          ui.state.value ? "Signal" : "Sort",
+        sort.render({}, () =>
+          Button.Root(
+            ui,
+            sort,
+            {
+              attrs: {
+                class: "text-btn",
+                "aria-label": "Sort by signal",
+                "aria-pressed": String(bySignal),
+                on: { click: () => ui.state.update((state) => ({ ...state, sorted: !state.sorted })) },
+              },
+            },
+            icon(ui, "sort", 15),
+            bySignal ? "Signal" : "Sort",
+          ),
         ),
       ),
       ui.el(
         "ul",
         { class: "sat-list" },
         ...sorted.map(({ id, sample }) =>
-          SatelliteRow(ui, { id, key: id, current: props.selected === id, href: props.href(id), sample }),
+          SatelliteRow(ui, {
+            id,
+            key: id,
+            current: props.selected === id,
+            href: props.href(id),
+            sample,
+            star: stars[id],
+          }),
         ),
       ),
     )

@@ -284,6 +284,16 @@ try {
     draws(changed.events).map((e) => e.plan),
   )
 
+  // A captured pointer sends a click after the drop. It must not open the drawer.
+  const launcher = dt.locator(".launcher")
+  const rect = await launcher.boundingBox()
+  await p.mouse.move(rect.x + 16, rect.y + 16)
+  await p.mouse.down()
+  await p.mouse.move(32, rect.y + 16, { steps: 6 })
+  await p.mouse.up()
+  await dt.locator('.launcher[data-corner="bottom-left"]').waitFor()
+  await launcher.press("ArrowRight")
+  await dt.locator('.launcher[data-corner="bottom-right"]').waitFor()
   await click(".launcher")
   await dt.getByText("Wait for view fiber", { exact: true }).first().waitFor({ state: "attached" })
   const firstStep = '[title="First step"]'
@@ -390,6 +400,8 @@ try {
   const popup = await opening
   popup.on("pageerror", (error) => issues.push(error.message))
   await popup.locator(".rec-pill").first().waitFor({ timeout: 15000 })
+  const addressField = popup.getByLabel("Application URL")
+  assert.ok((await addressField.boundingBox()).width >= 100, "Pop-out controls crowded out the URL field")
   await p.reload({ timeout: 35000 })
   await p.waitForSelector("html[data-app-ready]")
   await p.locator("#view .air-grid").waitFor({ state: "attached" })

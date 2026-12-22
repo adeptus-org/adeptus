@@ -288,7 +288,27 @@
   font-size: 12px;
   color: var(--muted);
 }
-.measurement-help summary {
+.measurement-help [data-slot="collapsible-trigger"],
+.timing-source [data-slot="collapsible-trigger"] {
+  display: flex;
+  align-items: center;
+  text-align: left;
+}
+.measurement-help [data-slot="collapsible-trigger"]::before,
+.timing-source [data-slot="collapsible-trigger"]::before {
+  content: "";
+  flex: none;
+  width: 0.5em;
+  height: 0.56em;
+  margin-right: 0.45em;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.measurement-help [data-slot="collapsible-trigger"][data-open]::before,
+.timing-source [data-slot="collapsible-trigger"][data-open]::before {
+  rotate: 90deg;
+}
+.measurement-help [data-slot="collapsible-trigger"] {
   cursor: pointer;
   width: fit-content;
 }
@@ -301,17 +321,18 @@
   margin-top: var(--gap);
   overflow: hidden;
 }
-.timing-source summary {
+.timing-source [data-slot="collapsible-trigger"] {
+  width: 100%;
   padding: 13px var(--inset);
   cursor: pointer;
   font-size: 14px;
 }
-.timing-source summary code {
+.timing-source [data-slot="collapsible-trigger"] code {
   margin-left: 12px;
   font: 12px var(--mono);
   color: var(--violet);
 }
-.timing-source[open] summary {
+.timing-source[data-open] [data-slot="collapsible-trigger"] {
   border-bottom: 1px solid var(--edge);
 }
 .case-picker {
@@ -349,18 +370,20 @@
   border-block: 1px solid var(--edge);
   margin-top: 18px;
 }
-.steps details + details {
+.steps [data-slot="collapsible"] + [data-slot="collapsible"] {
   border-top: 1px solid var(--edge);
 }
-.steps summary {
+.steps [data-slot="collapsible-trigger"] {
   display: flex;
+  width: 100%;
+  text-align: left;
   align-items: center;
   gap: 10px;
   font-size: 14px;
   cursor: pointer;
   padding: 13px 0;
 }
-.steps summary::before {
+.steps [data-slot="collapsible-trigger"]::before {
   content: "";
   width: 6px;
   height: 6px;
@@ -368,7 +391,7 @@
   border: solid var(--muted);
   border-width: 0 1.5px 1.5px 0;
 }
-.steps details[open] summary::before {
+.steps [data-slot="collapsible-trigger"][data-open]::before {
   transform: rotate(45deg);
 }
 .steps strong {
@@ -547,8 +570,12 @@
   .waterfall h2 {
     flex-wrap: wrap;
   }
-  .timing-source summary code {
+  .timing-source [data-slot="collapsible-trigger"] {
+    flex-wrap: wrap;
+  }
+  .timing-source [data-slot="collapsible-trigger"] code {
     display: block;
+    flex-basis: 100%;
     margin: 6px 0 0 15px;
   }
   .mode-picker {
@@ -573,7 +600,7 @@
   .region-live [data-live-sensor] strong {
     font-size: 16px;
   }
-  .steps summary {
+  .steps [data-slot="collapsible-trigger"] {
     font-size: 12px;
     flex-wrap: wrap;
   }

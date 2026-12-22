@@ -37,6 +37,24 @@ const Widget = Page.component(
   },
 )
 
+const Named = Page.component(
+  {
+    state: (props: { readonly id: string }) => {
+      // @ts-expect-error The renderer removes key before the state reads the props.
+      expectTypeOf(props.key)
+      return { control: "vote-" + props.id }
+    },
+  },
+  ({ id }, _, ui) => {
+    expectTypeOf(id).toEqualTypeOf<string>()
+    expectTypeOf(ui.state.value.control).toEqualTypeOf<string>()
+    return ui.el("b", {}, id)
+  },
+)
+Page.screen((_, ui) => Named(ui, { key: "a", id: "a" }))
+// @ts-expect-error The state reads a prop, so the call gives it.
+Page.screen((_, ui) => Named(ui, {}))
+
 const ReservedKey = Page.component({ state: () => 0 }, (props: { key: string }, _, ui) => ui.el("b", {}, props.key))
 const route = Route.define({
   id: "local",

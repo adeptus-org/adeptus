@@ -2,6 +2,8 @@ import { Context, Effect, Layer, Option, Schema, Predicate } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { Query, Route, type ActionStatus } from "@adeptus/core"
 import { App, Form, Page, RouterStatus } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
 import { createTask, removeTask, Task, TasksUnavailable, toggleTask } from "../../src/tasks"
 
 // The same task list as a single-page app: no server, the tasks kept in this browser's
@@ -72,12 +74,18 @@ const status = (action: ActionStatus<unknown>) =>
       : ""
 
 /** A labelled input with the issues the last submission found in it. */
-const field = (ui: Page.TemplateUI, label: string, type: string, shown: ReturnType<typeof Form.field>) =>
+const field = (
+  ui: Page.TemplateUI,
+  label: string,
+  type: string,
+  shown: ReturnType<typeof Form.field>,
+  control: ReturnType<typeof Input.local>,
+) =>
   ui.el(
     "div",
     { class: "field" },
     ui.el("label", { for: shown.control.id }, label),
-    ui.el("input", { ...shown.control, type }),
+    control.render({}, () => Input.Root(ui, control, { attrs: { ...shown.control, type } })),
     ui.when(shown.invalid, () =>
       ui.el("span", { id: shown.messageId, class: "issue" }, shown.issues.map((issue) => issue.message).join(" ")),
     ),
@@ -85,17 +93,99 @@ const field = (ui: Page.TemplateUI, label: string, type: string, shown: ReturnTy
 
 const NewTaskFields = Page.component(
   {
+    state: () => ({ title: Input.local({ id: "new-title" }), due: Input.local({ id: "new-due" }) }),
     uses: { status: RouterStatus },
     follows: ({ status }) => ({ action: status.action(home, "create") }),
   },
-  (_, __, ui, { action }) =>
-    ui.el(
+  (_: {}, __, ui, { action }) => {
+    const { title, due } = ui.state.value
+    return ui.el(
       "div",
       { class: "fields" },
-      field(ui, "New task", "text", Form.field(action, { name: "title", id: "new-title" })),
-      field(ui, "Due", "date", Form.field(action, { name: "due", id: "new-due" })),
+      field(ui, "New task", "text", Form.field(action, { name: "title", id: "new-title" }), title),
+      field(ui, "Due", "date", Form.field(action, { name: "due", id: "new-due" }), due),
       ui.el("p", { class: "status", role: "status" }, status(action)),
-    ),
+    )
+  },
+)
+
+type Intent = { readonly name: string; readonly value: string }
+
+/** The add form's submit button. It restores the form's defaults once the task is saved. */
+const AddTaskButton = Page.component(
+  { state: () => ({ submit: Button.local({ id: "add-task", type: "submit" }) }) },
+  ({ intent }: { readonly intent: Intent }, _, ui) => {
+    const { submit } = ui.state.value
+    return submit.render({}, () =>
+      Button.Root(ui, submit, { attrs: { ...intent, ref: Form.resetOnSuccess() } }, "Add task"),
+    )
+  },
+)
+
+interface TaskRowProps {
+  readonly task: Task
+  readonly intents: { readonly toggle: Intent; readonly remove: Intent }
+}
+
+/** One task, keyed by its id so its buttons stay with it. */
+const TaskRow = Page.component(
+  {
+    state: ({ task }: TaskRowProps) => ({
+      toggle: Button.local({ id: "toggle-" + task.id, type: "submit" }),
+      remove: Button.local({ id: "remove-" + task.id, type: "submit" }),
+    }),
+  },
+  ({ task, intents }, _, ui) => {
+    const { toggle, remove } = ui.state.value
+    return ui.el(
+      "li",
+      { class: task.done ? "task done" : "task" },
+      ui.el(
+        "form",
+        { method: "post" },
+        ui.el("input", { type: "hidden", name: "id", value: task.id }),
+        ui.el("input", { type: "hidden", name: "done", value: task.done ? "false" : "true" }),
+        toggle.render({}, () =>
+          Button.Root(
+            ui,
+            toggle,
+            {
+              attrs: {
+                ...intents.toggle,
+                id: "toggle-" + task.id,
+                class: "check",
+                "aria-label": (task.done ? "Reopen " : "Complete ") + task.title,
+                "aria-pressed": task.done ? "true" : "false",
+              },
+            },
+            task.done ? "✓" : "",
+          ),
+        ),
+      ),
+      ui.el("span", {}, task.title),
+      ui.when(task.due !== "", () => ui.el("time", { datetime: task.due }, task.due)),
+      ui.el(
+        "form",
+        { method: "post" },
+        ui.el("input", { type: "hidden", name: "id", value: task.id }),
+        remove.render({}, () =>
+          Button.Root(
+            ui,
+            remove,
+            {
+              attrs: {
+                ...intents.remove,
+                id: "remove-" + task.id,
+                class: "quiet",
+                "aria-label": "Delete " + task.title,
+              },
+            },
+            "Delete",
+          ),
+        ),
+      ),
+    )
+  },
 )
 
 export const home = Page.define({
@@ -148,7 +238,7 @@ export const home = Page.define({
         "form",
         { method: "post", class: "add" },
         NewTaskFields(ui, {}),
-        ui.el("button", { ...page.intent("create"), ref: Form.resetOnSuccess() }, "Add task"),
+        AddTaskButton(ui, { intent: page.intent("create") }),
       ),
       page.data.length === 0
         ? ui.el("p", { class: "empty" }, "Nothing to do. Add a task above.")
@@ -156,38 +246,11 @@ export const home = Page.define({
             "ul",
             { class: "tasks" },
             ...page.data.map((task) =>
-              ui.el(
-                "li",
-                { key: task.id, class: task.done ? "task done" : "task" },
-                ui.el(
-                  "form",
-                  { method: "post" },
-                  ui.el("input", { type: "hidden", name: "id", value: task.id }),
-                  ui.el("input", { type: "hidden", name: "done", value: task.done ? "false" : "true" }),
-                  ui.el(
-                    "button",
-                    {
-                      ...page.intent("toggle"),
-                      class: "check",
-                      "aria-label": (task.done ? "Reopen " : "Complete ") + task.title,
-                      "aria-pressed": task.done ? "true" : "false",
-                    },
-                    task.done ? "✓" : "",
-                  ),
-                ),
-                ui.el("span", {}, task.title),
-                ui.when(task.due !== "", () => ui.el("time", { datetime: task.due }, task.due)),
-                ui.el(
-                  "form",
-                  { method: "post" },
-                  ui.el("input", { type: "hidden", name: "id", value: task.id }),
-                  ui.el(
-                    "button",
-                    { ...page.intent("remove"), class: "quiet", "aria-label": "Delete " + task.title },
-                    "Delete",
-                  ),
-                ),
-              ),
+              TaskRow(ui, {
+                key: task.id,
+                task,
+                intents: { toggle: page.intent("toggle"), remove: page.intent("remove") },
+              }),
             ),
           ),
     ),

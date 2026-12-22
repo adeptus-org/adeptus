@@ -143,7 +143,15 @@ export const shop = App.layout({
     add: action({ ...cartForm, invalidates: () => [bagQuery] }),
     update: action({ ...cartForm, invalidates: () => [bagQuery] }),
   }),
-  head: () => ({ title: "Switchyard Supply" }),
+  // The document follows the theme: `index.html` puts the kept one on it for the first paint.
+  head: {
+    uses: { theme: Theme },
+    follows: ({ theme }) => ({ mode: theme.mode }),
+    compute: (_page, _services, { mode }) => ({
+      title: "Switchyard Supply",
+      htmlAttributes: { "data-theme": mode },
+    }),
+  },
   view: shellView,
   pages: [home, collection, category, stickers, productScene, checkout, search, bag, about, faq, terms],
 })

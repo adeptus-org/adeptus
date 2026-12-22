@@ -3,6 +3,7 @@ import { Boolean as Bool, Effect } from "effect"
 import { Page } from "@adeptus/core/web"
 import { OrbitLive } from "./live"
 import { icon, utc, type Icon } from "./graphics"
+import { watchNavigations } from "./timing/browser"
 import { cacheLab, monitor, operations, regions, shell, streaming } from "./routes"
 
 const connect = Page.ref<HTMLDivElement>()(() =>
@@ -60,7 +61,7 @@ export const shellView = Page.template(shell, (page, ui) => {
     { class: "orbit", ref: connect() },
     ui.el(
       "header",
-      { class: "topbar" },
+      { class: "topbar", ref: watchNavigations() },
       ui.el(
         "div",
         { class: "wrap topbar-inner" },

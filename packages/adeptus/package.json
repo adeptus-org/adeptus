@@ -1,6 +1,6 @@
 {
   "name": "@adeptus/core",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "A full-stack router for Effect with typed routes, queries, SSR and browser navigation.",
   "keywords": [
     "adeptus",
@@ -103,6 +103,11 @@
       "import": "./dist/testing.js",
       "default": "./dist/testing.js"
     },
+    "./lint": {
+      "types": "./dist/lint.d.ts",
+      "import": "./dist/lint.js",
+      "default": "./dist/lint.js"
+    },
     "./internal": {
       "types": "./dist/internal.d.ts",
       "import": "./dist/internal.js",
@@ -124,7 +129,7 @@
     "@types/node": "^24.0.0",
     "effect": "4.2.1",
     "happy-dom": "^21.0.4",
-    "mutant-cafe": "^0.2.0",
+    "mutant-cafe": "^0.3.0",
     "typescript": "~7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
     "vite-plus": "1.9.0",

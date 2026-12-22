@@ -4,13 +4,15 @@ This package owns the docked inspector, pop-out, picker, redraw overlay, browser
 
 ## Add the panel
 
+If the closed launcher covers an app control, drag it to another corner or focus it and press an arrow key. DevTools remembers the corner across reloads. Resetting the layout returns it to the bottom right.
+
 On a private loopback Vite server, `adeptus({ devtools: { queries: true } })` adds timings for browser reads of registered `Query.endpoint` paths. Call `get_trace` with `origin: "server"`. Match the operation ID to the client loader. The static path and stage identify each measurement. The total includes authorization, argument validation, the handler and encoding. Stage positions are relative to browser receipt, not synchronized clocks. No arguments, results or error messages travel in the timing header. `devtools: true` alone leaves this off.
 
 Install `@adeptus/devtools` for development and its peer `@adeptus/ui` as a regular dependency, at the same version as `@adeptus/core`. Its other peers are `effect@~4.2.0` and, for the Vite bridge, Vite 8. The `app`, `cloudflare` and `spa` starters of `create-adeptus` already install both and enable the panel.
 
 ```sh
-npm install @adeptus/ui@0.6.0
-npm install -D @adeptus/devtools@0.6.0
+npm install @adeptus/ui@0.7.0
+npm install -D @adeptus/devtools@0.7.0
 ```
 
 With the generated client, enable `adeptus({ devtools: true })` in Vite. For a custom client, use the layer below.
@@ -62,6 +64,8 @@ The optional categories are `database`, `service` and `external`. The timing hea
 Keep Vite on a private loopback address. Use test data and avoid tunnels or shared proxies. The DevTools HTTP bridge and MCP only answer direct loopback requests. This check does not authenticate local processes. The inspector can still show URLs, loader results and application state, including values your app copies from a form. The bridge can also issue commands. Always authorize writes on the server.
 
 ### Replaying a browser session
+
+Generated tests replay explicit invalidations from live feeds at their recorded times. Keep the feed offline during replay. The store expands tags and query families again, and actions produce their own invalidations. Older recordings without the original names use the recorded affected keys.
 
 Record from page load, let navigation settle, then save the source returned by `export_vitest` under `test/`. Run typecheck and Vitest. The test restores the initial history operation and reusable cache entries with the route codecs. It compares client navigations, screen outcomes, route scopes, guards, loader and cache events, actions and optimistic updates before teardown. Use the full journal and a browser test for hydration, streams and DOM updates.
 
@@ -160,6 +164,8 @@ Call `list_tabs` and supply a `tabId` if several tabs are attached. `get_snapsho
 `set_chaos_rule` targets loaders by default. Use `{ "target": "action", "match": "reply", "hold": true }` to pause router submissions before they run, including posts to bound server actions. `match` also matches substrings, so this holds `replyBeside` too. Native form posts bypass the router. Use `fail` or `delayMillis` to simulate failure or latency. Call `clear_chaos_rules` to stop new matches and `release_all_held` to resume paused calls.
 
 For a native EventSource, use `const url = yield* Transport.eventSourceUrl(path)` inside the browser Effect before `new EventSource(url)`. Call it once per source with a root-relative path. Only the Vite bridge adds a temporary identifier. The app receives the original URL. Other streams and tabs keep running normally.
+
+`get_snapshot` lists persistent SSE rules in `snapshot.rules` and paused connections in `snapshot.held` with `target: "sse"`. Each hold includes the rule's `match` pattern and `ruleId`. Clearing a rule leaves its existing holds visible until release or disconnect.
 
 Use `set_chaos_rule` with `{ "target": "sse", "match": "/api/turns/:id/events", "drop": true, "failNextReconnect": 502 }` to disconnect open matches and reject each source's next native retry once. Omit `failNextReconnect` to observe normal reconnection. A failed HTTP handshake can stop native retries. To affect new connections instead, use `hold: true`, `delayMillis` (up to 60000) or `fail: "offline"` (HTTP 502). Clear and release as above. Match a pathname, a single segment with `:id`, or all paths with `*`.
 

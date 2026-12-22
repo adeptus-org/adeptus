@@ -57,6 +57,28 @@ export const app = App.define({ pages: [home] })
 
 One `head` callback receives a tagged union. Both states share `params`, `search`, `url`, `href` and `under`. Only `Ready` has `data`; only `Failed` has `error` (`LoadError<E>`). Return `{}` from `Failed` to keep the generic failure title, or return a title such as `{ title: "Trail notes unavailable" }`. A static callback like `head: () => ({ title: "Trail notes" })` works unchanged and sets the same title in both states.
 
+To draw the document from a service, such as a theme on `<html>`, give `head` an object with `uses`, `follows` and `compute(page, services, now)` in `Page.define` or `App.layout`. The server computes it for the HTML it sends. The browser computes it again when a followed `SubscriptionRef` changes.
+
+```ts
+import { Context, Layer, SubscriptionRef } from "effect"
+import { App, Page } from "@adeptus/core/web"
+
+class Theme extends Context.Service<Theme, SubscriptionRef.SubscriptionRef<"light" | "dark">>()("app/Theme") {}
+
+const home = Page.define({ path: "/", view: (_, ui) => ui.el("h1", {}, "Home") })
+export const site = App.layout({
+  path: "/",
+  provides: Layer.effect(Theme, SubscriptionRef.make<"light" | "dark">("light")),
+  head: {
+    uses: { theme: Theme },
+    follows: ({ theme }) => ({ mode: theme }),
+    compute: (_page, _services, { mode }) => ({ title: "Trails", htmlAttributes: { "data-theme": mode } }),
+  },
+  view: (_, ui) => ui.outlet(),
+  pages: [home],
+})
+```
+
 Only a failure shown at the destination changes the head. Loaded layouts keep their metadata. If a lower-level `Page.head` uses services, the failed route can read services from the app and surviving layouts. If a required service is missing, Adeptus skips that head and uses the fallback title.
 
 For a Vite 8 project with ESM enabled, add this `vite.config.ts`. Vite+ projects can import `defineConfig` from `vite-plus`.
@@ -73,6 +95,7 @@ The plugin generates the HTML shell, browser entry and server entry. It includes
 - For a public site, use `adeptus({ output: "static" })`. It renders literal paths and `404.html` at build time. For dynamic routes, export `pagePaths` from `src/app.ts` using the same data as your links. Set `hydrate: true` for browser navigation or interaction. Custom server entries must also export the paths and declare public responses with `headers: () => ({ "cache-control": "public, max-age=0" })`. A private or `no-store` response stops the build. Add `sitemap: { origin: "https://example.com" }` to write `sitemap.xml` of those pages and a `robots.txt` that points to it (one of your own in `public/` is kept). An unmatched address gets the not-found screen's heading as its `<title>`, under the heads of the layouts that loaded.
 - In `vp dev`, an edit of `src/app.ts` or a module it imports redraws the screen in place when the routes keep their contract (ids, paths, nesting, and what each says of its data, guards and actions): the new views are drawn over the old ones, so the router, its store, what is typed in fields, the scroll and components' `state` stay. An edit of a route's data, or of the tree, loads the page again. A function's source is compared, not the module constants it reads. Outside the generated entry, `start`'s `App.replace(nextApp)` does the same.
 - For a browser-only app, use `adeptus({ output: "spa" })`.
+- Each `serve(entry, options)` call from `@adeptus/core/node` calls `entry.dispose()` if provided when the listener closes or fails to bind. To share services across listeners, take `const { dispose, ...app } = entry` and pass `app` to every `serve` call. Your host must call `await dispose?.()` once after all startup attempts settle and all successful listeners finish closing, even if none started.
 - A Fetch host can use `adeptus({ adapter: "fetch" })` and import `fetch` from `dist/server/fetch.mjs`. Serve the client assets alongside it. For Cloudflare, pair `adeptus({ adapter: "cloudflare" })` with the platform plugin and `createWorker` from `@adeptus/core/worker`. The platform owns the Worker environment.
 - For local inspection with the optional `@adeptus/devtools` and `@adeptus/ui` packages installed, set `devtools: true`. The generated browser entry loads the panel during development. The devtools bridge and its MCP endpoint answer only loopback connections from this machine, even when Vite listens on the network with `--host`. `devtools: { remoteBridge: true }` opens them to anyone who reaches the dev server.
 
@@ -196,12 +219,32 @@ For a custom mount, supply `src/entry.client.ts`. A custom `index.html` controls
 
 ### Connect a form to a server action
 
-Declare each form once in the page's `actions` object. The key is the intent. `page.intent("rename")` generates the submit button's name and value, and TypeScript checks that the intent exists.
+Declare each form once in the page's `actions` object. The key is the intent. `page.intent("rename")` generates the submit button's name and value, and TypeScript checks that the intent exists. Draw the fields and the submit button with `Input` and `Button` from `@adeptus/ui` inside the native form, so it submits with and without JavaScript.
 
 ```ts
 import { Schema } from "effect"
 import { FormAction } from "@adeptus/core"
 import { App, Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
+
+const Fields = Page.component(
+  {
+    state: () => ({
+      name: Input.local({ id: "profile-name" }),
+      save: Button.local({ id: "profile-save", type: "submit" }),
+    }),
+  },
+  (intent: { name: "intent"; value: "rename" }, _, ui) => {
+    const { name, save } = ui.state.value
+    return ui.el(
+      "div",
+      {},
+      name.render({}, () => Input.Root(ui, name, { attrs: { name: "name", "aria-label": "Display name" } })),
+      save.render({}, () => Button.Root(ui, save, { attrs: intent }, "Save")),
+    )
+  },
+)
 
 export const editor = Page.define({
   path: "/profile",
@@ -212,13 +255,7 @@ export const editor = Page.define({
       error: Schema.String,
     }),
   },
-  view: (page, { el }) =>
-    el(
-      "form",
-      { method: "post" },
-      el("input", { name: "name", "aria-label": "Display name" }),
-      el("button", page.intent("rename"), "Save"),
-    ),
+  view: (page, ui) => ui.el("form", { method: "post" }, Fields(ui, page.intent("rename"))),
 })
 
 export const app = App.define({ pages: [editor] })
@@ -271,10 +308,10 @@ Without an explicit redirect, a native form returns to its URL. An enhanced form
 ```ts
 import { Form } from "@adeptus/core/web"
 
-ui.el("button", { ...page.intent("rename"), ref: Form.resetOnSuccess() }, "Save")
+save.render({}, () => Button.Root(ui, save, { attrs: { ...intent, ref: Form.resetOnSuccess() } }, "Save"))
 ```
 
-The ref preserves edits made while waiting for a reply. If a component stores a draft in `ui.state`, clear the draft in the form's `on.reset` handler too. For example, use `on: { reset: () => ui.state.set({ text: "" }) }` for a component whose state is `{ text: string }`. A textarea accepts `ui.el("textarea", { name: "body", value: text })`. An explicit value takes precedence over child text and is escaped in server HTML.
+The ref preserves edits made while waiting for a reply. If a component stores a draft in `ui.state`, clear the draft in the form's `on.reset` handler too. For example, use `on: { reset: () => ui.state.set({ text: "" }) }` for a component whose state is `{ text: string }`. `Textarea.Root` from `@adeptus/ui/input` takes the draft as `attrs: { name: "body", value: text }`. An explicit value takes precedence over child text and is escaped in server HTML.
 
 ### Revalidate after a save
 
@@ -303,6 +340,7 @@ When a native POST is invalid or refused, the server draws the page again with t
 ```ts
 import { Match } from "effect"
 import { Navigator, Page, RouterStatus } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 
 export const Feedback = Page.component(
   {
@@ -343,8 +381,12 @@ export const Link = Page.component(
     ),
 )
 
-export const Back = Page.component({ uses: { nav: Navigator } }, (_, { nav }, ui) =>
-  ui.el("button", { type: "button", on: { click: () => nav.back } }, "Back"),
+export const Back = Page.component(
+  { state: () => ({ back: Button.local({ id: "back" }) }), uses: { nav: Navigator } },
+  (_, { nav }, ui) => {
+    const { back } = ui.state.value
+    return back.render({}, () => Button.Root(ui, back, { attrs: { on: { click: () => nav.back } } }, "Back"))
+  },
 )
 
 export const Progress = Page.component(
@@ -394,14 +436,7 @@ const Saved = Page.component(
 export const editor = Page.define({
   path: "/profile",
   actions: { rename },
-  view: (page, ui) =>
-    ui.el(
-      "form",
-      { method: "post" },
-      ui.el("input", { name: "name", "aria-label": "Display name" }),
-      ui.el("button", page.intent("rename"), "Save"),
-      Saved(ui, {}),
-    ),
+  view: (page, ui) => ui.el("form", { method: "post" }, Fields(ui, page.intent("rename")), Saved(ui, {})),
 })
 ```
 
@@ -420,10 +455,12 @@ This ref holds a blocker while the form is on screen. The reader confirms before
 ```ts
 import { Effect } from "effect"
 import { Navigator, Page } from "@adeptus/core/web"
+import { Textarea } from "@adeptus/ui/input"
 
 const edited = (form: HTMLFormElement) =>
-  Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")).some(
-    (field) => field.value !== field.defaultValue,
+  Array.from(form.elements).some(
+    (field) =>
+      (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.value !== field.defaultValue,
   )
 
 const keepEdits = Page.ref<HTMLFormElement>()((form) =>
@@ -435,10 +472,14 @@ const keepEdits = Page.ref<HTMLFormElement>()((form) =>
   }),
 )
 
+const Body = Page.component({ state: () => ({ body: Textarea.local({ id: "note-body" }) }) }, (_: {}, __, ui) => {
+  const { body } = ui.state.value
+  return body.render({}, () => Textarea.Root(ui, body, { attrs: { name: "body", "aria-label": "Note" } }))
+})
+
 export const note = Page.define({
   path: "/notes/new",
-  view: (_, ui) =>
-    ui.el("form", { method: "post", ref: keepEdits() }, ui.el("textarea", { name: "body", "aria-label": "Note" })),
+  view: (_, ui) => ui.el("form", { method: "post", ref: keepEdits() }, Body(ui, {})),
 })
 ```
 
@@ -586,51 +627,73 @@ Declare a component once at module scope. Each occurrence gets its own model, ev
 
 ```ts
 import { Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
 
-const Counter = Page.component({ state: () => 0 }, (_props, _services, { el, state }) =>
-  el(
-    "button",
-    {
-      type: "button",
-      on: { click: () => state.update((count) => count + 1) },
-    },
-    state.value,
-  ),
+const Counter = Page.component(
+  { state: ({ id }: { id: string }) => ({ count: 0, add: Button.local({ id }) }) },
+  (_props, _services, ui) => {
+    const { count, add } = ui.state.value
+    return add.render({}, () =>
+      Button.Root(
+        ui,
+        add,
+        { attrs: { on: { click: () => ui.state.update((s) => ({ ...s, count: s.count + 1 })) } } },
+        count,
+      ),
+    )
+  },
 )
 
 const Counters = Page.component({ uses: {} }, (_props, _services, ui) =>
-  ui.el("section", {}, Counter(ui, {}), Counter(ui, {})),
+  ui.el("section", {}, Counter(ui, { id: "first" }), Counter(ui, { id: "second" })),
 )
 ```
 
-`state.value` is the snapshot for this draw. Return `state.set(0)` to replace it or `state.update(fn)` to calculate the next value from the latest one. The event handler returns an Effect that the renderer runs. A local change redraws its component. Use `uses` and `follows` alongside `state` for data shared with other components.
+`ui.state.value` is the snapshot for this draw. Return `ui.state.set(value)` to replace it or `ui.state.update(fn)` to calculate the next value from the latest one. The event handler returns an Effect that the renderer runs. A local change redraws its component. Use `uses` and `follows` alongside `state` for data shared with other components.
 
-Within a mounted parent, the renderer matches the component definition and its place in the template. An empty `ui.when` keeps the places after it stable. In a changing list, give each row a stable key, as in `cities.map(city => Counter(ui, { key: city.slug }))`. Keys are unique among siblings and belong to the renderer. Changing a key starts a fresh mount. Removing a row discards its state, even if the same key returns later.
+Within a mounted parent, the renderer matches the component definition and its place in the template. An empty `ui.when` keeps the places after it stable. In a changing list, give each row a stable key, as in `cities.map(city => Counter(ui, { key: city.slug, id: city.slug }))`. Keys are unique among siblings and belong to the renderer. Changing a key starts a fresh mount. Removing a row discards its state, even if the same key returns later.
+
+The initializer receives the props of the mount's first draw, without `key`. Use them to give each row's controls their own IDs. Annotate the props on `state` and the draw function infers them. Later props reach the draw function but do not run the initializer again.
+
+```ts
+import { Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+
+const Remove = Page.component(
+  { state: ({ id }: { id: string; title: string }) => Button.local({ id: "remove-" + id }) },
+  ({ title }, _, ui) => ui.state.value.render({}, () => Button.Root(ui, ui.state.value, {}, "Remove ", title)),
+)
+// In a list: tasks.map((task) => Remove(ui, { key: task.id, id: task.id, title: task.title }))
+```
 
 Keep the initializer pure and deterministic. Server rendering and hydration initialize separately. Use `Page.ref` for resources that need a browser element and cleanup.
 
 ### Own an imperative object for one element
 
-Use `Page.elementResource` when a ref needs to share its acquired value with subsequent draws or a sibling's event handler. Allocate one handle per element in `state`. This example assumes an application function `mountMap(canvas)` that returns a map with `select`, `reset` and `destroy` methods.
+Use `Page.elementResource` when a ref needs to share its acquired value with subsequent draws or a sibling's event handler. Allocate one handle per element in `state`, next to the `@adeptus/ui` handles of its controls. This example assumes an application function `mountMap(canvas)` that returns a map with `select`, `reset` and `destroy` methods.
 
 ```ts
 const MapPanel = Page.component(
   {
-    state: () =>
-      Page.elementResource<HTMLCanvasElement>()((canvas) =>
+    state: () => ({
+      scene: Page.elementResource<HTMLCanvasElement>()((canvas) =>
         Effect.acquireRelease(
           Effect.sync(() => mountMap(canvas)),
           (map) => Effect.sync(() => map.destroy()),
         ),
       ),
+      reset: Button.local({ id: "reset-map" }),
+    }),
   },
   (props: { city: string }, _, ui) => {
-    const scene = ui.state.value
+    const { scene, reset } = ui.state.value
     return ui.el(
       "section",
       {},
       ui.el("canvas", { ref: scene.bind((map) => map.select(props.city)) }),
-      ui.el("button", { type: "button", on: { click: () => scene.use((map) => map.reset()) } }, "Reset"),
+      reset.render({}, () =>
+        Button.Root(ui, reset, { attrs: { on: { click: () => scene.use((map) => map.reset()) } } }, "Reset"),
+      ),
     )
   },
 )
@@ -734,6 +797,40 @@ The server builds route and `requestLayer` services per request, and `appLayer` 
 
 For nested routes, `tree.href` checks the combined search fields of the layouts and the page. Reuse the same field codec when two levels declare the same name. Use `Route.redirect(tree.href(...))` when a redirect needs the parent layout's search fields.
 
+## Enforce the practices with lint
+
+`@adeptus/core/lint` holds lint rules for [Vite+](https://viteplus.dev). Each refuses a pattern the guides rule out, and its message names what to write instead, so an agent can correct its own code. The starters turn them on and check them with `npm run lint`. In an existing app, add them to `vite.config.ts` and run `npx vp lint src`:
+
+```ts
+import { recommended } from "@adeptus/core/lint"
+import { adeptus } from "@adeptus/core/vite"
+import { defineConfig } from "vite-plus"
+
+export default defineConfig({
+  plugins: [adeptus()],
+  lint: {
+    jsPlugins: ["@adeptus/core/lint"],
+    overrides: [{ files: ["src/**"], excludeFiles: ["src/**/*.test.ts"], rules: recommended }],
+  },
+})
+```
+
+`recommended` turns every rule on as an error, and an update of the framework can add rules to it. Their names start with `adeptus-app/`:
+
+| Rule                    | Refuses                                                                                                          | Use instead                                                      |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `no-built-href`         | A link joined from strings, such as `"/trails/" + name`                                                          | `page.href`, `page.hrefSelf` or `app.href`                       |
+| `no-browser-navigation` | `history.pushState`, `history.back` or writing `location.href`                                                   | The `Navigator` service, or `tools.navigate` in a ref            |
+| `no-fetch-in-view`      | `fetch`, `EventSource` or `WebSocket` in a view, component or ref                                                | `load`, `query` or `resources`, or a service the page `provides` |
+| `no-browser-in-loader`  | `window`, `document` or `localStorage` in a loader, query or guard                                               | The loader's `params`, `search` or `url`, or a page service      |
+| `no-run-in-view`        | `Effect.runSync`, `runPromise` or `runFork` in a page or component                                               | Return the Effect                                                |
+| `no-module-state`       | A module variable, `Map` or `Ref` that functions change                                                          | Component state, a `SubscriptionRef` service or `Query.define`   |
+| `no-tag-chain`          | A chain of `_tag` checks on one value, or a `switch` over it                                                     | `Match.valueTags`                                                |
+| `no-random-id`          | A control or element `id` from `Math.random`, `randomUUID` or a counter                                          | A fixed id, or one built from the row's props                    |
+| `data-before-view`      | A `query` or `load` that takes `params` or `search`, written after the `head`, `actions` or `view` that reads it | Data first, so TypeScript infers `data`                          |
+
+To allow an exception, add an override that turns the rule off for the files that need it. The rules read one file at a time, so a link or a request that a helper in another file builds passes. They use Oxlint's JavaScript plugins, which are in alpha. `@adeptus/ui/lint` adds the rules for controls and the DOM.
+
 ## Package entry points
 
 | Import path                       | What it provides                                                                                                                                                                                                          |
@@ -750,6 +847,7 @@ For nested routes, `tree.href` checks the combined search fields of the layouts 
 | `@adeptus/core/renderer/template` | Template primitives and the default template renderer                                                                                                                                                                     |
 | `@adeptus/core/node`              | `serve` for a built app on Node, and `dispatch`, `requestOf` and `send` for a Node host of your own                                                                                                                       |
 | `@adeptus/core/worker`            | `createWorker` for a built app on a Worker runtime                                                                                                                                                                        |
+| `@adeptus/core/lint`              | Lint rules for an application's code, and `recommended` to turn them on                                                                                                                                                   |
 | `@adeptus/core/vite`              | Vite dev, preview and Node middleware hosts for HTTP routes and documents                                                                                                                                                 |
 
 `@adeptus/core/internal` is what the framework's own packages and generated entries share, such as the wire format of the server payload. It is not public API: it changes in any release and the API reference leaves it out.

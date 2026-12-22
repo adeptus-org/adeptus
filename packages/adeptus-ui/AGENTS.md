@@ -1,10 +1,11 @@
 # @adeptus/ui
 
-Headless, accessible controls for Adeptus templates. Read `node_modules/@adeptus/core/AGENTS.md` first for pages, routes, data and navigation. `skills/adeptus-ui/SKILL.md` next to this guide covers choosing a state owner and checking a control.
+Headless, accessible controls for Adeptus templates. Every control an app draws comes from this package: never a raw `button`, visible `input`, `select`, `textarea`, `dialog` or `details`, and never an element built or wired by hand. Read `node_modules/@adeptus/core/AGENTS.md` first for pages, routes, data and navigation. `skills/adeptus-ui/SKILL.md` next to this guide covers choosing a state owner and checking a control.
 
 ## Public imports
 
 - One subpath per control, such as `@adeptus/ui/switch`, `@adeptus/ui/tabs` or `@adeptus/ui/dialog`. List them in this package's `package.json` exports and read each subpath's declarations for its parts and events.
+- `@adeptus/ui/lint`: the lint rules that refuse raw controls and imperative DOM. If `vite.config.ts` does not name it in `lint.jsPlugins`, propose adding it as the README shows under “Enforce the controls with lint”.
 - `@adeptus/ui/layer.css`: import once for the layer styles. Supply the application styles yourself.
 - Return an Effect from a control's callback, such as `onCheckedChange`; the control runs it. Never call `Effect.runSync` there.
 - Every control has `make` (a scoped service) and `local` (Page.component state, controlled through `render`).
@@ -17,7 +18,7 @@ Headless, accessible controls for Adeptus templates. Read `node_modules/@adeptus
 - A control shared by several components: allocate a `SubscriptionRef` and the control with `make` in a scoped Layer that the owning route `provides`. Components follow the ref with `follows`.
 - A choice that belongs in the URL: derive it from the decoded `search` and navigate on change.
 
-Give each control an `id` that stays the same during server rendering and hydration. Draw every part inside the handle's `render` callback. Pass HTML attributes, `on` handlers and refs inside `attrs`. Use `slotProps` for a part's own inputs, such as `{ slotProps: { value: "activity" }, attrs: { class: "tab" } }` for `Tabs.Tab`.
+Give each control an `id` that stays the same during server rendering and hydration. In a list, build it from the row's props: `state: ({ id }: Row) => Button.local({ id: "remove-" + id })`. Draw every part inside the handle's `render` callback. Pass HTML attributes, `on` handlers and refs inside `attrs`. Use `slotProps` for a part's own inputs, such as `{ slotProps: { value: "activity" }, attrs: { class: "tab" } }` for `Tabs.Tab`.
 
 ## Keep a single switch local
 

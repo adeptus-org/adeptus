@@ -1,6 +1,6 @@
 import { Effect, Option } from "effect"
 import { createServerEntry } from "@adeptus/core/server"
-import { app } from "./app"
+import { app, services } from "./app"
 import { articles } from "./articles"
 import { apiHref, apiIndex, articleHref } from "./paths"
 
@@ -18,6 +18,7 @@ export const pagePaths = [
 ]
 
 export const { render, dispose } = createServerEntry(app, {
+  appLayer: services,
   headers: () => ({ "cache-control": "public, max-age=0" }),
   status: ({ screen }) =>
     screen._tag === "Failed" && screen.error._tag === "LoadFailed" ? Option.some(404) : Option.none(),

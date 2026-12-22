@@ -1,6 +1,6 @@
 {
   "name": "@adeptus-example/playground",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,6 +10,7 @@
     "build": "vp build",
     "preview": "vp preview",
     "sync": "adeptus sync",
+    "lint": "vp lint src",
     "typecheck": "npm run sync && tsc --noEmit && tsc -p cloud/tsconfig.json",
     "test": "vp test run",
     "e2e": "node scripts/e2e.mjs",
@@ -18,18 +19,18 @@
     "deploy": "vp run build:worker && cf deploy --prebuilt"
   },
   "dependencies": {
-    "@adeptus/core": "0.6.0",
-    "@adeptus/devtools": "0.6.0",
-    "@adeptus/ui": "0.6.0",
+    "@adeptus/core": "0.7.0",
+    "@adeptus/devtools": "0.7.0",
+    "@adeptus/ui": "0.7.0",
     "effect": "4.2.1"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "2.0.0-rc.10",
-    "@cloudflare/workers-types": "5.20261207.1",
+    "@cloudflare/vite-plugin": "2.2.0",
+    "@cloudflare/workers-types": "5.20261217.1",
     "@types/node": "^24.0.0",
-    "cf": "1.0.0-rc.9",
+    "cf": "1.2.0",
     "happy-dom": "^21.0.4",
-    "playwright": "^1.63.0",
+    "playwright": "^1.66.1",
     "typescript": "^7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
     "vite-plus": "1.9.0"

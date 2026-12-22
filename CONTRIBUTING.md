@@ -12,7 +12,7 @@ npm run check
 npm run test:memory
 ```
 
-The Adeptus skills in the workspace link to the package sources. Edit the files under `packages/*/skills/`. Run `npm run check:agents` to compile the examples. After building the framework, `npm run qa:first-site` installs the core archive in a clean npm project, runs skill setup twice, and builds and browses the shipped example.
+The Adeptus skills in the workspace link to the package sources. Edit the files under `packages/*/skills/`. Run `npm run check:agents` to compile their examples and the ones in the READMEs, and to check that they draw controls with `@adeptus/ui`. After building the framework, `npm run qa:first-site` installs the core archive in a clean npm project, runs skill setup twice, and builds and browses the shipped example.
 
 For a discovery evaluation, generate a fresh app with the packed starter outside the repository, install dependencies and open a new agent session there. Give it only this brief.
 

@@ -314,6 +314,8 @@ export const KeysExpired = /*#__PURE__*/ Schema.TaggedStruct("KeysExpired", {
   cause: ExpiryBatch.fields.cause,
   /** Affected keys, including dependents and any explicitly requested names. */
   keys: ExpiryBatch.fields.keys,
+  /** Names supplied by the caller, before expanding tags, families and dependents. */
+  requested: ExpiryBatch.fields.requested,
 })
 
 /** A route joined a load already in progress. Its parents identify the

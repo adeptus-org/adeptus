@@ -232,6 +232,25 @@ it.live("runs a toast's progress bar, which takes the toast's id from it", () =>
   }),
 )
 
+it.live("focuses a select's native label target without opening the list", () =>
+  Effect.gen(function* () {
+    const model = yield* Select.make({ id: "model" })
+    const root = yield* mount((ui) =>
+      model.render({}, () =>
+        Select.Root(ui, model, {}, Select.Label(ui, model, {}, "Model"), Select.Trigger(ui, model)),
+      ),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("button")).not.toBeNull())
+    const label = root.querySelector("label")
+    const trigger = root.querySelector("button")
+    if (!label || !trigger) throw new Error("Missing select parts")
+    expect(label.htmlFor).toBe(trigger.id)
+    label.click()
+    expect(document.activeElement).toBe(trigger)
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+  }),
+)
+
 it.live("names a select's trigger by the label of the field around it", () =>
   Effect.gen(function* () {
     const field = yield* Field.make({ id: "country-field" })
@@ -470,5 +489,78 @@ it.live("keeps textarea submission working when field names shadow form methods"
     expose("requestSubmit")
     enter()
     expect(submitted).toHaveLength(2)
+  }),
+)
+
+it.live("follows the fieldset around a local button, also when drawn while disabled", () =>
+  Effect.gen(function* () {
+    const Form = Page.component(
+      { state: () => ({ busy: false, draws: 0, save: Button.local({ id: "save" }) }) },
+      (_: {}, __, ui) => {
+        const { busy, draws, save } = ui.state.value
+        return ui.el(
+          "div",
+          {},
+          ui.el("i", { on: { click: () => ui.state.update((s) => ({ ...s, busy: !s.busy })) } }),
+          ui.el("b", { on: { click: () => ui.state.update((s) => ({ ...s, draws: s.draws + 1 })) } }, draws),
+          ui.el(
+            "fieldset",
+            { disabled: busy },
+            save.render({}, () => Button.Root(ui, save, {}, "Save")),
+          ),
+        )
+      },
+    )
+    const root = yield* mount((ui) => ui.el("section", {}, Form(ui, {})))
+    const shown = () => root.querySelector("button")?.hasAttribute("data-disabled")
+    yield* Effect.promise(() => expect.poll(shown).toBe(false))
+    root.querySelector("i")?.click()
+    yield* Effect.promise(() => expect.poll(shown).toBe(true))
+    root.querySelector("b")?.click()
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("b")?.textContent).toBe("1"))
+    root.querySelector("i")?.click()
+    yield* Effect.promise(() => expect.poll(shown).toBe(false))
+    expect(root.querySelector("button")?.disabled).toBe(false)
+  }),
+)
+
+it.live("lets an author's aria-label name a select's trigger over its visible label", () =>
+  Effect.gen(function* () {
+    const Modes = Page.component(
+      { state: () => ({ named: Select.local({ id: "named" }), labelled: Select.local({ id: "labelled" }) }) },
+      (_: {}, __, ui) => {
+        const { named, labelled } = ui.state.value
+        return ui.el(
+          "div",
+          {},
+          named.render({}, () =>
+            Select.Root(
+              ui,
+              named,
+              {},
+              Select.Label(ui, named, {}, "Fetch"),
+              Select.Trigger(ui, named, { attrs: { "aria-label": "Request mode" } }),
+            ),
+          ),
+          labelled.render({}, () =>
+            Select.Root(
+              ui,
+              labelled,
+              {},
+              Select.Label(ui, labelled, {}, "Fetch"),
+              Select.Trigger(ui, labelled, { attrs: { "aria-label": " " } }),
+            ),
+          ),
+        )
+      },
+    )
+    const root = yield* mount((ui) => ui.el("section", {}, Modes(ui, {})))
+    yield* Effect.promise(() => expect.poll(() => root.querySelectorAll("button").length).toBe(2))
+    // The SDK settles which label names the trigger after its parts mount.
+    yield* Effect.sleep("20 millis")
+    // A reference to itself reads the element's own aria-label.
+    const reference = (id: string) => root.querySelector(`#${id}-trigger`)?.getAttribute("aria-labelledby")
+    expect(reference("named")).toBe("named-trigger")
+    expect(reference("labelled")).toBe("labelled-label")
   }),
 )

@@ -62,8 +62,9 @@ const text = (file) => readFile(file, "utf8")
 const deep = "/trails/Calima"
 // Gzipped JavaScript of the app template's client build. Raise it deliberately.
 // Effect 4.2.1 added about 760 gzipped bytes to the client (149,273 with 4.2.0), and
-// drawing what follows RouterStatus with the screen about 310 more (150,346).
-const clientBudget = 150_500
+// drawing what follows RouterStatus with the screen about 310 more (150,346). A page's head
+// that follows services and a component that a control can redraw added 13 to 150,495.
+const clientBudget = 150_600
 
 async function exercise(project, template, mode) {
   const { createServer, preview } = await import(pathToFileURL(join(project, "node_modules/vite-plus/dist/index.js")))
@@ -192,6 +193,29 @@ function rejectBuild(project, expected) {
   const result = npmSpawn(["run", "build"], { cwd: project, encoding: "utf8", env: shell() })
   assert.notEqual(result.status, 0)
   assert.match(result.stdout + result.stderr, expected)
+}
+
+/** A new project passes its own lint. A link joined by hand fails it, and so does a control
+ * drawn by hand where the template installs @adeptus/ui. */
+async function verifyLint(project, inspected) {
+  npm(project, "run", "lint")
+  const file = join(project, "src/raw.ts")
+  const code = `import { Page } from "@adeptus/core/web"
+
+export const Save = Page.component({}, (_, __, ui) => ui.el("button", {}, "Save"))
+export const Trail = Page.component({}, ({ name }: { name: string }, _, ui) => ui.el("a", { href: "/trails/" + name }))
+export const read = () => document.querySelector("button")
+`
+  await writeFile(file, code)
+  const result = npmSpawn(["run", "lint"], { cwd: project, encoding: "utf8", env: shell() })
+  assert.notEqual(result.status, 0)
+  const output = result.stdout + result.stderr
+  assert.match(output, /no-built-href[\s\S]*page\.href/)
+  if (inspected) {
+    assert.match(output, /no-raw-control[\s\S]*Button from @adeptus\/ui\/button/)
+    assert.match(output, /no-imperative-dom[\s\S]*querySelector/)
+  }
+  await rm(file)
 }
 
 async function addTrail(project) {
@@ -588,6 +612,7 @@ try {
     // imports, and `vp test` runs the one Vite+ depends on.
     assert.deepEqual(vitestCopies(project), ["node_modules/vitest"])
     npm(project, "run", "typecheck")
+    await verifyLint(project, inspected)
     npm(project, "test")
     if (template !== "cloudflare") await exercise(project, template, "dev")
     npm(project, "run", "build")

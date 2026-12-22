@@ -38,7 +38,8 @@ async function checkReleaseDocs() {
     const { rows } = sections.find(({ id }) => id === section).table
     return rows.flatMap((row) => Array.from(row[column].matchAll(/`([^`]+)`/g), ([, name]) => name)).sort()
   }
-  const controls = expected.filter((name) => name.startsWith("@adeptus/ui/") && name !== "@adeptus/ui/primitive")
+  const others = ["@adeptus/ui/primitive", "@adeptus/ui/lint"]
+  const controls = expected.filter((name) => name.startsWith("@adeptus/ui/") && !others.includes(name))
   assert.deepEqual(
     await listedNames("ui", "available-primitives", 1),
     controls.map((name) => name.slice("@adeptus/ui/".length)),
@@ -88,7 +89,7 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
   for (const route of [...routes, missing]) {
     const response = await page.goto(route)
     assert.equal(response.status(), route === missing ? 404 : 200, route)
-    if (javaScriptEnabled) await page.locator("html[data-enhanced]").waitFor({ timeout: 8000 })
+    if (javaScriptEnabled) await page.locator("html[data-app-ready]").waitFor({ timeout: 8000 })
     const documentInfo = await page.evaluate(() => ({
       title: document.title,
       canonicals: Array.from(document.querySelectorAll('link[rel="canonical"]'), (link) => link.href),
@@ -229,8 +230,12 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
         const groups = page.locator("#compare .matrix")
         const frameworks = groups.first()
         const agents = groups.last()
-        for (const [index, name] of ["Next.js", "Remix 3", "TanStack Start"].entries()) {
-          await frameworks.locator("select").selectOption(String(index))
+        // The picker needs scripts; without them each group compares the first product.
+        for (const name of javaScriptEnabled ? ["Next.js", "Remix 3", "TanStack Start"] : ["Next.js"]) {
+          if (javaScriptEnabled) {
+            await frameworks.getByRole("combobox").click()
+            await page.getByRole("option", { name, exact: true }).click()
+          }
           assert.deepEqual(await frameworks.locator("thead th:visible").allTextContents(), [
             "Routing and rendering",
             "Adeptus",
@@ -243,11 +248,14 @@ async function readDocuments(browser, baseURL, javaScriptEnabled) {
             name,
           ])
         }
-        await agents.locator("select").selectOption({ label: "Chrome DevTools MCP" })
+        if (javaScriptEnabled) {
+          await agents.getByRole("combobox").click()
+          await page.getByRole("option", { name: "Chrome DevTools MCP", exact: true }).click()
+        }
         assert.deepEqual(await agents.locator("thead th:visible").allTextContents(), [
           "Agent tools",
           "Adeptus MCP",
-          "Chrome DevTools MCP",
+          javaScriptEnabled ? "Chrome DevTools MCP" : "Next.js MCP",
         ])
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
       }
@@ -347,7 +355,7 @@ async function checkNavigation(browser, baseURL, documents) {
   }
 
   await page.goto("/")
-  await page.locator("html[data-enhanced]").waitFor()
+  await page.locator("html[data-app-ready]").waitFor()
   assert.equal(await page.locator("h1").textContent(), "A full-stack framework built for agents.")
   assert.equal(await page.locator("#trail-url").count(), 0)
   assert.equal(await page.locator(".navigation-demo").count(), 0)
@@ -381,7 +389,7 @@ async function checkNavigation(browser, baseURL, documents) {
   await ready(section)
   assert.deepEqual(documentRequests, [], "Search and history should keep the current document")
   await page.goto("/docs/testing#interrupt-navigation")
-  await page.locator("html[data-enhanced]").waitFor()
+  await page.locator("html[data-app-ready]").waitFor()
   const demo = page.locator(".navigation-demo")
   const choose = async (name) => demo.getByRole("button", { name, exact: true }).click()
   assert.ok(await demo.getByRole("radio", { name: "When ready" }).isChecked())
@@ -421,7 +429,7 @@ async function checkReader(browser, baseURL) {
     })
   })
   await page.goto("/")
-  await page.locator("html[data-enhanced]").waitFor()
+  await page.locator("html[data-app-ready]").waitFor()
   const prompt = page.locator("#agent-prompt pre code")
   const start = page.getByRole("link", { name: "Start with an agent" })
   const copyPrompt = page.locator("#agent-prompt button[data-copy]")
@@ -468,7 +476,7 @@ async function checkReader(browser, baseURL) {
   })
   assert.deepEqual(image, [1200, 630])
   await page.goto("/docs/")
-  await page.locator("html[data-enhanced]").waitFor()
+  await page.locator("html[data-app-ready]").waitFor()
   assert.equal(await page.locator('link[rel="canonical"]').getAttribute("href"), absolute("/docs"))
   assert.equal(await page.locator("h1").textContent(), "Introduction")
   // A control's spoken name starts with the words people see on it, so voice users can say them.
@@ -504,21 +512,25 @@ async function checkReader(browser, baseURL) {
   assert.match(await result.textContent(), /^NotFound/)
 
   const nav = page.locator(".sidebar")
-  await nav.locator("summary", { hasText: "Architecture" }).click()
+  await nav.getByRole("button", { name: "Architecture" }).click()
   await nav.getByRole("link", { name: "Request lifecycle" }).click()
   await page.waitForURL("**/docs/request-lifecycle")
-  await nav.locator('details[open] a[aria-current="page"][href="/docs/request-lifecycle"]').waitFor()
+  await nav.locator('.nav-group[data-open] a[aria-current="page"][href="/docs/request-lifecycle"]').waitFor()
   await page.setViewportSize({ width: 360, height: 740 })
-  await page.locator(".mobile-nav > summary").click()
+  await page.getByRole("button", { name: "Documentation menu" }).click()
   await page.locator(".mobile-nav").getByRole("link", { name: "Services and layers" }).click()
   await page.waitForURL("**/docs/services")
-  await page.locator(".toc-mobile summary").click()
+  await page.getByRole("button", { name: "On this page" }).click()
   await page.locator('.toc-mobile a[href="#city-controls"]').click()
   await page.waitForURL("**/docs/services#city-controls")
   await page.waitForFunction(() => {
     const menu = document.querySelector(".toc-mobile")
     const heading = document.querySelector("#city-controls h3").getBoundingClientRect()
-    return !menu.open && heading.top >= menu.getBoundingClientRect().bottom && heading.bottom <= innerHeight
+    return (
+      !menu.hasAttribute("data-open") &&
+      heading.top >= menu.getBoundingClientRect().bottom &&
+      heading.bottom <= innerHeight
+    )
   })
   await page.reload()
   await page.waitForFunction(() => {

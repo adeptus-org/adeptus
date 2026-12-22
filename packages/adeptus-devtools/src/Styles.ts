@@ -225,7 +225,12 @@ export const devtoolsCss = `${Styles.css}
 }
 .popout-bar { min-height: 58px; padding-inline: 16px; gap: 12px; }
 .popout-bar .rec-pill, .popout-bar .tab-picker-btn, .popout-bar .url-bar { height: 32px; white-space: nowrap; }
-.popout-bar .url-bar, .popout-bar .url-bar input, .tab-picker-wrap { min-width: 0; }
+.popout-bar .url-bar { min-width: 160px; container-type: inline-size; }
+.popout-bar .url-bar input, .tab-picker-wrap { min-width: 0; }
+.popout-bar .dt-overhead { overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 280px) {
+  .url-bar .hint { display: none; }
+}
 .tab-picker-btn { max-width: 100%; }
 .tab-picker-btn .tp-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tab-picker-btn .meta-txt { color: var(--text-2); }
@@ -252,9 +257,9 @@ export const devtoolsCss = `${Styles.css}
 }
 .icon-btn.inspect-tool[aria-pressed="true"]::after { position: absolute; top: 2px; right: 2px; margin: 0; }
 .icon-btn.inspect-tool { width: 32px; height: 32px; }
-@media (max-width: 1210px) {
+@media (max-width: 1440px) {
   .popout-bar { gap: 6px; padding-inline: 10px; }
-  .popout-bar .meta-txt, .popout .url-bar .hint { display: none; }
+  .popout-bar .meta-txt { display: none; }
 }
 @media (max-width: 800px) {
   .head { gap: 5px; overflow-x: auto; }

@@ -1,4 +1,6 @@
 import { defineConfig } from "vite-plus"
+// From source: this file also configures the build that writes the package's `dist`.
+import { recommended } from "./packages/adeptus/src/lint"
 
 export default defineConfig({
   fmt: {
@@ -26,13 +28,37 @@ export default defineConfig({
     options: { typeAware: true, typeCheck: true },
     ignorePatterns: ["examples/market/alchemy/**"],
     // A conditional is said as one (AGENTS.md): see scripts/lint/conditionals.mjs.
-    jsPlugins: ["./scripts/lint/conditionals.mjs"],
+    // An application follows the framework's practices: see packages/adeptus/src/lint/rules.ts.
+    // A view draws its controls with @adeptus/ui (AGENTS.md): see packages/adeptus-ui/src/lint.ts.
+    jsPlugins: ["./scripts/lint/conditionals.mjs", "@adeptus/core/lint", "@adeptus/ui/lint"],
     rules: {
       "adeptus/no-match-as-if": "error",
       "adeptus/no-loop-over-option": "error",
     },
-    // The packages' own code: no `any`, no `!` and no `@ts-` comments.
     overrides: [
+      // Applications describe their DOM; only the framework's packages drive it.
+      {
+        files: ["examples/**/src/**", "website/src/**", "packages/create-adeptus/templates/**"],
+        rules: {
+          ...recommended,
+          "adeptus-dom/no-raw-control": "error",
+          "adeptus-dom/no-imperative-dom": "error",
+        },
+      },
+      // The orbit globe paints a canvas: there is no element tree for a view to describe. A
+      // browser entry reports a failed start, when no view exists to draw the message.
+      {
+        files: ["examples/orbit/src/globe/**", "**/src/entry.client.ts"],
+        rules: { "adeptus-dom/no-imperative-dom": "off" },
+      },
+      // Orbit's browser clock belongs to one document, and the playground's panel moves the
+      // address from outside the router on purpose.
+      { files: ["examples/orbit/src/timing/browser.ts"], rules: { "adeptus-app/no-module-state": "off" } },
+      {
+        files: ["examples/playground/src/playground/panel.ts"],
+        rules: { "adeptus-app/no-browser-navigation": "off" },
+      },
+      // The packages' own code: no `any`, no `!` and no `@ts-` comments.
       {
         files: ["packages/*/src/**"],
         rules: {

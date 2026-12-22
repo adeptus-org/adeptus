@@ -45,7 +45,9 @@ it(
       await page.goto(href)
       const edit = page.locator('input[name="title"]')
       await edit.fill("Test title")
-      await page.locator('input[value="action"]').evaluate((input) => (input as HTMLInputElement).click())
+      await page
+        .locator('#scenario-panel [role=radio][data-value="action"]')
+        .evaluate((radio) => (radio as HTMLButtonElement).click())
       const previousLength = await page.evaluate(() => history.length)
       const response = page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/title"))
       await page.locator('button[value="rename"]').evaluate((button) => (button as HTMLButtonElement).click())
