@@ -93,7 +93,7 @@ broken, 13 a property broken, for TLC and everystate alike; run time depends on 
 
 The [Models workflow](../.github/workflows/models.yml) runs the same check with TLC
 v1.8.0 (`tla2tools.jar`, pinned by its SHA-256) on Java 21, every Monday, by hand,
-and on every change to `specs/`, `tear/`, `packages/adeptus/src/core/router/` or
+and on every push to `main` that changes `specs/`, `tear/`, `packages/adeptus/src/core/router/` or
 `packages/adeptus/src/cache/`. A pass there still says nothing of the code: each
 counterexample of the code before its fix is replayed on the code by
 `packages/adeptus/test/models/formal-findings.test.ts`, in the suite, and those of

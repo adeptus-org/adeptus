@@ -44,6 +44,7 @@ Core, ui and devtools are consumed through their built `dist`: after changing on
 - `npx vp test run <path>`: tests of one package or file. `npm run test:memory` runs them over the memory cache.
 - `npm run typecheck`, `npm run lint`, `npm run check:agents` on their own; `npm run fmt` applies the formatting.
 - `npm run qa:starters`, `npm run qa:package`, `npm run qa:docs`: generated projects, published archives and the docs site (see `CONTRIBUTING.md`).
+- Before opening a pull request, run the suites that [CONTRIBUTING.md](CONTRIBUTING.md#before-opening-a-pull-request) lists for what you changed and name them in its description. CI runs only `npm run check`, without a browser, on a pull request; the rest runs on `main`.
 
 ## Writing code here
 

@@ -1,12 +1,21 @@
 name: Models
-# The TLA+ models in specs/ and the tear model tests in tear/: weekly, by hand, and from
-# check.yml whenever the models or the router and cache they describe change (its
-# "Changed paths" job lists the paths).
+# The TLA+ models in specs/ and the tear model tests in tear/: weekly, by hand, and
+# on main whenever the models or the router and cache they describe change.
 on:
   schedule:
     - cron: "23 4 * * 1"
   workflow_dispatch:
-  workflow_call:
+  push:
+    branches: [main]
+    paths:
+      - specs/**
+      - tear/**
+      - packages/adeptus/src/core/router/**
+      - packages/adeptus/src/cache/**
+      - packages/adeptus/src/core/cache/**
+      - packages/adeptus/src/core/store/**
+      - scripts/check-models.mjs
+      - .github/workflows/models.yml
 
 permissions:
   contents: read
