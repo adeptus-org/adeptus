@@ -344,8 +344,7 @@ it.live("opens a triggerless drawer from external state and lets its close butto
     )
     const root = yield* mount((ui) => ui.el("main", {}, Sheet(ui, {})))
     yield* Effect.promise(() => expect.poll(() => root.querySelector("section")).not.toBeNull())
-    // The SDK can keep the closed content mounted but hidden after its exit.
-    const close = () => root.querySelector<HTMLButtonElement>('[role="dialog"]:not([hidden]) button')
+    const close = () => root.querySelector<HTMLButtonElement>('[role="dialog"] button')
     expect(close()).toBeNull()
     yield* SubscriptionRef.set(open, true)
     yield* Effect.promise(() => expect.poll(close).not.toBeNull())
@@ -356,7 +355,7 @@ it.live("opens a triggerless drawer from external state and lets its close butto
   }),
 )
 
-it.live("opens a local dialog, which has no root, through its component's state", () =>
+it.live("unmounts a local dialog and its backdrop after closing and draws fresh content on reopen", () =>
   Effect.gen(function* () {
     const Invite = Page.component(
       {
@@ -369,7 +368,14 @@ it.live("opens a local dialog, which has no root, through its component's state"
             "section",
             {},
             Dialog.Trigger(ui, dialog, {}, "Invite"),
-            Dialog.Content(ui, dialog, {}, Dialog.Title(ui, dialog, {}, "Invite people")),
+            Dialog.Backdrop(ui, dialog),
+            Dialog.Content(
+              ui,
+              dialog,
+              {},
+              Dialog.Title(ui, dialog, {}, "Invite people"),
+              Dialog.Close(ui, dialog, {}, "Cancel"),
+            ),
           ),
         )
       },
@@ -381,6 +387,15 @@ it.live("opens a local dialog, which has no root, through its component's state"
     trigger()?.click()
     yield* Effect.promise(() => expect.poll(() => root.querySelector("h2")?.textContent).toBe("Invite people"))
     expect(trigger()?.hasAttribute("data-open")).toBe(true)
+    const content = root.querySelector('[data-slot="dialog-content"]')
+    expect(root.querySelector('[data-slot="dialog-backdrop"]')).not.toBeNull()
+    root.querySelector<HTMLButtonElement>('[data-slot="dialog-close"]')?.click()
+    yield* Effect.promise(() =>
+      expect.poll(() => root.querySelector('[data-slot="dialog-content"], [data-slot="dialog-backdrop"]')).toBeNull(),
+    )
+    trigger()?.click()
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("h2")?.textContent).toBe("Invite people"))
+    expect(root.querySelector('[data-slot="dialog-content"]')).not.toBe(content)
   }),
 )
 
