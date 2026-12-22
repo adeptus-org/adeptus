@@ -3,8 +3,9 @@
 // installed packages. A block compiles on its own, unless its first line names its
 // file (`// src/app.ts`): the named blocks of one document form one project. The READMEs
 // also show excerpts, which use names their text explains: those are only checked for
-// imports that do not exist. Every block follows the rules for views in @adeptus/ui/lint.
+// imports that do not exist. Every block follows @adeptus/core/lint and @adeptus/ui/lint.
 import { Replay } from "@adeptus/core"
+import { recommended } from "@adeptus/core/lint"
 import { spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
@@ -160,9 +161,9 @@ try {
   await writeFile(
     join(dir, "lint.json"),
     JSON.stringify({
-      jsPlugins: ["@adeptus/ui/lint"],
+      jsPlugins: ["@adeptus/core/lint", "@adeptus/ui/lint"],
       categories: { correctness: "off" },
-      rules: { "adeptus-dom/no-raw-control": "error", "adeptus-dom/no-imperative-dom": "error" },
+      rules: { ...recommended, "adeptus-dom/no-raw-control": "error", "adeptus-dom/no-imperative-dom": "error" },
     }),
   )
   const lint = spawnSync("npx", ["vp", "lint", "-c", join(dir, "lint.json"), "--no-ignore", dir], { encoding: "utf8" })

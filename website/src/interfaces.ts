@@ -362,7 +362,7 @@ export const save = (write: Effect.Effect<void, string>) =>
         id: "enforce-controls",
         subsection: true,
         title: "Enforce the controls with lint",
-        body: "`@adeptus/ui/lint` holds two lint rules. `adeptus-dom/no-raw-control` refuses a native control the package covers and names the one to use. `adeptus-dom/no-imperative-dom` refuses building, querying, rewriting or wiring elements by hand. The `app`, `spa` and `cloudflare` starters turn both on: run `npm run lint`. In an existing app, add them to `vite.config.ts` and run `npx vp lint src`. To allow an exception, turn a rule off for the files that need it, as the last override does.",
+        body: "`@adeptus/ui/lint` holds two lint rules. `adeptus-dom/no-raw-control` refuses a native control the package covers and names the one to use. `adeptus-dom/no-imperative-dom` refuses building, querying, rewriting or wiring elements by hand. The `app`, `spa` and `cloudflare` starters turn both on, with the [framework's own rules](/docs/agents#lint): run `npm run lint`. In an existing app, add them to `vite.config.ts` and run `npx vp lint src`. To allow an exception, turn a rule off for the files that need it, as the last override does.",
         file: "vite.config.ts",
         code: `import { adeptus } from "@adeptus/core/vite"
 import { defineConfig } from "vite-plus"

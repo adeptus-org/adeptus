@@ -1,4 +1,5 @@
 import { defineConfig } from "vite-plus"
+import { recommended } from "@adeptus/core/lint"
 import { adeptus } from "@adeptus/core/vite"
 
 export default defineConfig(async ({ mode }) => ({
@@ -7,13 +8,17 @@ export default defineConfig(async ({ mode }) => ({
     mode === "cloudflare" && (await import("@cloudflare/vite-plugin")).cloudflare(),
   ],
   server: { host: "127.0.0.1", port: 5183 },
-  // Views draw their controls with @adeptus/ui and never drive the DOM by hand.
+  // Pages follow the framework's practices, and views draw their controls with @adeptus/ui.
   lint: {
-    jsPlugins: ["@adeptus/ui/lint"],
+    jsPlugins: ["@adeptus/core/lint", "@adeptus/ui/lint"],
     overrides: [
       {
         files: ["src/**"],
-        rules: { "adeptus-dom/no-raw-control": "error", "adeptus-dom/no-imperative-dom": "error" },
+        rules: {
+          ...recommended,
+          "adeptus-dom/no-raw-control": "error",
+          "adeptus-dom/no-imperative-dom": "error",
+        },
       },
       // The entry reports a failed start, when no view exists to draw the message.
       { files: ["src/entry.client.ts"], rules: { "adeptus-dom/no-imperative-dom": "off" } },

@@ -90,4 +90,4 @@ Before writing a component or browser integration, choose the owner of each valu
 
 ## 5. Check
 
-Run the project’s typecheck and build scripts. Test navigation with `Testing.router` and `TestClock`, and the server's HTML with `Testing.server`, as in the adeptus-verify skill. For server-rendered pages, open the page with JavaScript disabled to check the server HTML. For SPA output, load a nested URL directly in the production preview and reload it.
+Run the project’s typecheck, lint and build scripts. Fix an `adeptus-app` lint error with what its message names, and ask before turning a rule off for a file. Test navigation with `Testing.router` and `TestClock`, and the server's HTML with `Testing.server`, as in the adeptus-verify skill. For server-rendered pages, open the page with JavaScript disabled to check the server HTML. For SPA output, load a nested URL directly in the production preview and reload it.

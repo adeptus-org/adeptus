@@ -60,7 +60,8 @@ Open the local URL printed by Vite, then follow the Calima link. Edit the pages 
 
 \`\`\`sh
 npm run typecheck
-${inspected(template) ? "npm run lint\n" : ""}npm test
+npm run lint
+npm test
 npm run build
 npm run preview
 \`\`\`
@@ -80,9 +81,11 @@ function agentGuide(template) {
         ? "Generate the server imports with `adeptus sync`, then run `tsc --noEmit`"
         : "Run `tsc --noEmit`",
     ],
-    ...(inspected(template)
-      ? [["npm run lint", "Lint `src/`. It refuses raw controls and DOM driven by hand in favor of `@adeptus/ui`"]]
-      : []),
+    [
+      "npm run lint",
+      "Lint `src/` for the framework's practices. Each message names what to use instead" +
+        (inspected(template) ? ", such as the `@adeptus/ui` control for a raw one" : ""),
+    ],
     ["npm test", "Run the Vitest tests in `src/**/*.test.ts`"],
     ["npm run build", "Build for production"],
     ["npm run preview", "Serve the production build"],
@@ -141,7 +144,7 @@ The project prepare script links the installed skills into \`.agents/skills/\` a
 | --- | --- |
 ${commands.map(([command, what]) => `| \`${command}\` | ${what} |`).join("\n")}
 
-Run \`npm run typecheck\`${inspected(template) ? ", `npm run lint`" : ""} and \`npm test\` after every change.
+Run \`npm run typecheck\`, \`npm run lint\` and \`npm test\` after every change.
 
 ## Files
 
@@ -187,17 +190,25 @@ async function options() {
   return { folder: resolve(folder), template, core: values.core }
 }
 
-const lint = `  // Views draw their controls with @adeptus/ui and never drive the DOM by hand. Tests may.
+/** The framework's practices, and the controls of the templates that install @adeptus/ui. */
+const lint = (
+  template,
+) => `  // Pages follow the framework's practices${inspected(template) ? " and draw their controls with @adeptus/ui" : ""}.
   lint: {
-    jsPlugins: ["@adeptus/ui/lint"],
+    jsPlugins: ["@adeptus/core/lint"${inspected(template) ? ', "@adeptus/ui/lint"' : ""}],
     overrides: [
       {
         files: ["src/**"],
-        rules: { "adeptus-dom/no-raw-control": "error", "adeptus-dom/no-imperative-dom": "error" },
-      },
-      {
-        files: ["src/**/*.test.ts"],
-        rules: { "adeptus-dom/no-raw-control": "off", "adeptus-dom/no-imperative-dom": "off" },
+        excludeFiles: ["src/**/*.test.ts"],
+        rules: ${
+          inspected(template)
+            ? `{
+          ...recommended,
+          "adeptus-dom/no-raw-control": "error",
+          "adeptus-dom/no-imperative-dom": "error",
+        }`
+            : "recommended"
+        },
       },
     ],
   },
@@ -206,13 +217,14 @@ const lint = `  // Views draw their controls with @adeptus/ui and never drive th
 function viteConfig(template) {
   const worker = template === "cloudflare" ? 'import { cloudflare } from "@cloudflare/vite-plugin"\n' : ""
   return `import { defineConfig } from "vite-plus"
+import { recommended } from "@adeptus/core/lint"
 import { adeptus } from "@adeptus/core/vite"
 ${worker}
 export default defineConfig({
   plugins: [
     ${plugins[template]},
   ],
-${inspected(template) ? lint : ""}})
+${lint(template)}})
 `
 }
 
@@ -241,6 +253,7 @@ function manifest(name, template, sources) {
     build: "vp build",
     preview: "vp preview",
     typecheck: "tsc --noEmit",
+    lint: "vp lint src",
     test: "vp test run",
   }
   if (serverCode(template)) scripts.typecheck = "adeptus sync && tsc --noEmit"
@@ -257,7 +270,6 @@ function manifest(name, template, sources) {
   if (inspected(template)) {
     devDependencies["@adeptus/devtools"] = range.devtools
     dependencies["@adeptus/ui"] = range.ui
-    scripts.lint = "vp lint src"
   }
   if (template === "app") scripts.start = "node dist/server/start.mjs"
   if (template === "cloudflare") {

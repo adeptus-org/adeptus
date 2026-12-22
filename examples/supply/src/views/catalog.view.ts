@@ -5,6 +5,7 @@ import { CatalogFilters, ModeButtons } from "../components/catalog-filters"
 import { productTile } from "../components/product-tile"
 import type { Catalog } from "../domain/data"
 import { filterCatalog } from "../domain/filter"
+import { collectionHref } from "../links"
 import { CatalogLayout } from "../services"
 import type { CatalogMode as Mode } from "../services"
 import { FloorMemory, home } from "../services/floor-memory"
@@ -546,17 +547,7 @@ function catalogView(
             el(
               "div",
               { class: "sy-shelf-label" },
-              el(
-                "h2",
-                {},
-                families.has(f.slug)
-                  ? el(
-                      "a",
-                      { href: f.slug === "stickers" ? "/stickers" : "/collections/" + encodeURIComponent(f.slug) },
-                      f.name,
-                    )
-                  : f.name,
-              ),
+              el("h2", {}, families.has(f.slug) ? el("a", { href: collectionHref(f.slug) }, f.name) : f.name),
               el("span", {}, f.items.length),
             ),
             el(
