@@ -1,6 +1,7 @@
 import { hash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { defineConfig } from "vite-plus"
+import { recommended } from "@adeptus/core/lint"
 import { adeptus } from "@adeptus/core/vite"
 import { guideData } from "./guide-data"
 
@@ -16,4 +17,20 @@ export default defineConfig({
   },
   preview: { port: 4178 },
   plugins: [guideData(), adeptus({ output: "static", hydrate: true, sitemap: { origin } })],
+  // Pages follow the framework's practices, and views draw their controls with @adeptus/ui.
+  lint: {
+    jsPlugins: ["@adeptus/core/lint", "@adeptus/ui/lint"],
+    overrides: [
+      {
+        files: ["src/**"],
+        rules: {
+          ...recommended,
+          "adeptus-dom/no-raw-control": "error",
+          "adeptus-dom/no-imperative-dom": "error",
+        },
+      },
+      // The entry reports a failed start, when no view exists to draw the message.
+      { files: ["src/entry.client.ts"], rules: { "adeptus-dom/no-imperative-dom": "off" } },
+    ],
+  },
 })

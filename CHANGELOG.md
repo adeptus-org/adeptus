@@ -21,11 +21,14 @@ Adeptus is pre-1.0. Until 1.0:
 ### Added
 
 - `RouterStatus.refresh` says when the data on screen could not be loaded again behind it: `Idle`, or `Failed` with the `key` and `error` of each query. The screen stays as it was. Invalidate again to retry. The page or layout in `router.state` carries the same error as `refreshError`.
+- `@adeptus/ui/lint` ships two lint rules for Vite+: `adeptus-dom/no-raw-control` refuses native controls that `@adeptus/ui` covers, and `adeptus-dom/no-imperative-dom` refuses building, querying or wiring the DOM by hand. To use them in an existing app, name the module in `lint.jsPlugins` and turn the rules on for `src/**`; the package README has the configuration.
+- `@adeptus/core/lint` ships nine lint rules for the framework's practices, such as typed links, reads in loaders and no state in modules, and `recommended` to turn them all on. To use them in an existing app, name the module in `lint.jsPlugins` and give `recommended` to the override for `src/**`; the package README lists the rules.
+- Every starter adds `npm run lint` with the rules of `@adeptus/core/lint`. The `app`, `spa` and `cloudflare` starters also turn on both rules of `@adeptus/ui/lint`.
 
 ### Fixed
 
-- Local dialogs and drawers remove their content and backdrop after the closing animation unless kept mounted. Reopening no longer restores abandoned input from hidden elements.
 - A `get` made right after `invalidate` or `invalidateAll` shares its request with the refresh of the screen. The router no longer interrupts that request and starts another. A request already running when its key was invalidated is still replaced.
+- Local dialogs and drawers remove their content and backdrop after the closing animation unless kept mounted. Reopening no longer restores abandoned input from hidden elements.
 
 ## [0.7.0] - 2026-12-21
 

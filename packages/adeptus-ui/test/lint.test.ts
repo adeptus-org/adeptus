@@ -1,8 +1,8 @@
-// An application draws its controls with @adeptus/ui and describes its DOM in the view
-// (AGENTS.md, "Writing code here"): the lint rules that refuse raw controls and DOM driven by hand.
+// An application draws its controls with @adeptus/ui and describes its DOM in the view:
+// the lint rules that refuse raw controls and DOM driven by hand.
 import { describe, it } from "vitest"
 import { RuleTester } from "vite-plus/lint/plugins-dev"
-import plugin from "../../../../scripts/lint/dom.mjs"
+import plugin from "../src/lint"
 
 RuleTester.describe = describe
 RuleTester.it = it

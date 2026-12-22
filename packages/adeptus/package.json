@@ -103,6 +103,11 @@
       "import": "./dist/testing.js",
       "default": "./dist/testing.js"
     },
+    "./lint": {
+      "types": "./dist/lint.d.ts",
+      "import": "./dist/lint.js",
+      "default": "./dist/lint.js"
+    },
     "./internal": {
       "types": "./dist/internal.d.ts",
       "import": "./dist/internal.js",

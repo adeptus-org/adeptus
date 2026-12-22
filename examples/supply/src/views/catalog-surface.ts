@@ -2,6 +2,7 @@ import { Effect } from "effect"
 import { Page } from "@adeptus/core/web"
 import { productTile, type TileOptions } from "../components/product-tile"
 import type { Catalog } from "../domain/data"
+import { collectionHref } from "../links"
 import type { ArtPosition, Camera } from "../services/floor-memory"
 import type { El } from "./shared"
 
@@ -146,7 +147,7 @@ export function floorWorld(
       if (!includeCollections || index < 5 || (index - 5) % 2 !== 0) return [tile]
       const collection = data.collections[(index - 5) / 2]
       if (!collection) return [tile]
-      const href = collection.slug === "stickers" ? "/stickers" : "/collections/" + encodeURIComponent(collection.slug)
+      const href = collectionHref(collection.slug)
       return [
         tile,
         el(

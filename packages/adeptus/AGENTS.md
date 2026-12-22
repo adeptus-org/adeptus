@@ -69,6 +69,7 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 - `@adeptus/core/node`: serve, dispatch, requestOf, send. `@adeptus/core/worker`: createWorker
 - `@adeptus/core/server/http`: queryRoute for an Effect HTTP server. Export native Effect routes from `src/app.server.ts`. Combine them with `Layer.mergeAll`. Use `HttpApiSchema.StreamSse` for [live events](skills/adeptus-fullstack/references/live-events.md).
 - `@adeptus/core/vite`: adeptus, routerPlugin
+- `@adeptus/core/lint`: the lint rules for the practices in this guide, and `recommended`, which turns them all on. If `vite.config.ts` does not name it in `lint.jsPlugins`, propose adding it as the README shows under “Enforce the practices with lint”. Fix an `adeptus-app` error with what its message names. Ask before turning a rule off for a file.
 - `effect`: Effect, Schema, Layer, Context, SubscriptionRef. `effect/testing`: TestClock
 
 ## Read a project by URL

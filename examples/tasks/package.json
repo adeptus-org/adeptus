@@ -11,6 +11,7 @@
     "preview:spa": "vp preview spa",
     "start": "node dist/server/start.mjs",
     "sync": "adeptus sync && (cd spa && adeptus sync)",
+    "lint": "vp lint src spa/src",
     "typecheck": "npm run sync && tsc --noEmit",
     "test": "vp test run",
     "build:worker": "vp build --mode cloudflare",

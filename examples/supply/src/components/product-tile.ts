@@ -1,5 +1,6 @@
 import type { Page } from "@adeptus/core/web"
 import type { ProductSummary } from "../domain/data"
+import { productHref } from "../links"
 import { formatPrice, type El } from "../views/shared"
 
 /** How one drawing of a tile differs from the plain one: a copy of the sheet out of the tab
@@ -17,7 +18,7 @@ export function productTile(el: El, item: ProductSummary, options: TileOptions =
     "a",
     {
       class: "sy-object",
-      href: "/products/" + encodeURIComponent(item.slug),
+      href: productHref(item.slug),
       draggable: false,
       tabindex: options.tabindex,
       "data-product": item.slug,

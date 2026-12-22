@@ -10,6 +10,7 @@ import { productCarousel } from "../components/product-carousel"
 import { ProductGallery } from "../components/product-gallery"
 import { shop } from "../app"
 import type { Catalog, Product } from "../domain/data"
+import { collectionHref } from "../links"
 import { BagDrawer } from "../services"
 import { productBackdrop } from "./catalog-backdrop"
 import { fold, formatPrice, formatTitle, mutationFields, type UI } from "./shared"
@@ -234,7 +235,7 @@ export function productView(product: Product, url: URL, ui: UI) {
   const available = selected && selected.stock > 0
   const amount = formatPrice.format(selected?.price ?? product.price)
   const gift = option === "Value"
-  const collectionHref = `/collections/${encodeURIComponent(product.collection)}`
+  const collection = collectionHref(product.collection)
   return el(
     "article",
     {
@@ -252,7 +253,7 @@ export function productView(product: Product, url: URL, ui: UI) {
         "aria-label": `Close ${product.name}`,
         label: "← Back to catalog",
       }),
-      el("a", { href: collectionHref }, formatTitle(product.collection)),
+      el("a", { href: collection }, formatTitle(product.collection)),
     ),
     el(
       "div",
@@ -316,7 +317,7 @@ export function productView(product: Product, url: URL, ui: UI) {
         }),
         el(
           "a",
-          { class: "sy-collection-link", href: collectionHref },
+          { class: "sy-collection-link", href: collection },
           `Explore ${formatTitle(product.collection)}`,
           el("span", { "aria-hidden": "true" }, "↗"),
         ),

@@ -2,6 +2,7 @@ import { Effect } from "effect"
 import { Page } from "@adeptus/core/web"
 import { Button } from "@adeptus/ui/button"
 import type { Cart } from "../domain/data"
+import { productHref } from "../links"
 import { controls, formatPrice, giftFor, mutationFields, mutationMessage, type UI } from "./shared"
 
 type Control = "decrease" | "increase" | "remove"
@@ -51,7 +52,7 @@ const CartLine = Page.component(
     const { el } = ui
     const { product, variantId, quantity, lineId, unitPrice, recipient } = props.line
     const variant = product.variants.find((v) => v.id === variantId)
-    const href = `/products/${encodeURIComponent(product.slug)}?${new URLSearchParams({ variant: variantId })}`
+    const href = productHref(product.slug, variantId)
     const limit = quantity >= (variant?.stock ?? quantity)
     const { pending, message, buttons } = ui.state.value
     const submit = (control: Control, value: number, label: string, text: string, unavailable = false) => {

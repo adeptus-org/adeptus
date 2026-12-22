@@ -817,6 +817,40 @@ The server builds route and `requestLayer` services per request, and `appLayer` 
 
 For nested routes, `tree.href` checks the combined search fields of the layouts and the page. Reuse the same field codec when two levels declare the same name. Use `Route.redirect(tree.href(...))` when a redirect needs the parent layout's search fields.
 
+## Enforce the practices with lint
+
+`@adeptus/core/lint` holds lint rules for [Vite+](https://viteplus.dev). Each refuses a pattern the guides rule out, and its message names what to write instead, so an agent can correct its own code. The starters turn them on and check them with `npm run lint`. In an existing app, add them to `vite.config.ts` and run `npx vp lint src`:
+
+```ts
+import { recommended } from "@adeptus/core/lint"
+import { adeptus } from "@adeptus/core/vite"
+import { defineConfig } from "vite-plus"
+
+export default defineConfig({
+  plugins: [adeptus()],
+  lint: {
+    jsPlugins: ["@adeptus/core/lint"],
+    overrides: [{ files: ["src/**"], excludeFiles: ["src/**/*.test.ts"], rules: recommended }],
+  },
+})
+```
+
+`recommended` turns every rule on as an error, and an update of the framework can add rules to it. Their names start with `adeptus-app/`:
+
+| Rule                    | Refuses                                                                                                          | Use instead                                                      |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `no-built-href`         | A link joined from strings, such as `"/trails/" + name`                                                          | `page.href`, `page.hrefSelf` or `app.href`                       |
+| `no-browser-navigation` | `history.pushState`, `history.back` or writing `location.href`                                                   | The `Navigator` service, or `tools.navigate` in a ref            |
+| `no-fetch-in-view`      | `fetch`, `EventSource` or `WebSocket` in a view, component or ref                                                | `load`, `query` or `resources`, or a service the page `provides` |
+| `no-browser-in-loader`  | `window`, `document` or `localStorage` in a loader, query or guard                                               | The loader's `params`, `search` or `url`, or a page service      |
+| `no-run-in-view`        | `Effect.runSync`, `runPromise` or `runFork` in a page or component                                               | Return the Effect                                                |
+| `no-module-state`       | A module variable, `Map` or `Ref` that functions change                                                          | Component state, a `SubscriptionRef` service or `Query.define`   |
+| `no-tag-chain`          | A chain of `_tag` checks on one value, or a `switch` over it                                                     | `Match.valueTags`                                                |
+| `no-random-id`          | A control or element `id` from `Math.random`, `randomUUID` or a counter                                          | A fixed id, or one built from the row's props                    |
+| `data-before-view`      | A `query` or `load` that takes `params` or `search`, written after the `head`, `actions` or `view` that reads it | Data first, so TypeScript infers `data`                          |
+
+To allow an exception, add an override that turns the rule off for the files that need it. The rules read one file at a time, so a link or a request that a helper in another file builds passes. They use Oxlint's JavaScript plugins, which are in alpha. `@adeptus/ui/lint` adds the rules for controls and the DOM.
+
 ## Package entry points
 
 | Import path                       | What it provides                                                                                                                                                                                                          |
@@ -833,6 +867,7 @@ For nested routes, `tree.href` checks the combined search fields of the layouts 
 | `@adeptus/core/renderer/template` | Template primitives and the default template renderer                                                                                                                                                                     |
 | `@adeptus/core/node`              | `serve` for a built app on Node, and `dispatch`, `requestOf` and `send` for a Node host of your own                                                                                                                       |
 | `@adeptus/core/worker`            | `createWorker` for a built app on a Worker runtime                                                                                                                                                                        |
+| `@adeptus/core/lint`              | Lint rules for an application's code, and `recommended` to turn them on                                                                                                                                                   |
 | `@adeptus/core/vite`              | Vite dev, preview and Node middleware hosts for HTTP routes and documents                                                                                                                                                 |
 
 `@adeptus/core/internal` is what the framework's own packages and generated entries share, such as the wire format of the server payload. It is not public API: it changes in any release and the API reference leaves it out.

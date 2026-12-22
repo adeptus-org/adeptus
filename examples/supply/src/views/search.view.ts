@@ -3,6 +3,7 @@ import { Navigator, Page } from "@adeptus/core/web"
 import { Button } from "@adeptus/ui/button"
 import { Input } from "@adeptus/ui/input"
 import type { Catalog } from "../domain/data"
+import { productHref, searchHref } from "../links"
 
 /** The search field and its button. What is typed replaces the address once typing pauses. */
 const SearchFields = Page.component(
@@ -23,7 +24,7 @@ const SearchFields = Page.component(
         yield* Effect.sleep("180 millis")
         if (MutableRef.get(typed) !== value) return
         const q = value.trim()
-        yield* nav.go(q ? "/search?" + new URLSearchParams({ q }) : "/search", { history: "replace" })
+        yield* nav.go(searchHref(q || undefined), { history: "replace" })
       })
     return ui.el(
       "div",
@@ -64,7 +65,7 @@ export const searchView = (
     el(
       "nav",
       { class: "suggestions", "aria-label": "Suggestions" },
-      ...["cap", "tee", "sticker"].map((q) => el("a", { href: "/search?" + new URLSearchParams({ q }) }, q)),
+      ...["cap", "tee", "sticker"].map((q) => el("a", { href: searchHref(q) }, q)),
     ),
     el("p", { class: "search-count", role: "status" }, String(page.data.products.length) + " products"),
     ...page.data.collections.map((collection) => {
@@ -83,7 +84,7 @@ export const searchView = (
                 {},
                 el(
                   "a",
-                  { href: "/products/" + product.slug },
+                  { href: productHref(product.slug) },
                   el("img", {
                     src: product.image,
                     alt: "",
