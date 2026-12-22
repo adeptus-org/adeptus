@@ -62,7 +62,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   const { state, retained, readsCurrent, validBase, isOpen, whileOpen, tell } = yield* SessionEntries
   const { retireProjection } = yield* SessionStarts
   const durable = yield* SessionStorage
-  const { batches, retention } = yield* SessionInputs
+  const { batches, loads, retention } = yield* SessionInputs
   // No inherited ownership. A queued batch stops new independent writers at
   // admission until earlier writers finish. withPermits owns interruption cleanup.
   const admission = yield* Semaphore.make(1)
@@ -156,7 +156,10 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
         )
         return [hits, { ...stamped, clock: stamped.clock + 1 }] as const
       })
-      yield* whileOpen(publishExpiry(batches, [...new Set([...hit, ...keys])], cause, names))
+      const expired = [...new Set([...hit, ...keys])]
+      const after = yield* Ref.get(state)
+      const known = new Set(expired.filter((key) => entryOf(after, key).known))
+      yield* whileOpen(publishExpiry(batches, expired, cause, names, { before: loads().pending(), known }))
       return hit
     })
   })

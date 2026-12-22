@@ -34,6 +34,10 @@ export const ResourceData = ResourceState(Schema.Unknown)
 /** A schema's type with some of its fields typed more closely. */
 export type Typed<S, T> = Omit<S, keyof T> & T
 
+/** Why the data of a part on screen could not be loaded again behind it: the part still
+ * shows what it had. Absent once it is asked for again, or loaded. */
+const refreshError = /*#__PURE__*/ Schema.optional(LoadError)
+
 /** A layout around the page: its data, kept in place while the page under it changes.
  *
  * @since 0.1.0
@@ -53,6 +57,7 @@ export const LayoutScreen = /*#__PURE__*/ Schema.Struct({
   resources: /*#__PURE__*/ Schema.Record(Schema.String, ResourceState(Schema.Unknown)),
   /** A layout with a Layer must also match its decoded params to keep its services. */
   scoped: Schema.Boolean,
+  refreshError,
 })
 export type LayoutScreen = typeof LayoutScreen.Type
 
@@ -132,6 +137,7 @@ export const ReadyScreen = /*#__PURE__*/ Schema.TaggedStruct("Ready", {
   layouts: /*#__PURE__*/ Schema.Array(LayoutScreen),
   /** Each resource's own state: they arrive after the screen is drawn. */
   resources: /*#__PURE__*/ Schema.Record(Schema.String, ResourceState(Schema.Unknown)),
+  refreshError,
 })
 
 /** A route's screen whose load failed at the destination, or whose views could not

@@ -1,4 +1,4 @@
-import { Context, Effect } from "effect"
+import { Context, Effect, type Fiber } from "effect"
 import type { DataKey } from "../Ids"
 import type { LoadSession } from "./Loads"
 
@@ -10,7 +10,10 @@ interface Revalidation {
   readonly before: ReturnType<LoadSession["pending"]>
   readonly forKey: (key: string) => Revalidation
   readonly inputs: Inputs
+  /** Whether a load started since the expiry behind this policy already answers it. */
+  readonly renewed?: Renewed | undefined
 }
+type Renewed = (key: string, load: Fiber.Fiber<unknown, unknown>) => boolean
 
 export const CurrentRevalidation = /*#__PURE__*/ Context.Reference<Revalidation | undefined>(
   "adeptus/Loads/Revalidation",
@@ -21,7 +24,7 @@ export const CurrentRevalidation = /*#__PURE__*/ Context.Reference<Revalidation 
 export const revalidation = (session: LoadSession, roots: ReadonlySet<string> = new Set()) => {
   const before = session.pending()
   const whole: Revalidation = { validation: Symbol(), before, inputs: "all", forKey: () => whole }
-  return (all: boolean, targets: ReadonlySet<string> = new Set()) => {
+  return (all: boolean, targets: ReadonlySet<string> = new Set(), renewed?: Renewed) => {
     if (all) return Effect.provideService(CurrentRevalidation, whole)
     // A selective observer can serve a root of the writing screen. Only
     // those roots and their descendants carry the full validation.
@@ -29,6 +32,7 @@ export const revalidation = (session: LoadSession, roots: ReadonlySet<string> = 
       validation: Symbol(),
       before,
       inputs: targets,
+      renewed,
       forKey: (key) => (roots.has(key) ? whole : selected),
     }
     return Effect.provideService(CurrentRevalidation, selected)
@@ -55,6 +59,8 @@ export const replacement = (policy: Revalidation | undefined, prior: Intent) => 
   const combined: Revalidation = {
     ...policy,
     inputs,
+    // It also answers for the inputs of the load it replaces, which no expiry of its own names.
+    renewed: undefined,
     forKey: (key) => (policy.forKey(key) === policy ? combined : policy.forKey(key)),
   }
   return combined

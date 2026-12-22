@@ -131,7 +131,7 @@ import type { DataOf, ParamsOf, SearchOf } from "@adeptus/core"`,
             ],
             [
               "`Navigator` / `RouterStatus`",
-              "Built-in view services: `nav.go(href)`, `nav.back`; `status.navigation`, `status.link(href)`, `status.page`, `status.action(page, intent)` and `status.form(contract)`.",
+              "Built-in view services: `nav.go(href)`, `nav.back`; `status.navigation`, `status.link(href)`, `status.page`, `status.refresh`, `status.action(page, intent)` and `status.form(contract)`.",
             ],
             [
               "`start` / `WebRouter.layer`",

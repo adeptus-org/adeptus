@@ -1,9 +1,11 @@
 import { Array as Arr, HashMap, Option } from "effect"
 import type { ExpiryBatch } from "../cache/CacheContract"
+import type { ExpiredAt } from "../cache/Invalidation"
 import type { Operation } from "./OperationContext"
 
 export interface Expiration extends Pick<ExpiryBatch, "keys"> {
   readonly operation: Operation | undefined
+  readonly expiredAt?: ExpiredAt | undefined
 }
 export type Batch = ReadonlyArray<Expiration>
 export type Local = (operation: Operation | undefined) => Option.Option<Operation>

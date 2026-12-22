@@ -64,7 +64,9 @@ const deep = "/trails/Calima"
 // Effect 4.2.1 added about 760 gzipped bytes to the client (149,273 with 4.2.0), and
 // drawing what follows RouterStatus with the screen about 310 more (150,346). A page's head
 // that follows services and a component that a control can redraw added 13 to 150,495.
-const clientBudget = 150_600
+// Sharing a read made after an invalidation with the refresh of the screen added about 180, and
+// RouterStatus.refresh about 310 (150,997).
+const clientBudget = 151_100
 
 async function exercise(project, template, mode) {
   const { createServer, preview } = await import(pathToFileURL(join(project, "node_modules/vite-plus/dist/index.js")))

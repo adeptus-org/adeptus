@@ -71,7 +71,7 @@ const writing = (asked: Array<Asked>, changed: PubSub.PubSub<string>) =>
               consumers: new Set<(key: string) => boolean>(),
               changed,
               batches: yield* PubSub.unbounded<ExpiryBatch>(),
-              loads: () => ({ loading: () => false, size: () => 0 }),
+              loads: () => ({ loading: () => false, pending: () => new WeakSet(), size: () => 0 }),
               retention: { idleMillis: 5 * 60 * 1_000, forgetsStored: false },
             }
           }),

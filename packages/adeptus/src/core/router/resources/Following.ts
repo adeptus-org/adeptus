@@ -43,6 +43,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   // A key written anywhere (a load, a revalidation, a change the app made) reaches
   // the screen that shows it, in place.
 
+  /** A part whose data was loaded since its refresh failed says so no more. */
+  const loadedSince = <P extends Part>(part: P, key: DataKey): P =>
+    part.key === key && part.refreshError ? { ...part, refreshError: undefined } : part
+
   /** Project the raw value only onto slots which still follow this key. */
   const told = <P extends Part>(part: P, key: DataKey, raw: unknown): P => {
     const owner = liveOwner(part)
@@ -70,8 +74,9 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     const apply = Effect.gen(function* () {
       yield* publishWith(({ screen }) => {
         if (!hasLayouts(screen) || !evidence.current()) return Option.none()
-        const layouts = screen.layouts.map((layout) => told(layout, key, held.data))
-        const page = screen._tag === "Ready" ? told(screen, key, held.data) : screen
+        const follow = <P extends Part>(part: P) => told(loadedSince(part, key), key, held.data)
+        const layouts = screen.layouts.map(follow)
+        const page = screen._tag === "Ready" ? follow(screen) : screen
         if (page === screen && layouts.every((layout, i) => layout === screen.layouts[i])) return Option.none()
         return Option.some({ screen: { ...page, layouts } })
       })
