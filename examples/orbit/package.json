@@ -30,7 +30,7 @@
   },
   "devDependencies": {
     "@types/http-cache-semantics": "^4.2.0",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.12",
     "@types/topojson-client": "^3.1.0",
     "@types/ws": "^8.18.0",
     "happy-dom": "^21.0.4",

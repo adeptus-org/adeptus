@@ -323,7 +323,7 @@
   },
   "devDependencies": {
     "@adeptus/core": "0.7.0",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.12",
     "effect": "4.2.1",
     "happy-dom": "^21.0.4",
     "typescript": "~7.0.2",
