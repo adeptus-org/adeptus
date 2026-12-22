@@ -78,6 +78,10 @@ export interface PrimitiveHandle<P extends Primitive, T = never> extends LocalPr
  * option carries it and no callback reports it. */
 const surroundings: ReadonlySet<string> = new Set(["formDisabled", "inherited"])
 
+// These controls clear mounted after the exit animation. Submenus also clear it
+// during keyboard handoff, when a redraw would interrupt focus transfer.
+const redrawOnExit: ReadonlySet<string> = new Set(["dialog", "alert-dialog", "drawer", "hover-card"])
+
 const isBrowser = () => typeof document !== "undefined"
 
 // The SDK's generic components declare their options in terms of this["T"].
@@ -181,12 +185,10 @@ export const localPrimitive = <P extends Primitive, T = never>(
     const runner = yield* Scope.provide(makeRunner, scope)
     current = Option.some({ runner, scope })
     // Don't echo controlled changes like `open` before the component accepts them.
-    // Dialogs keep their parts through the exit, then clear `mounted` without another
-    // change to `open`. Other controls, such as submenus, also change it during handoff.
-    const dialog = primitive.name === "dialog" || primitive.name === "alert-dialog" || primitive.name === "drawer"
+    const watchExit = redrawOnExit.has(primitive.name)
     const unsubscribe = instance.subscribe(
       (_liveOnly = false, _delivered = false, changed: ReadonlyArray<string> = []) => {
-        const exited = dialog && changed.includes("mounted") && Reflect.get(instance.get(), "mounted") === false
+        const exited = watchExit && changed.includes("mounted") && Reflect.get(instance.get(), "mounted") === false
         if (exited || changed.some((key) => surroundings.has(key))) redraw?.()
       },
     )

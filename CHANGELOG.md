@@ -18,6 +18,11 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Fixed
+
+- A local `HoverCard` removes its content after Escape closes the preview, unless the content uses `keepMounted`.
+- The live feed guide retries failed reads in the layout layer so the generated browser entry typechecks.
+
 ## [0.7.1] - 2026-12-22
 
 ### Added

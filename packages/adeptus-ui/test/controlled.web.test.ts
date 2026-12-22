@@ -7,7 +7,7 @@ import type { TemplateElement } from "@adeptus/core/renderer/template"
 import * as Cache from "@adeptus/core/cache"
 import { App, Page, WebRouter, start } from "@adeptus/core/web"
 import { expect, it, vi } from "@effect/vitest"
-import { Dialog, Drawer, SegmentedControl, Switch, resolvePart } from "../src/index"
+import { Dialog, Drawer, HoverCard, SegmentedControl, Switch, resolvePart } from "../src/index"
 
 const home = Route.define({ id: "home", load: () => Effect.void })
 class Site extends Router.Service<Site>()("test/ui/Controlled", Route.tree([{ path: "/", route: home }])) {}
@@ -396,6 +396,30 @@ it.live("unmounts a local dialog and its backdrop after closing and draws fresh 
     trigger()?.click()
     yield* Effect.promise(() => expect.poll(() => root.querySelector("h2")?.textContent).toBe("Invite people"))
     expect(root.querySelector('[data-slot="dialog-content"]')).not.toBe(content)
+  }),
+)
+
+it.live("unmounts a local hover card after Escape closes a keyboard preview", () =>
+  Effect.gen(function* () {
+    const Mention = Page.component(
+      { state: () => ({ open: false, card: HoverCard.local({ id: "mention", open: false, delay: 0 }) }) },
+      (_props: {}, _services, ui) => {
+        const { open, card } = ui.state.value
+        return card.render({ open, onOpenChange: (next) => ui.state.update((s) => ({ ...s, open: next })) }, () =>
+          ui.el("span", {}, HoverCard.Trigger(ui, card, {}, "@ada"), HoverCard.Content(ui, card, {}, "Ada Lovelace")),
+        )
+      },
+    )
+    const root = yield* mount((ui) => ui.el("main", {}, Mention(ui, {})))
+    const trigger = () => root.querySelector("button")
+    const content = () => root.querySelector('[data-slot="hover-card-content"]')
+    yield* Effect.promise(() => expect.poll(trigger).not.toBeNull())
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }))
+    trigger()?.focus()
+    yield* Effect.promise(() => expect.poll(() => content()?.textContent).toBe("Ada Lovelace"))
+    trigger()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    yield* Effect.promise(() => expect.poll(() => trigger()?.hasAttribute("data-open")).toBe(false))
+    yield* Effect.promise(() => expect.poll(content).toBeNull())
   }),
 )
 

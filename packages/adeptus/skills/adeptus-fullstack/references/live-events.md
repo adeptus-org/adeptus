@@ -189,13 +189,13 @@ Visit `/report`, click twice and check that only one connection opens. Leave bef
 
 If a sidebar lists running reports, leaving a detail page closes its reader while the job can still finish. Give the shared layout an independent feed. Have the server send the current version on connection and reconnection, then a new version whenever a report starts or finishes. Each message tells the layout to read the list again, even if the user has switched pages.
 
-The layout's `provides` layer also runs during SSR. Fork the listener there so `ReportList.invalidate({})` gets the router's services by inference. Wait **inside the fork** for a browser-only `Page.ref` to signal mount. Waiting in layer construction would block rendering. A `Deferred` opens the gate once, even if the ref mounts again.
+The layout's `provides` layer also runs during SSR. Run `ReportList.invalidate({})` there because the layer has the router's `Cache` and `Loads` services. The browser-only `Page.ref` passes `RouterStatus` to the layer on mount. Wait for it **inside the fork** so rendering can finish. A `Deferred` starts the listener once, even if the ref mounts again.
 
 ```ts
 // src/sidebar.ts
-import { Context, Deferred, Effect, Layer, Queue, Schema, Stream } from "effect"
+import { Context, Deferred, Effect, Layer, Queue, Schema, Stream, SubscriptionRef } from "effect"
 import { Query, Route } from "@adeptus/core"
-import { App, Page } from "@adeptus/core/web"
+import { App, Page, RouterStatus, type RouterStatusShape } from "@adeptus/core/web"
 
 export class ReportList extends Query.Service<ReportList>()("reports/List", {
   success: Schema.Array(Schema.String),
@@ -215,17 +215,33 @@ const changes = Stream.callback<void>(
   }),
 )
 
-class Sidebar extends Context.Service<Sidebar, { readonly start: Effect.Effect<void> }>()("reports/Sidebar") {}
+class Sidebar extends Context.Service<
+  Sidebar,
+  {
+    readonly start: (status: RouterStatusShape) => Effect.Effect<void>
+  }
+>()("reports/Sidebar") {}
 const layer = Layer.effect(
   Sidebar,
   Effect.gen(function* () {
-    const mounted = yield* Deferred.make<void>()
-    const refresh = Stream.runForEach(changes, () => Effect.orDie(ReportList.invalidate({})))
-    yield* Effect.forkScoped(Effect.andThen(Deferred.await(mounted), refresh))
-    return { start: Effect.asVoid(Deferred.succeed(mounted, undefined)) }
+    const mounted = yield* Deferred.make<RouterStatusShape>()
+    yield* Effect.forkScoped(
+      Effect.gen(function* () {
+        const { refresh } = yield* Deferred.await(mounted)
+        const listKey = ReportList.keyOf({})
+        const retries = SubscriptionRef.changes(refresh).pipe(
+          Stream.debounce("5 seconds"),
+          Stream.filter((status) => status._tag === "Failed" && status.failures.some(({ key }) => key === listKey)),
+        )
+        yield* Stream.runForEach(Stream.merge(changes, retries), () => Effect.orDie(ReportList.invalidate({})))
+      }),
+    )
+    return { start: (status) => Effect.asVoid(Deferred.succeed(mounted, status)) }
   }),
 )
-const connect = Page.ref<HTMLElement>()(() => Effect.flatMap(Sidebar, (sidebar) => sidebar.start))
+const connect = Page.ref<HTMLElement>()(() =>
+  Effect.flatMap(Sidebar, (sidebar) => Effect.flatMap(RouterStatus, sidebar.start)),
+)
 const home = Page.define({ path: "/", view: (_, ui) => ui.el("h1", {}, "Reports") })
 const detail = Page.define({ path: "/detail", view: (_, ui) => ui.el("h1", {}, "Details") })
 export const shell = App.layout({
@@ -241,23 +257,6 @@ Register `shell` in `App.define`, re-export `queries` from `src/app.ts` and supp
 
 ### Recover from a failed refresh
 
-`invalidate` succeeds once the entry is expired. The read that follows runs behind the screen. If it fails, the old list stays and the feed does not repeat its message. Follow `refresh` from `RouterStatus` to learn of the failure, and invalidate again when you want to retry. That loads only what is on screen, so you need no list of open queries.
+`invalidate` succeeds once the entry expires. If the background read fails, the old list stays visible and the feed does not repeat its message. The `retries` stream above waits five seconds, then checks that `ReportList` is still among the failed queries. Debounce before filtering: an `Idle` update cancels a pending retry. Leaving the layout stops both streams.
 
-```ts
-// src/recover.ts
-import { Effect, Stream, SubscriptionRef } from "effect"
-import { Page, RouterStatus } from "@adeptus/core/web"
-import { ReportList } from "./sidebar"
-
-export const recover = Page.ref<HTMLElement>()(() =>
-  Effect.flatMap(RouterStatus, ({ refresh }) =>
-    SubscriptionRef.changes(refresh).pipe(
-      Stream.debounce("5 seconds"),
-      Stream.filter(({ _tag }) => _tag === "Failed"),
-      Stream.runForEach(() => Effect.orDie(ReportList.invalidate({}))),
-    ),
-  ),
-)
-```
-
-Put `ref: recover()` on an element of the layout. Each new attempt sets the status to `Idle`, so another failure is a new change and starts another wait. The ref stops with its element. If a query can fail for good, such as for a deleted record, check `error` in `failures` before you retry. To let the reader decide instead, draw a button while the status is `Failed`. A resource is not included: its own state becomes `Failed`.
+If a query can fail permanently, such as for a deleted record, check `error` in `failures` before retrying. To let the reader decide instead, draw a button while the status is `Failed`. A resource reports `Failed` in its own state.
