@@ -1,6 +1,6 @@
 {
   "name": "@adeptus-example/market",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -20,8 +20,8 @@
     "build:worker": "vp build --mode cloudflare"
   },
   "dependencies": {
-    "@adeptus/core": "0.7.0",
-    "@adeptus/ui": "0.7.0",
+    "@adeptus/core": "0.7.1",
+    "@adeptus/ui": "0.7.1",
     "effect": "4.2.1"
   },
   "devDependencies": {
