@@ -20,7 +20,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
-- `Command.Group` points to its `Command.GroupLabel` on the first draw, before the user filters the list.
+- A `Group` points to its `GroupLabel` in the server HTML and on the first draw, instead of staying unnamed until something redraws it. This covers `Autocomplete`, `Combobox`, `Command`, `Listbox`, `Menu` (also `RadioGroup`), `Select` and `TriggerMenu`.
 
 ## [0.7.0] - 2026-12-21
 
