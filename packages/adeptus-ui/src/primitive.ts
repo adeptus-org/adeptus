@@ -11,7 +11,7 @@ import {
   takeOwnId,
   yieldToAuthor,
 } from "@ui-sdk/core/renderer"
-import { Effect, Option } from "effect"
+import { Effect, Option, Predicate } from "effect"
 import type {
   Attributes,
   Child,
@@ -162,11 +162,12 @@ const namedByAuthor = (id: string, part: Part, core: Attrs, user: Attributes<nev
 const mergeAttributes = <E extends HTMLElement, CN>(
   { id, part, props, commit, active }: ReturnType<typeof resolve>,
   userAttrs: Attributes<E, CN> = {},
+  state: unknown = part.store.get(),
 ): Attributes<E, CN> => {
   takeOwnId(part, typeof userAttrs.id === "string" ? userAttrs.id : undefined)
 
   const rawCore: Attrs = yieldToAuthor(
-    namedByAuthor(id, part, partAttrs(part, props), userAttrs),
+    namedByAuthor(id, part, partAttrs(part, props, state), userAttrs),
     (name) => userAttrs[name] !== undefined,
     (name) => userAttrs[name],
   )
@@ -249,6 +250,53 @@ const drawPart = (
 }
 
 type Pass = <const C extends Children>(children: C) => C
+
+const holdsId = (children: Children, id: string): boolean =>
+  children.some(
+    (child) =>
+      !Predicate.isString(child) &&
+      !Predicate.isNumber(child) &&
+      ((child._tag === "Element" && child.attrs.id === id) ||
+        ((child._tag === "Element" || child._tag === "Fragment") && holdsId(child.children, id))),
+  )
+
+/**
+ * The state that draws a group with the label among its children. The SDK names a group once
+ * its label mounts, which the server never does and a `local` control is not drawn again for.
+ * The SDK makes the label's id from the control and the group, so finding that id finds this
+ * group's own label. An author's `aria-label` names the group instead of any label.
+ */
+const labelledState = (
+  { part, props }: ReturnType<typeof resolve>,
+  ariaLabel: unknown,
+  children: Children,
+): unknown => {
+  const state = part.store.get()
+  if (typeof ariaLabel === "string" && ariaLabel.trim() !== "") return { ...state, groupLabels: [] }
+  // A radio group is known by its name, any other group by the id that is its key.
+  const group = part.slot === "radio-group" ? Reflect.get(props, "name") : part.key
+  const labelled = { ...state, groupLabels: [...state.groupLabels, group] }
+  const label = partAttrs(part, props, labelled)["aria-labelledby"]
+  return typeof label === "string" && holdsId(children, label) ? labelled : state
+}
+
+/** The slots the SDK names by the `group-label` inside them, in the controls that have one. */
+const isLabelledGroup = (part: Part): boolean =>
+  (part.slot === "group" || part.slot === "radio-group") && Array.isArray(part.store.get().groupLabels)
+
+/** A part's element. A group reads its label from its children, once they have its props. */
+const drawElement = <T extends HtmlTag, CN, const C extends Children>(
+  ui: Page.TemplateUI,
+  tag: T,
+  slotPart: ReturnType<typeof resolve>,
+  attrs: Attributes<HTMLElementTagNameMap[T], CN> | undefined,
+  pass: Pass,
+  children: C,
+) => {
+  if (!isLabelledGroup(slotPart.part)) return ui.el(tag, mergeAttributes(slotPart, attrs), ...pass(children))
+  const inside = pass(children)
+  return ui.el(tag, mergeAttributes(slotPart, attrs, labelledState(slotPart, attrs?.["aria-label"], inside)), ...inside)
+}
 
 interface SlotDrawing<R> {
   /** The part's element, from the resolved part, with its props handed to its children. */
@@ -355,7 +403,7 @@ export const partEl = <
   ...children: C
 ): TemplateElement<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>> => {
   return drawSlot(ui, handle, slot, planOf(handle.primitive.slots, slot, undefined), config.slotProps, {}, false, {
-    draw: (slotPart, pass) => ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...pass(children)),
+    draw: (slotPart, pass) => drawElement(ui, config.tag, slotPart, config.attrs, pass, children),
     pending: () => ui.el(config.tag, {}),
   })
 }
@@ -394,7 +442,7 @@ export const whenPart = <
 ): TemplateNode<NeedsOf<C[number]>, CN | ClientNeedsOf<C[number]>> => {
   return drawSlot(ui, handle, slot, planOf(handle.primitive.slots, slot, undefined), config.slotProps, {}, false, {
     draw: (slotPart, pass) =>
-      ui.when(slotPart.present, () => ui.el(config.tag, mergeAttributes(slotPart, config.attrs), ...pass(children))),
+      ui.when(slotPart.present, () => drawElement(ui, config.tag, slotPart, config.attrs, pass, children)),
     pending: () => ui.when(false, () => ui.el(config.tag, {})),
   })
 }
@@ -597,7 +645,7 @@ export function createParts<P extends Primitive, const S extends Readonly<Record
         draw: (slotPart, pass) => {
           const draw = () =>
             unlinked === undefined
-              ? ui.el(tag, mergeAttributes(slotPart, attrs), ...pass(children))
+              ? drawElement(ui, tag, slotPart, attrs, pass, children)
               : drawLinked(ui, slotPart, { linked: tag, unlinked }, attrs, pass(children))
           return optional ? ui.when(slotPart.present, draw) : draw()
         },

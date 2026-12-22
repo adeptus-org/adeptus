@@ -1,11 +1,133 @@
 import { Context, Effect, Option, Result } from "effect"
-import { expect, it } from "@effect/vitest"
+import { describe as suite, expect, it } from "@effect/vitest"
 import { describe, htmlOf, type TemplateElement } from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
-import { Button, Field, Input, RadioGroup, Rating, SegmentedControl, Select, Textarea } from "../src/index"
+import {
+  Autocomplete,
+  Button,
+  Combobox,
+  Command,
+  Field,
+  Input,
+  Listbox,
+  Menu,
+  RadioGroup,
+  Rating,
+  SegmentedControl,
+  Select,
+  Textarea,
+  TriggerMenu,
+} from "../src/index"
 
 const html = (markup: TemplateElement) =>
   htmlOf(Result.getOrThrow(describe(markup, { render: Option.none(), cache: Option.none(), prefix: "" })).node)
+
+suite("names a group by its own label on the first draw", () => {
+  const ui = Page.ui(Context.empty())
+  /** Each group's name as the first HTML gives it: the text its `aria-labelledby` points to. */
+  const names = (markup: TemplateElement) => {
+    const drawn = html(markup)
+    return Array.from(drawn.matchAll(/<div[^>]*role="group"[^>]*>/g), ([tag]) => {
+      const id = /aria-labelledby="([^"]*)"/.exec(tag)?.[1]
+      return id === undefined ? undefined : new RegExp(`id="${id}"[^>]*>([^<]*)<`).exec(drawn)?.[1]
+    })
+  }
+  const named = { slotProps: { id: "g" } }
+  const label = { slotProps: { id: "g", group: "g" } }
+
+  it.each<readonly [string, () => TemplateElement]>([
+    [
+      "Autocomplete",
+      () => {
+        const c = Autocomplete.local({ id: "c" })
+        return ui.el("div", {}, Autocomplete.Group(ui, c, named, Autocomplete.GroupLabel(ui, c, label, "Name")))
+      },
+    ],
+    [
+      "Combobox",
+      () => {
+        const c = Combobox.local({ id: "c" })
+        return ui.el("div", {}, Combobox.Group(ui, c, named, Combobox.GroupLabel(ui, c, label, "Name")))
+      },
+    ],
+    [
+      "Command",
+      () => {
+        const c = Command.local({ id: "c" })
+        return ui.el("div", {}, Command.Group(ui, c, named, Command.GroupLabel(ui, c, label, "Name")))
+      },
+    ],
+    [
+      "Listbox",
+      () => {
+        const c = Listbox.local({ id: "c" })
+        return ui.el("div", {}, Listbox.Group(ui, c, named, Listbox.GroupLabel(ui, c, label, "Name")))
+      },
+    ],
+    [
+      "Menu",
+      () => {
+        const c = Menu.local({ id: "c" })
+        return ui.el("div", {}, Menu.Group(ui, c, named, Menu.GroupLabel(ui, c, { slotProps: { group: "g" } }, "Name")))
+      },
+    ],
+    [
+      "Menu radio group",
+      () => {
+        const c = Menu.local({ id: "c" })
+        const group = { slotProps: { name: "g" } }
+        return ui.el(
+          "div",
+          {},
+          Menu.RadioGroup(ui, c, group, Menu.GroupLabel(ui, c, { slotProps: { group: "g" } }, "Name")),
+        )
+      },
+    ],
+    [
+      "Select",
+      () => {
+        const c = Select.local({ id: "c" })
+        return ui.el("div", {}, Select.Group(ui, c, named, Select.GroupLabel(ui, c, label, "Name")))
+      },
+    ],
+    [
+      "TriggerMenu",
+      () => {
+        const c = TriggerMenu.local({ id: "c", triggers: [{ char: "@" }] })
+        return ui.el("div", {}, TriggerMenu.Group(ui, c, named, TriggerMenu.GroupLabel(ui, c, label, "Name")))
+      },
+    ],
+  ])("%s", (_name, draw) => {
+    expect(names(draw())).toEqual(["Name"])
+  })
+
+  it("takes no other group's or control's label, and yields to the author's name and id", () => {
+    const command = Command.local({ id: "palette" })
+    const other = Command.local({ id: "other" })
+    const labelOf = (control: typeof command, group: string, attrs = {}) =>
+      Command.GroupLabel(ui, control, { slotProps: { id: group, group }, attrs }, group)
+    const group = (
+      id: string,
+      attrs: { readonly "aria-label"?: string },
+      ...children: ReadonlyArray<TemplateElement>
+    ) => Command.Group(ui, command, { slotProps: { id }, attrs }, ...children)
+    const markup = command.render({}, () =>
+      Command.List(
+        ui,
+        command,
+        {},
+        group("Go to", {}, ui.el("div", {}, labelOf(command, "Go to"))),
+        group("Custom", {}, labelOf(command, "Custom", { id: "mine" })),
+        group("Outer", {}, labelOf(other, "Outer"), labelOf(command, "Outer")),
+        group("Mismatched", {}, labelOf(command, "Elsewhere")),
+        group("Unlabelled", {}),
+        group("Run", { "aria-label": "Run it" }, labelOf(command, "Run", { id: "run-label" })),
+      ),
+    )
+    expect(names(markup)).toEqual(["Go to", "Custom", "Outer", undefined, undefined, undefined])
+    expect(html(markup)).toContain('aria-labelledby="palette-group-Outer"')
+  })
+})
 
 it.each(["input", "textarea"])("associates the field label with a nested %s before hydration", (tag) => {
   const ui = Page.ui(Context.empty())
