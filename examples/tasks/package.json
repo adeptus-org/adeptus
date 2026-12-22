@@ -24,7 +24,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.2.0",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.12",
     "cf": "1.2.0",
     "typescript": "~7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
