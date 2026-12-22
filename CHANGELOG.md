@@ -18,6 +18,11 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Added
+
+- `@adeptus/ui/lint` ships two lint rules for Vite+: `adeptus-dom/no-raw-control` refuses native controls that `@adeptus/ui` covers, and `adeptus-dom/no-imperative-dom` refuses building, querying or wiring the DOM by hand. To use them in an existing app, name the module in `lint.jsPlugins` and turn the rules on for `src/**`; the package README has the configuration.
+- The `app`, `spa` and `cloudflare` starters turn both rules on and add `npm run lint`.
+
 ## [0.7.0] - 2026-12-21
 
 ### Added

@@ -8,6 +8,7 @@
     "build": "node downloads.mjs && node api-reference.mjs && vp build && node prerender.mjs",
     "deploy": "vp run build && cf deploy dist",
     "preview": "vp preview",
+    "lint": "vp lint src",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

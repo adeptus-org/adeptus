@@ -38,7 +38,8 @@ async function checkReleaseDocs() {
     const { rows } = sections.find(({ id }) => id === section).table
     return rows.flatMap((row) => Array.from(row[column].matchAll(/`([^`]+)`/g), ([, name]) => name)).sort()
   }
-  const controls = expected.filter((name) => name.startsWith("@adeptus/ui/") && name !== "@adeptus/ui/primitive")
+  const others = ["@adeptus/ui/primitive", "@adeptus/ui/lint"]
+  const controls = expected.filter((name) => name.startsWith("@adeptus/ui/") && !others.includes(name))
   assert.deepEqual(
     await listedNames("ui", "available-primitives", 1),
     controls.map((name) => name.slice("@adeptus/ui/".length)),

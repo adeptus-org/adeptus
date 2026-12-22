@@ -26,8 +26,8 @@ export default defineConfig({
     options: { typeAware: true, typeCheck: true },
     ignorePatterns: ["examples/market/alchemy/**"],
     // A conditional is said as one (AGENTS.md): see scripts/lint/conditionals.mjs.
-    // A view draws its controls with @adeptus/ui (AGENTS.md): see scripts/lint/dom.mjs.
-    jsPlugins: ["./scripts/lint/conditionals.mjs", "./scripts/lint/dom.mjs"],
+    // A view draws its controls with @adeptus/ui (AGENTS.md): see packages/adeptus-ui/src/lint.ts.
+    jsPlugins: ["./scripts/lint/conditionals.mjs", "@adeptus/ui/lint"],
     rules: {
       "adeptus/no-match-as-if": "error",
       "adeptus/no-loop-over-option": "error",

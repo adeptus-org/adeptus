@@ -88,6 +88,34 @@ Native buttons and inputs inside `ui.el("fieldset", { disabled })` are disabled 
 
 Text in the part, a label part such as `Select.Label`, or an `aria-label` in the part's `attrs` names a control. When a control has both a label part and an `aria-label`, the `aria-label` is its accessible name. Include the visible label's words in it so voice control still matches what people read.
 
+## Enforce the controls with lint
+
+`@adeptus/ui/lint` holds two lint rules for [Vite+](https://viteplus.dev). `adeptus-dom/no-raw-control` refuses a native control this package covers, such as `ui.el("button", …)`, and names the control to use. `adeptus-dom/no-imperative-dom` refuses building, querying, rewriting or wiring elements by hand, such as `querySelector` or `addEventListener("click", …)`.
+
+The `app`, `spa` and `cloudflare` starters turn both on and check them with `npm run lint`. In an existing app, add them to `vite.config.ts` and run `npx vp lint src`:
+
+```ts
+import { adeptus } from "@adeptus/core/vite"
+import { defineConfig } from "vite-plus"
+
+export default defineConfig({
+  plugins: [adeptus()],
+  lint: {
+    jsPlugins: ["@adeptus/ui/lint"],
+    overrides: [
+      {
+        files: ["src/**"],
+        rules: { "adeptus-dom/no-raw-control": "error", "adeptus-dom/no-imperative-dom": "error" },
+      },
+      // A canvas has no element tree for a view to describe.
+      { files: ["src/chart/**"], rules: { "adeptus-dom/no-imperative-dom": "off" } },
+    ],
+  },
+})
+```
+
+To allow an exception, turn the rule off for the files that need it, as the last override does for a canvas. The rules use Oxlint's JavaScript plugins, which are in alpha.
+
 ## Find selectors for other parts
 
 | Part                                       | ARIA selector                                       | State selectors                                              |

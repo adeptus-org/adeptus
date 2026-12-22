@@ -195,6 +195,23 @@ function rejectBuild(project, expected) {
   assert.match(result.stdout + result.stderr, expected)
 }
 
+/** A new project passes its own lint, and a control drawn by hand fails it. */
+async function verifyLint(project) {
+  npm(project, "run", "lint")
+  const file = join(project, "src/raw.ts")
+  const code = `import { Page } from "@adeptus/core/web"
+
+export const Save = Page.component({}, (_, __, ui) => ui.el("button", {}, "Save"))
+export const read = () => document.querySelector("button")
+`
+  await writeFile(file, code)
+  const result = npmSpawn(["run", "lint"], { cwd: project, encoding: "utf8", env: shell() })
+  assert.notEqual(result.status, 0)
+  assert.match(result.stdout + result.stderr, /no-raw-control[\s\S]*Button from @adeptus\/ui\/button/)
+  assert.match(result.stdout + result.stderr, /no-imperative-dom[\s\S]*querySelector/)
+  await rm(file)
+}
+
 async function addTrail(project) {
   const file = join(project, "src/app.ts")
   const source = await text(file)
@@ -589,6 +606,8 @@ try {
     // imports, and `vp test` runs the one Vite+ depends on.
     assert.deepEqual(vitestCopies(project), ["node_modules/vitest"])
     npm(project, "run", "typecheck")
+    assert.equal(manifest.scripts.lint !== undefined, inspected)
+    if (inspected) await verifyLint(project)
     npm(project, "test")
     if (template !== "cloudflare") await exercise(project, template, "dev")
     npm(project, "run", "build")

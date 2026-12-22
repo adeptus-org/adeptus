@@ -60,7 +60,7 @@ Open the local URL printed by Vite, then follow the Calima link. Edit the pages 
 
 \`\`\`sh
 npm run typecheck
-npm test
+${inspected(template) ? "npm run lint\n" : ""}npm test
 npm run build
 npm run preview
 \`\`\`
@@ -80,6 +80,9 @@ function agentGuide(template) {
         ? "Generate the server imports with `adeptus sync`, then run `tsc --noEmit`"
         : "Run `tsc --noEmit`",
     ],
+    ...(inspected(template)
+      ? [["npm run lint", "Lint `src/`. It refuses raw controls and DOM driven by hand in favor of `@adeptus/ui`"]]
+      : []),
     ["npm test", "Run the Vitest tests in `src/**/*.test.ts`"],
     ["npm run build", "Build for production"],
     ["npm run preview", "Serve the production build"],
@@ -138,7 +141,7 @@ The project prepare script links the installed skills into \`.agents/skills/\` a
 | --- | --- |
 ${commands.map(([command, what]) => `| \`${command}\` | ${what} |`).join("\n")}
 
-Run \`npm run typecheck\` and \`npm test\` after every change.
+Run \`npm run typecheck\`${inspected(template) ? ", `npm run lint`" : ""} and \`npm test\` after every change.
 
 ## Files
 
@@ -184,6 +187,22 @@ async function options() {
   return { folder: resolve(folder), template, core: values.core }
 }
 
+const lint = `  // Views draw their controls with @adeptus/ui and never drive the DOM by hand. Tests may.
+  lint: {
+    jsPlugins: ["@adeptus/ui/lint"],
+    overrides: [
+      {
+        files: ["src/**"],
+        rules: { "adeptus-dom/no-raw-control": "error", "adeptus-dom/no-imperative-dom": "error" },
+      },
+      {
+        files: ["src/**/*.test.ts"],
+        rules: { "adeptus-dom/no-raw-control": "off", "adeptus-dom/no-imperative-dom": "off" },
+      },
+    ],
+  },
+`
+
 function viteConfig(template) {
   const worker = template === "cloudflare" ? 'import { cloudflare } from "@cloudflare/vite-plugin"\n' : ""
   return `import { defineConfig } from "vite-plus"
@@ -193,7 +212,7 @@ export default defineConfig({
   plugins: [
     ${plugins[template]},
   ],
-})
+${inspected(template) ? lint : ""}})
 `
 }
 
@@ -238,6 +257,7 @@ function manifest(name, template, sources) {
   if (inspected(template)) {
     devDependencies["@adeptus/devtools"] = range.devtools
     dependencies["@adeptus/ui"] = range.ui
+    scripts.lint = "vp lint src"
   }
   if (template === "app") scripts.start = "node dist/server/start.mjs"
   if (template === "cloudflare") {

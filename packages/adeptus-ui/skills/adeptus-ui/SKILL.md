@@ -60,6 +60,7 @@ Select parts by role and data attributes, for example `[role="switch"][data-chec
 
 ## 4. Check
 
+- If the project has a `lint` script, it passes. Fix an `adeptus-dom` error by drawing the control or state it names. Ask before turning a rule off for a file.
 - Every control has an accessible name. An `aria-label` replaces the name a label part gives, so repeat the visible words in it.
 - Tab order, Space and Enter activation, Escape closing an overlay and focus returning to its trigger.
 - Disabled and read-only states.

@@ -16,4 +16,16 @@ export default defineConfig({
   },
   preview: { port: 4178 },
   plugins: [guideData(), adeptus({ output: "static", hydrate: true, sitemap: { origin } })],
+  // Views draw their controls with @adeptus/ui and never drive the DOM by hand.
+  lint: {
+    jsPlugins: ["@adeptus/ui/lint"],
+    overrides: [
+      {
+        files: ["src/**"],
+        rules: { "adeptus-dom/no-raw-control": "error", "adeptus-dom/no-imperative-dom": "error" },
+      },
+      // The entry reports a failed start, when no view exists to draw the message.
+      { files: ["src/entry.client.ts"], rules: { "adeptus-dom/no-imperative-dom": "off" } },
+    ],
+  },
 })

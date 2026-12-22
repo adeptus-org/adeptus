@@ -359,6 +359,30 @@ export const save = (write: Effect.Effect<void, string>) =>
   write.pipe(Toast.track({ loading: "Saving", success: "Saved", error: "Not saved" }))`,
       },
       {
+        id: "enforce-controls",
+        subsection: true,
+        title: "Enforce the controls with lint",
+        body: "`@adeptus/ui/lint` holds two lint rules. `adeptus-dom/no-raw-control` refuses a native control the package covers and names the one to use. `adeptus-dom/no-imperative-dom` refuses building, querying, rewriting or wiring elements by hand. The `app`, `spa` and `cloudflare` starters turn both on: run `npm run lint`. In an existing app, add them to `vite.config.ts` and run `npx vp lint src`. To allow an exception, turn a rule off for the files that need it, as the last override does.",
+        file: "vite.config.ts",
+        code: `import { adeptus } from "@adeptus/core/vite"
+import { defineConfig } from "vite-plus"
+
+export default defineConfig({
+  plugins: [adeptus()],
+  lint: {
+    jsPlugins: ["@adeptus/ui/lint"],
+    overrides: [
+      {
+        files: ["src/**"],
+        rules: { "adeptus-dom/no-raw-control": "error", "adeptus-dom/no-imperative-dom": "error" },
+      },
+      // A canvas has no element tree for a view to describe.
+      { files: ["src/chart/**"], rules: { "adeptus-dom/no-imperative-dom": "off" } },
+    ],
+  },
+})`,
+      },
+      {
         id: "available-primitives",
         title: "Available primitives",
         body: "Import the controls below from `@adeptus/ui/<subpath>`. They ship without a visual theme. The [primitive helpers](/api/ui/primitive) support custom controls.\n\nFor a drawer opened by a URL like `?step=review`, derive `open` from `page.search` and pass it to `sheet.render({ open, onOpenChange }, draw)`. Update the URL in `onOpenChange`. You can omit `Drawer.Trigger` and put `Drawer.Title` and `Drawer.Close` inside `Drawer.Content`.",

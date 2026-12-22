@@ -611,7 +611,7 @@ the evidence and clear the rule even if the navigation fails.`,
       id: "loop",
       title: "A verification loop",
       list: [
-        "Run `npm run typecheck` and `npm test` after each change.",
+        "Run `npm run typecheck`, `npm run lint` and `npm test` after each change. Lint refuses controls and DOM the agent wrote by hand; see [Enforce the controls](/docs/ui#enforce-controls).",
         'Open the page in a tab, call `list_tabs`, then call `navigate` with the path in `href`, for example `{ "href": "/orders" }`.',
         "Read `get_console` for errors and `get_dom` for what the reader sees.",
         "After a reload of a server-rendered URL, `get_hydration_report` says whether hydration reused the server's work.",

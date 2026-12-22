@@ -8,6 +8,7 @@
     "build": "vp build",
     "preview": "vp preview",
     "start": "node dist/server/start.mjs",
+    "lint": "vp lint src",
     "typecheck": "tsc --noEmit",
     "test": "vp test run",
     "test:browser": "node test/controls.browser.mjs"

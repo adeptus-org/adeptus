@@ -10,6 +10,7 @@
     "build": "vp build",
     "preview": "vp preview",
     "sync": "adeptus sync",
+    "lint": "vp lint src",
     "typecheck": "npm run sync && tsc --noEmit && tsc -p cloud/tsconfig.json",
     "test": "vp test run",
     "e2e": "node scripts/e2e.mjs",

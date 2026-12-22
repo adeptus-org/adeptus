@@ -7,6 +7,7 @@
     "build": "vp build",
     "start": "node dist/server/start.mjs",
     "sync": "adeptus sync",
+    "lint": "vp lint src",
     "typecheck": "npm run sync && tsc --noEmit && tsc -p cloud/api/tsconfig.json",
     "test": "node --test ./test/*.test.mjs",
     "test:live": "node --test cloud/live.test.mjs",
