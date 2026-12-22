@@ -24,6 +24,10 @@ Adeptus is pre-1.0. Until 1.0:
 - `@adeptus/core/lint` ships nine lint rules for the framework's practices, such as typed links, reads in loaders and no state in modules, and `recommended` to turn them all on. To use them in an existing app, name the module in `lint.jsPlugins` and give `recommended` to the override for `src/**`; the package README lists the rules.
 - Every starter adds `npm run lint` with the rules of `@adeptus/core/lint`. The `app`, `spa` and `cloudflare` starters also turn on both rules of `@adeptus/ui/lint`.
 
+### Fixed
+
+- Local dialogs and drawers remove their content and backdrop after the closing animation unless kept mounted. Reopening no longer restores abandoned input from hidden elements.
+
 ## [0.7.0] - 2026-12-21
 
 ### Added

@@ -324,7 +324,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@ui-sdk/core": "0.1.0-beta.25"
+    "@ui-sdk/core": "0.1.0-beta.26"
   },
   "devDependencies": {
     "@adeptus/core": "0.7.0",
