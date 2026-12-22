@@ -639,6 +639,24 @@ try {
     if (template === "app") {
       await verifyFetch(project)
       await verifyGuide(project, "references/live-events.md", verifyLiveEvents)
+      // The starter's trail tests supply no report service to their test routers.
+      await rm(join(project, "src/app.test.ts"))
+      await rm(join(project, "src/server.test.ts"))
+      // The generated client only checks refs on pages registered in the app.
+      await writeFile(
+        join(project, "src/app.ts"),
+        `import { App } from "@adeptus/core/web"
+import { shell } from "./sidebar"
+export { queries } from "./sidebar"
+export const app = App.define({ pages: [shell] })`,
+      )
+      await writeFile(
+        join(project, "src/app.server.ts"),
+        `import { Effect } from "effect"
+import { ReportList } from "./sidebar"
+export const services = ReportList.toLayer(() => Effect.succeed(["Report"]))`,
+      )
+      npm(project, "run", "typecheck")
       await verifyGuide(project, "SKILL.md", verifyFormControls)
     }
     if (template === "cloudflare") {
