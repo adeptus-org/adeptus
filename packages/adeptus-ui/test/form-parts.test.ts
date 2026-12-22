@@ -2,10 +2,38 @@ import { Context, Effect, Option, Result } from "effect"
 import { expect, it } from "@effect/vitest"
 import { describe, htmlOf, type TemplateElement } from "@adeptus/core/renderer/template"
 import { Page } from "@adeptus/core/web"
-import { Button, Field, Input, RadioGroup, Rating, SegmentedControl, Select, Textarea } from "../src/index"
+import { Button, Command, Field, Input, RadioGroup, Rating, SegmentedControl, Select, Textarea } from "../src/index"
 
 const html = (markup: TemplateElement) =>
   htmlOf(Result.getOrThrow(describe(markup, { render: Option.none(), cache: Option.none(), prefix: "" })).node)
+
+it("names command groups from their own labels on the first draw", () => {
+  const ui = Page.ui(Context.empty())
+  const command = Command.local({ id: "palette" })
+  const group = (id: string, attrs = {}) =>
+    Command.Group(
+      ui,
+      command,
+      { slotProps: { id }, attrs },
+      ui.el("div", {}, Command.GroupLabel(ui, command, { slotProps: { id, group: id } }, id)),
+      Command.Item(ui, command, { slotProps: { value: id, label: id, group: id } }, id),
+    )
+  const markup = html(
+    command.render({}, () =>
+      Command.List(
+        ui,
+        command,
+        {},
+        group("Threads"),
+        group("Actions", { "aria-label": "Run" }),
+        Command.Group(ui, command, { slotProps: { id: "Other" } }),
+      ),
+    ),
+  )
+  expect(markup).toContain('aria-labelledby="palette-group-Threads"')
+  expect(markup).toContain('id="palette-group-Threads"')
+  expect(markup.match(/role="group"[^>]*aria-labelledby=/g)).toHaveLength(1)
+})
 
 it.each(["input", "textarea"])("associates the field label with a nested %s before hydration", (tag) => {
   const ui = Page.ui(Context.empty())

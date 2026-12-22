@@ -1,3 +1,4 @@
+import type { TemplateNode } from "@adeptus/core/renderer/template"
 import { command, type CommandOptions as SdkCommandOptions } from "@ui-sdk/core/command"
 import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
 
@@ -25,6 +26,29 @@ const commandParts = createParts(command, {
   page: "div",
   shortcut: "span",
 })
+
+// The SDK registers group labels on mount, after the first draw. Read the
+// current template instead, including labels that inherited their group ID.
+const labelOf = (children: ReadonlyArray<TemplateNode<unknown, unknown>>): string | undefined => {
+  for (const child of children) {
+    if (child._tag !== "Element" && child._tag !== "Fragment") continue
+    if (child._tag === "Element") {
+      const slot = child.attrs["data-slot"]
+      if (slot === "command-group" || slot === "command" || slot === "command-item") continue
+      if (slot === "command-group-label" && typeof child.attrs.id === "string") return child.attrs.id
+    }
+    const label = labelOf(child.children)
+    if (label) return label
+  }
+  return undefined
+}
+
+const Group: typeof commandParts.Group = (ui, handle, options, ...children) => {
+  const group = commandParts.Group(ui, handle, options, ...children)
+  if (group.attrs["aria-labelledby"] !== undefined || group.attrs["aria-label"]) return group
+  const label = labelOf(group.children)
+  return label ? { ...group, attrs: { ...group.attrs, "aria-labelledby": label } } : group
+}
 
 /**
  * A command palette: a search input over a list of commands.
@@ -92,6 +116,7 @@ export const Command = {
    */
   local: (options: PrimitiveInit<CommandOptions>) => localPrimitive(command, options),
   ...commandParts,
+  Group,
 } as const
 
 /**

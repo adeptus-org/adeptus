@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Fixed
+
+- `Command.Group` points to its `Command.GroupLabel` on the first draw, before the user filters the list.
+
 ## [0.7.0] - 2026-12-21
 
 ### Added
