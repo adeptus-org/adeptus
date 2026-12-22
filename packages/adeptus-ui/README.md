@@ -81,7 +81,118 @@ export const Palette = Page.component(
 )
 ```
 
-For a focus command, call `show(false)` and set `slotProps: { finalFocus: "#composer" }` on `Dialog.Content` for that close. Use `"trigger"` for ordinary dismissal. If the entire dialog disappears, hand the work to a longer-lived page or layout service before closing.
+For a focus command, call `show(false)` and set `slotProps: { finalFocus: "#composer" }` on `Dialog.Content` for that close. Use `"trigger"` for ordinary dismissal. If the entire dialog disappears, hand the work to a longer-lived service, as in the next section.
+
+## Keep a request running after its dialog closes
+
+Closing the palette cancels what the palette started. When the rest of the page needs the result, give the request to a service instead. In this example, a layout's `provides` owns the export. The palette only starts it, and `ExportStatus` shows the result on every page of the layout.
+
+```ts
+import { Context, Effect, FiberHandle, Layer, Match, SubscriptionRef } from "effect"
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
+import { App, Page } from "@adeptus/core/web"
+import { Command } from "@adeptus/ui/command"
+import { Dialog } from "@adeptus/ui/dialog"
+
+type Export =
+  | { readonly _tag: "Idle" }
+  | { readonly _tag: "Running" }
+  | { readonly _tag: "Done"; readonly file: string }
+  | { readonly _tag: "Failed" }
+
+const make = Effect.gen(function* () {
+  const client = yield* HttpClient.HttpClient
+  const status = yield* SubscriptionRef.make<Export>({ _tag: "Idle" })
+  const running = yield* FiberHandle.make()
+  const request = client.post("/api/export").pipe(
+    Effect.flatMap(HttpClientResponse.filterStatusOk),
+    Effect.flatMap((response) => response.text),
+    Effect.matchEffect({
+      onSuccess: (file) => SubscriptionRef.set(status, { _tag: "Done", file }),
+      onFailure: () => SubscriptionRef.set(status, { _tag: "Failed" }),
+    }),
+  )
+  const start = SubscriptionRef.set(status, { _tag: "Running" }).pipe(
+    Effect.andThen(request),
+    // A second start while one is running keeps the first.
+    (job) => FiberHandle.run(running, job, { onlyIfMissing: true }),
+    Effect.asVoid,
+  )
+  return { status, start }
+})
+class Exports extends Context.Service<Exports, Effect.Success<typeof make>>()("app/Exports") {
+  static readonly layer = Layer.effect(Exports, make).pipe(Layer.provide(FetchHttpClient.layer))
+}
+
+const Palette = Page.component(
+  {
+    uses: { exports: Exports },
+    state: () => ({
+      open: false,
+      dialog: Dialog.local({ id: "actions" }),
+      command: Command.local({ id: "action-list" }),
+    }),
+  },
+  (_: {}, { exports }, ui) => {
+    const { open, dialog, command } = ui.state.value
+    const show = (open: boolean) => ui.state.update((s) => ({ ...s, open }))
+    return dialog.render({ open, onOpenChange: (next) => show(next) }, () =>
+      ui.el(
+        "div",
+        {},
+        Dialog.Trigger(ui, dialog, {}, "Actions"),
+        Dialog.Content(
+          ui,
+          dialog,
+          {},
+          Dialog.Title(ui, dialog, {}, "Actions"),
+          command.render({ onAction: () => Effect.andThen(exports.start, show(false)) }, () =>
+            Command.Root(
+              ui,
+              command,
+              {},
+              Command.Input(ui, command, { attrs: { "aria-label": "Find an action" } }),
+              Command.List(
+                ui,
+                command,
+                {},
+                Command.Item(ui, command, { slotProps: { value: "export" } }, "Export report"),
+              ),
+            ),
+          ),
+        ),
+      ),
+    )
+  },
+)
+
+const ExportStatus = Page.component(
+  { uses: { exports: Exports }, follows: ({ exports }) => ({ status: exports.status }) },
+  (_: {}, __, ui, { status }) =>
+    ui.el(
+      "p",
+      { role: "status" },
+      Match.valueTags(status, {
+        Idle: () => "",
+        Running: () => "Exporting…",
+        Done: ({ file }) => `Exported ${file}`,
+        Failed: () => "The export failed",
+      }),
+    ),
+)
+
+const report = Page.define({ path: "/", view: (_, ui) => ui.el("main", {}, Palette(ui, {})) })
+const settings = Page.define({ path: "/settings", view: (_, ui) => ui.el("main", {}, "Settings") })
+const shell = App.layout({
+  path: "/",
+  provides: Exports.layer,
+  pages: [report, settings],
+  view: (_, ui) => ui.el("div", {}, ExportStatus(ui, {}), ui.outlet()),
+})
+export const app = App.define({ pages: [shell] })
+```
+
+`provides` on a page stops the request when the reader leaves that page. A full reload stops it in either case, so run work that must always finish on the server. To save a form, use the page's `actions`: a submitted action already continues after its dialog closes, and `RouterStatus` reports its status.
 
 ## Style a switch
 
