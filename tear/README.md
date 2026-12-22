@@ -17,7 +17,7 @@ npm run qa:tear        # the four models below, as `npm test` in tear/ runs them
 Each model has its own script in `package.json` (`npm run test:navigation` in
 `tear/`, and so on) with the runs it is given in CI. The
 [Models workflow](../.github/workflows/models.yml) runs them on Bun 1.3.12 every
-Monday, by hand, and on every change to `specs/`, `tear/` or
+Monday, by hand, and on every push to `main` that changes `specs/`, `tear/` or
 `packages/adeptus/src/core/router/`. A run of all four takes about half an hour: each
 step waits for the router's fibers through timers.
 

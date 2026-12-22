@@ -1,6 +1,5 @@
 name: Verify Adeptus
 on:
-  pull_request:
   push:
     branches: [main]
   workflow_call:
@@ -9,6 +8,9 @@ on:
 permissions:
   contents: read
 
+# Every suite, after the merge: on main, on release tags (through publish.yml) and by
+# hand on a branch. A pull request runs pull-request.yml instead.
+#
 # Platforms: everything runs on Linux. The unit tests and the starters also run on
 # Windows, and the starters on macOS. The browser suites and the archive job stay on
 # Linux: they build Cloudflare Workers, start the examples' servers and install

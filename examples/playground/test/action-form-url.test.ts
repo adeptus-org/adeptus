@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { createServer, type ViteDevServer } from "vite"
 import { chromium, webkit, type Browser } from "playwright"
@@ -30,6 +31,9 @@ afterAll(async () => {
   await started.ssr?.close()
 })
 
+// A machine without Playwright's browsers (`npx playwright install chromium webkit`) cannot run them.
+const browserIt = it.skipIf(![chromium, webkit].every((engine) => existsSync(engine.executablePath())))
+
 const devPage = async (path: string) => {
   const page = await started.browser!.newPage()
   page.setDefaultTimeout(step)
@@ -37,7 +41,7 @@ const devPage = async (path: string) => {
   return { page, href }
 }
 
-it(
+browserIt(
   "a deep-linked edit page reports its failed POST while preserving the URL and history",
   async () => {
     const { page, href } = await devPage("projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/edit?from=catalog")
@@ -64,7 +68,7 @@ it(
   budget,
 )
 
-it(
+browserIt(
   "traces a successful enhanced rename through the discovered server writer in local DevTools",
   async () => {
     const { page, href } = await devPage("projects/e5696d41-50d9-4ee1-8dfe-44c16eca044d/edit")
@@ -97,7 +101,7 @@ it(
 )
 
 for (const engine of [chromium, webkit]) {
-  it(
+  browserIt(
     `a native rename can be corrected after a 422 and read back after the 303 in ${engine.name()}`,
     async () => {
       const browser = await engine.launch()
