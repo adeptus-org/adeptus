@@ -9,7 +9,7 @@ import { RouterStatus } from "../../src/renderer/view/NavigationServices"
 import type { LinkStatus } from "../../src/core/route/Route"
 
 interface FakeState {
-  readonly screen: { readonly routeId: null; readonly href: string }
+  readonly screen: { readonly _tag: "NotFound"; readonly routeId: null; readonly href: string }
   readonly pending: { readonly href: string; readonly key: null } | null
   readonly linkFailure: null
   readonly actions: {}
@@ -18,7 +18,7 @@ interface FakeState {
 
 const fake = () => {
   let state: FakeState = {
-    screen: { routeId: null, href: "/" },
+    screen: { _tag: "NotFound", routeId: null, href: "/" },
     pending: null,
     linkFailure: null,
     actions: {},

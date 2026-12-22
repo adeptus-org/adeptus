@@ -238,3 +238,26 @@ export const shell = App.layout({
 ```
 
 Register `shell` in `App.define`, re-export `queries` from `src/app.ts` and supply `ReportList.toLayer` with your server read in `src/app.server.ts`. Serve unnamed SSE messages at `/live/reports/versions` under the `/live` prefix above. Check that SSR opens no connection, sibling navigation keeps one connection, a completion after navigation refreshes the sidebar and leaving the layout closes the connection.
+
+### Recover from a failed refresh
+
+`invalidate` succeeds once the entry is expired. The read that follows runs behind the screen. If it fails, the old list stays and the feed does not repeat its message. Follow `refresh` from `RouterStatus` to learn of the failure, and invalidate again when you want to retry. That loads only what is on screen, so you need no list of open queries.
+
+```ts
+// src/recover.ts
+import { Effect, Stream, SubscriptionRef } from "effect"
+import { Page, RouterStatus } from "@adeptus/core/web"
+import { ReportList } from "./sidebar"
+
+export const recover = Page.ref<HTMLElement>()(() =>
+  Effect.flatMap(RouterStatus, ({ refresh }) =>
+    SubscriptionRef.changes(refresh).pipe(
+      Stream.debounce("5 seconds"),
+      Stream.filter(({ _tag }) => _tag === "Failed"),
+      Stream.runForEach(() => Effect.orDie(ReportList.invalidate({}))),
+    ),
+  ),
+)
+```
+
+Put `ref: recover()` on an element of the layout. Each new attempt sets the status to `Idle`, so another failure is a new change and starts another wait. The ref stops with its element. If a query can fail for good, such as for a deleted record, check `error` in `failures` before you retry. To let the reader decide instead, draw a button while the status is `Failed`. A resource is not included: its own state becomes `Failed`.

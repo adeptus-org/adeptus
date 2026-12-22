@@ -103,6 +103,8 @@ export interface LevelRefresh {
 export interface PreparedRefresh {
   readonly read: Effect.Effect<CacheRead, LoadErrorData>
   readonly draw: (answer: CacheRead) => Effect.Effect<void>
+  /** The read failed: its parts keep what they show, and say why. */
+  readonly keep: (error: LoadErrorData) => Effect.Effect<void>
 }
 
 /** A screen's resources, as every piece that binds, loads or draws them again uses them. */
@@ -443,7 +445,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     targets: ReadonlyArray<Binding>,
     force: boolean,
     refresh: Option.Option<RefreshRead>,
-    draw?: (answer: CacheRead) => Effect.Effect<void>,
+    level?: Pick<PreparedRefresh, "draw" | "keep">,
   ) => {
     const run = Effect.gen(function* () {
       const first = Arr.head(targets)
@@ -465,7 +467,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
           }),
         ),
       )
-      if (draw) yield* keepShown(Effect.flatMap(answer, draw))
+      if (level) yield* keepShown(Effect.tapError(Effect.flatMap(answer, level.draw), level.keep))
     })
     return Option.match(refresh, { onNone: () => run, onSome: (shared) => shared.during(key)(run) })
   }
@@ -615,14 +617,14 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       (level) =>
         Effect.scoped(
           Effect.gen(function* () {
-            const { read, draw } = yield* level.prepare
+            const prepared = yield* level.prepare
             yield* dispatch(
               level.key,
-              read,
+              prepared.read,
               Option.getOrElse(Record.get(resources, level.key), () => []),
               force,
               Option.some(refresh),
-              draw,
+              prepared,
             )
             yield* ready((key) => key === level.key)
           }),

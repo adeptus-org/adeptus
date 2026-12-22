@@ -1,4 +1,4 @@
-import { Array as Arr, Context, Effect, Fiber, MutableRef, Option, type Scope } from "effect"
+import { Array as Arr, Boolean as Bool, Context, Effect, Fiber, MutableRef, Option, type Scope } from "effect"
 import type { RefreshRead } from "./Refreshes"
 import type { DataKey, ScreenId } from "../../Ids"
 import { pinRead } from "../../store/Evidence"
@@ -8,9 +8,9 @@ import { keepShown, reportDrawFailure } from "../Background"
 import { dataKeyOf } from "../reads/Addresses"
 import { KeyReads } from "../reads/Loads"
 import { Revalidation } from "../reads/Shapes"
-import { isScreen, partAt } from "../screen/Parts"
+import { isScreen, partAt, withPart } from "../screen/Parts"
 import { ScreenState } from "../screen/Screens"
-import type { Found } from "../screen/State"
+import type { Found, LoadErrorData } from "../screen/State"
 import { Lifetimes } from "../session/Generations"
 import { Owners } from "../session/Owners"
 import { drawnThenRetained, EntryHistory } from "../history/EntryRetention"
@@ -57,7 +57,21 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { persistData } = yield* EntryHistory
   const { shownOver, arrived } = yield* PendingChanges
 
+  /** What the parts still shown say of their last refresh: why it failed, or nothing. */
+  const say = (targets: ReadonlyArray<ReadTarget>, refreshError: LoadErrorData | undefined) =>
+    publishWith(({ screen }) => {
+      const next = Arr.reduce(targets, screen, (screen, { found, page }) =>
+        partAt(screen, found, page).pipe(
+          Option.filter((part) => part.refreshError !== refreshError),
+          Option.flatMap(() => withPart(screen, found, page, (part) => ({ ...part, refreshError }))),
+          Option.getOrElse(() => screen),
+        ),
+      )
+      return Bool.match(next === screen, { onTrue: Option.none, onFalse: () => Option.some({ screen: next }) })
+    })
+
   const prepareRead: Revalidations["prepareRead"] = Effect.fnUntraced(function* (key, targets, url, force, refresh) {
+    yield* say(targets, undefined)
     const evidence = pinRead(store, key)
     const mounted = targets.flatMap(({ found, page }) =>
       Option.toArray(liveOwner(found)).map((owner) => ({ found, page, owner })),
@@ -129,18 +143,23 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         { concurrency: "unbounded", discard: true },
       )
     })
-    return { read: read(Arr.lastNonEmpty(targets).found, url, Option.none(), force, { observe }), draw }
+    return {
+      read: read(Arr.lastNonEmpty(targets).found, url, Option.none(), force, { observe }),
+      draw,
+      keep: (error) => say(targets, error),
+    }
   })
 
   const revalidate = (found: Found, url: URL, page: Option.Option<ScreenId>, policy: Revalidation) => {
     const key = dataKeyOf(found, url)
     const checked = prepareRead(key, [{ found, page }], url, true).pipe(
-      Effect.flatMap(({ read, draw }) => Effect.flatMap(read, draw)),
-      (effect) =>
-        Revalidation.$match(policy, {
-          Refresh: () => keepShown(effect),
-          Confirm: ({ fail }) => Effect.catch(effect, fail),
-        }),
+      Effect.flatMap(({ read, draw, keep }) => {
+        const drawn = Effect.flatMap(read, draw)
+        return Revalidation.$match(policy, {
+          Refresh: () => keepShown(Effect.tapError(drawn, keep)),
+          Confirm: ({ fail }) => Effect.catch(drawn, fail),
+        })
+      }),
       Effect.scoped,
       Effect.catchCause(reportDrawFailure),
     )

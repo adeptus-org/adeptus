@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Added
+
+- `RouterStatus.refresh` says when the data on screen could not be loaded again behind it: `Idle`, or `Failed` with the `key` and `error` of each query. The screen stays as it was. Invalidate again to retry. The page or layout in `router.state` carries the same error as `refreshError`.
+
 ### Fixed
 
 - Local dialogs and drawers remove their content and backdrop after the closing animation unless kept mounted. Reopening no longer restores abandoned input from hidden elements.

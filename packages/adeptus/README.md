@@ -405,6 +405,26 @@ export const Progress = Page.component(
 )
 ```
 
+`status.refresh` tells whether the data on screen could be loaded again behind it. When a reload started by `invalidate`, a save or stale data fails, the router keeps the screen and the status is `Failed`, with the `key` (what `ProjectById.keyOf(args)` returns) and `error` of each query. Invalidate the query again to retry. A new attempt, a successful read or leaving the screen clears its failure. A resource that fails to reload shows it in its own state.
+
+```ts
+export const Stale = Page.component(
+  {
+    uses: { status: RouterStatus },
+    follows: ({ status }) => ({ refresh: status.refresh }),
+  },
+  (_, __, ui, { refresh }) =>
+    ui.el(
+      "p",
+      { role: "status" },
+      Match.valueTags(refresh, {
+        Idle: () => "",
+        Failed: ({ failures }) => `This page may be out of date. ${failures[0].error.message}`,
+      }),
+    ),
+)
+```
+
 A component drawn by the very page it observes cannot name that page: `status.action(editor, "rename")` inside a component of `editor`'s view makes each type refer to the other. Declare the contract once and follow it with `status.form(rename)` instead. It is typed by the contract alone and follows the latest run, on the page shown, of the action declared with it, whatever the intent:
 
 ```ts

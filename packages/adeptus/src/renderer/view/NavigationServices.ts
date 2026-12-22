@@ -1,5 +1,7 @@
 import { Context, Effect, Layer, Option, Schema, SubscriptionRef } from "effect"
 import type { Scope } from "effect"
+import { LoadError } from "../../core/errors"
+import { DataKey } from "../../core/Ids"
 import type { Blocker } from "../../core/Navigation"
 import {
   contractOf,
@@ -88,6 +90,22 @@ export const NavigationStatus = /*#__PURE__*/ Schema.Union([
 ]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
 export type NavigationStatus = typeof NavigationStatus.Type
 
+/**
+ * Whether the data on screen could be loaded again behind it: nothing to say (`Idle`),
+ * or `Failed` with each query whose last refresh failed and is still drawn with what it
+ * had. `key` is the query's (`Thread.keyOf(args)`), `error` what its load failed with.
+ *
+ * @since 0.7.1
+ * @category Navigation
+ */
+export const RefreshStatus = /*#__PURE__*/ Schema.Union([
+  /*#__PURE__*/ Schema.TaggedStruct("Idle", {}),
+  /*#__PURE__*/ Schema.TaggedStruct("Failed", {
+    failures: /*#__PURE__*/ Schema.NonEmptyArray(/*#__PURE__*/ Schema.Struct({ key: DataKey, error: LoadError })),
+  }),
+]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
+export type RefreshStatus = typeof RefreshStatus.Type
+
 export type ActionRef<R, K extends IntentOf<R>> = SubscriptionRef.SubscriptionRef<
   ActionStatus<ActionResultOf<R, K>, ActionFailureOf<R, K>>
 >
@@ -132,11 +150,27 @@ export interface RouterStatusShape {
    * ```
    */
   readonly navigation: SubscriptionRef.SubscriptionRef<NavigationStatus>
+  /**
+   * What the page or its layouts still show although loading it again failed (after an
+   * `invalidate`, a save, or stale data checked behind a navigation). The router keeps the
+   * screen and does not retry: the app invalidates again when it chooses, which clears the
+   * failure and loads only what is on screen. So does leaving the screen. A resource is not
+   * here: its own state says `Failed`.
+   *
+   * ```ts
+   * const Offline = Page.component({ uses: { status: RouterStatus }, follows: ({ status }) => ({ refresh: status.refresh }) },
+   *   (_props: {}, _services, ui, { refresh }) =>
+   *     ui.el("p", { role: "status" }, refresh._tag === "Failed" ? refresh.failures[0].error.message : ""))
+   * ```
+   */
+  readonly refresh: SubscriptionRef.SubscriptionRef<RefreshStatus>
 }
 
 const idleLink: LinkStatus = { _tag: "Idle" }
 const emptyPage: PageInfo = { href: "/", routeId: null, params: {} }
 export const idleNavigation: NavigationStatus = NavigationStatus.cases.Idle.make({})
+// Plain, so an app that never names the schema does not ship it.
+export const idleRefresh: RefreshStatus = { _tag: "Idle" }
 
 /** What became of a form the request posted: the route and intent it was sent to, and
  * its status, as the screen drawn in answer to it shows. */
@@ -168,6 +202,7 @@ export const staticRouterStatus = /*#__PURE__*/ Effect.fnUntraced(function* (
   const linkRef = yield* SubscriptionRef.make<LinkStatus>(idleLink)
   const pageRef = yield* SubscriptionRef.make<PageInfo>(page)
   const navigationRef = yield* SubscriptionRef.make<NavigationStatus>(idleNavigation)
+  const refreshRef = yield* SubscriptionRef.make<RefreshStatus>(idleRefresh)
   const statusOf = (route: AnyRoute, intent: string): ActionStatus<unknown, unknown> =>
     Option.match(
       Option.filter(submitted, (posted) => posted.route === route && posted.intent === intent),
@@ -196,12 +231,13 @@ export const staticRouterStatus = /*#__PURE__*/ Effect.fnUntraced(function* (
     link: () => linkRef,
     page: pageRef,
     navigation: navigationRef,
+    refresh: refreshRef,
   }
 })
 
 /** The router's status as a service of the views: each action's and form's latest run,
- * each link's status, the page shown and the navigation under way, as
- * `SubscriptionRef`s a component follows. `WebRouter` and `ServerRouter` provide it to
+ * each link's status, the page shown, the navigation under way and the refresh of what
+ * is on screen, as `SubscriptionRef`s a component follows. `WebRouter` and `ServerRouter` provide it to
  * every view; `RouterStatus.none` and `RouterStatus.forPage` are static ones.
  *
  * @since 0.1.0

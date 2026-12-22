@@ -49,12 +49,14 @@ function freezeScreen(screen: State["screen"], previous: State["screen"] | undef
         freezeField(layout, "params")
         freezeField(layout, "search")
         freezeField(layout, "resources")
+        freezeField(layout, "refreshError")
         Object.freeze(layout)
       })
     Object.freeze(layouts)
   }
   freezeField(screen, "resources")
   freezeField(screen, "error")
+  freezeField(screen, "refreshError")
   Object.freeze(screen)
 }
 

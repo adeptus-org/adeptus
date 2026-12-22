@@ -1,13 +1,15 @@
-import { Context, Effect, Equal, Option, SubscriptionRef } from "effect"
+import { Array as Arr, Context, Effect, Equal, Option, SubscriptionRef } from "effect"
 import { synchronously } from "../../core/effect/synchronous"
 import type { AnyRoute, LinkStatus } from "../../core/route/Route"
 import { actionRefs } from "./ActionRefs"
 import type { Router } from "../../core/router/Router"
-import type { RouterState } from "../../core/router/screen/State"
+import { pageOf } from "../../core/router/screen/Parts"
+import { layoutsOf } from "../../core/router/screen/State"
+import type { RouterState, ScreenData } from "../../core/router/screen/State"
 import { Followers } from "../../renderer/view/Followers"
 import type { Told } from "../../renderer/view/Followers"
-import { idleNavigation, Navigator, RouterStatus } from "../../renderer/view/NavigationServices"
-import type { NavigationStatus } from "../../renderer/view/NavigationServices"
+import { idleNavigation, idleRefresh, Navigator, RouterStatus } from "../../renderer/view/NavigationServices"
+import type { NavigationStatus, RefreshStatus } from "../../renderer/view/NavigationServices"
 import type { LinkStateOptions, PageInfo } from "../../renderer/view/View"
 import { pageInfoOf } from "../../renderer/view/View"
 import { linkStatus } from "./ViewStatus"
@@ -46,6 +48,17 @@ const navigationOf = (state: Pick<RouterState<AnyRoute>, "origin" | "pending">):
   return idleNavigation
 }
 
+/** The refreshes that failed behind a screen: each key once, whichever parts show it. */
+const refreshOf = (screen: ScreenData): RefreshStatus => {
+  const failures = [...layoutsOf(screen), ...Option.toArray(pageOf(screen))].flatMap(({ key, refreshError }) =>
+    refreshError ? [{ key, error: refreshError }] : [],
+  )
+  return Arr.match(
+    Arr.dedupeWith(failures, (one, other) => one.key === other.key),
+    { onEmpty: () => idleRefresh, onNonEmpty: (failures): RefreshStatus => ({ _tag: "Failed", failures }) },
+  )
+}
+
 /**
  * Builds the built-in `Navigator` and `RouterStatus` services for a mounted browser `Outlet`.
  * `sync(state)` updates only the `SubscriptionRef`s whose values actually changed.
@@ -81,6 +94,7 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
   const pageRef = ownRef(Effect.runSync(SubscriptionRef.make<PageInfo>(pageInfoOf(initial.screen))))
   let lastPage = pageInfoOf(initial.screen)
   const navigationRef = ownRef(Effect.runSync(SubscriptionRef.make(navigationOf(initial))))
+  const refreshRef = ownRef(Effect.runSync(SubscriptionRef.make(refreshOf(initial.screen))))
 
   const actions = actionRefs(router.tree, router.snapshot, base, {
     made: (ref) => own.add(ref),
@@ -174,6 +188,7 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
   const status = {
     page: pageRef,
     navigation: navigationRef,
+    refresh: refreshRef,
     action: actions.observe,
     form: actions.observeForm,
     link: (href: string, options?: LinkStateOptions): SubscriptionRef.SubscriptionRef<LinkStatus> => {
@@ -209,6 +224,8 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
     }
     const navigation = navigationOf(state)
     if (!Equal.equals(SubscriptionRef.getUnsafe(navigationRef), navigation)) setRef(navigationRef, navigation)
+    const refreshed = refreshOf(state.screen)
+    if (!Equal.equals(SubscriptionRef.getUnsafe(refreshRef), refreshed)) setRef(refreshRef, refreshed)
     actions.sync(state)
     // A link reads only the pending navigation, the last one that failed, and the
     // address it is resolved against: a state that moves none of them moves no link.
