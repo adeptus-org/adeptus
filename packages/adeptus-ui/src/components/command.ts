@@ -34,6 +34,11 @@ const commandParts = createParts(command, {
  * the items, each `Page` is a nested set of commands, and `onAction` runs the chosen one. It
  * has no form input of its own.
  *
+ * Closing a dialog can unmount a local `Command` and interrupt its `onAction` Effect.
+ * To close first, save the next Effect and close in one state update. Run it from the
+ * enclosing dialog's `onOpenChangeComplete(false)` while its trigger stays mounted.
+ * See “Close a command palette before navigating” in the package README.
+ *
  * @example
  * ```ts
  * import { Page } from "@adeptus/core/web"

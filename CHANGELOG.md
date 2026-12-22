@@ -35,7 +35,7 @@ Adeptus is pre-1.0. Until 1.0:
 ### Fixed
 
 - A `get` made right after `invalidate` or `invalidateAll` shares its request with the refresh of the screen. The router no longer interrupts that request and starts another. A request already running when its key was invalidated is still replaced.
-- Local dialogs and drawers remove their content and backdrop after the closing animation unless kept mounted. Reopening no longer restores abandoned input from hidden elements.
+- Local dialogs and drawers remove their content and backdrop after the closing animation unless kept mounted. Reopening no longer restores abandoned input from hidden elements. **Upgrading from 0.7.0:** closing can now interrupt actions on local controls inside the dialog. Save the next Effect when closing and run it from the dialog's `onOpenChangeComplete`. See [Close a command palette before navigating](packages/adeptus-ui/README.md#close-a-command-palette-before-navigating).
 - A `Group` points to its `GroupLabel` in the server HTML and on the first draw, instead of staying unnamed until something redraws it. This covers `Autocomplete`, `Combobox`, `Command`, `Listbox`, `Menu` (also `RadioGroup`), `Select` and `TriggerMenu`.
 
 ## [0.7.0] - 2026-12-21

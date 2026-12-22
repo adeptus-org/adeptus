@@ -22,6 +22,67 @@ A callback such as `onCheckedChange` or `onOpenChange` may return an Effect inst
 
 When the URL controls a drawer, pass the decoded state to `sheet.render({ open, onOpenChange }, draw)` and update the URL in `onOpenChange`. You can omit `Drawer.Trigger`. Render `Drawer.Title` and `Drawer.Close` inside `Drawer.Content` so the drawer has a name and a way to dismiss it.
 
+## Close a command palette before navigating
+
+Since 0.7.1, closing a local dialog removes its content after the exit animation. That interrupts actions owned by local controls inside it. If `Command` closes its own dialog, code after the close in `onAction` may never run.
+
+Keep `Dialog.Trigger` outside `Dialog.Content` so the dialog outlives the command. In the component below, `href` comes from the calling page's `page.href(…)`. The command closes the dialog and saves what to do next, as an Effect, in one update. The dialog runs it when closing finishes. Change `open` only through `show`: each call replaces `after`, so Escape or a reopen never repeats a command.
+
+Removing the dialog while it closes also calls `onOpenChangeComplete(false)`. `Effect.yieldNow` lets that removal interrupt `after` before it starts.
+
+```ts
+import { Effect } from "effect"
+import { Navigator, Page } from "@adeptus/core/web"
+import { Command } from "@adeptus/ui/command"
+import { Dialog } from "@adeptus/ui/dialog"
+
+export const Palette = Page.component(
+  {
+    uses: { nav: Navigator },
+    state: () => ({
+      open: false,
+      after: Effect.void,
+      dialog: Dialog.local({ id: "search" }),
+      command: Command.local({ id: "commands" }),
+    }),
+  },
+  ({ href }: { href: string }, { nav }, ui) => {
+    const { open, after, dialog, command } = ui.state.value
+    const show = (open: boolean, after = Effect.void) => ui.state.update((s) => ({ ...s, open, after }))
+    return dialog.render(
+      {
+        open,
+        onOpenChange: (next) => show(next),
+        onOpenChangeComplete: (shown) => (shown ? Effect.void : Effect.andThen(Effect.yieldNow, after)),
+      },
+      () =>
+        ui.el(
+          "div",
+          {},
+          Dialog.Trigger(ui, dialog, {}, "Search"),
+          Dialog.Content(
+            ui,
+            dialog,
+            {},
+            Dialog.Title(ui, dialog, {}, "Commands"),
+            command.render({ onAction: (value) => show(false, nav.go(value)) }, () =>
+              Command.Root(
+                ui,
+                command,
+                {},
+                Command.Input(ui, command, { attrs: { "aria-label": "Find a command" } }),
+                Command.List(ui, command, {}, Command.Item(ui, command, { slotProps: { value: href } }, "Open report")),
+              ),
+            ),
+          ),
+        ),
+    )
+  },
+)
+```
+
+For a focus command, call `show(false)` and set `slotProps: { finalFocus: "#composer" }` on `Dialog.Content` for that close. Use `"trigger"` for ordinary dismissal. If the entire dialog disappears, hand the work to a longer-lived page or layout service before closing.
+
 ## Style a switch
 
 Pass HTML attributes, listeners and refs in the part's `attrs` option. Use `slotProps` for inputs specific to a part, such as the tab value in `Tabs.Tab(ui, tabs, { slotProps: { value: "activity" }, attrs: { class: "tab" } }, "Activity")`.
