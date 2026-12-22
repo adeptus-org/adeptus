@@ -162,7 +162,7 @@ const renderer = <P extends Primitive, T>(
  * state, so the SDK's external work starts while any of its parts is mounted and stops,
  * reversibly, once none is, instead of being destroyed. While mounted, it runs the Effects its
  * callbacks return with the services of the page that draws it, and draws its component again
- * when the fieldset around it is disabled or enabled.
+ * when a surrounding fieldset changes its disabled state or a dialog or drawer finishes closing.
  *
  * @since 0.2.0
  * @category Controls
@@ -180,11 +180,14 @@ export const localPrimitive = <P extends Primitive, T = never>(
     const scope = yield* Scope.make()
     const runner = yield* Scope.provide(makeRunner, scope)
     current = Option.some({ runner, scope })
-    // Only this: any other change is one the component controls, and drawing it before the
-    // component takes the change would publish the value it still has over the new one.
+    // Don't echo controlled changes like `open` before the component accepts them.
+    // Dialogs keep their parts through the exit, then clear `mounted` without another
+    // change to `open`. Other controls, such as submenus, also change it during handoff.
+    const dialog = primitive.name === "dialog" || primitive.name === "alert-dialog" || primitive.name === "drawer"
     const unsubscribe = instance.subscribe(
       (_liveOnly = false, _delivered = false, changed: ReadonlyArray<string> = []) => {
-        if (changed.some((key) => surroundings.has(key))) redraw?.()
+        const exited = dialog && changed.includes("mounted") && Reflect.get(instance.get(), "mounted") === false
+        if (exited || changed.some((key) => surroundings.has(key))) redraw?.()
       },
     )
     yield* Scope.addFinalizer(scope, Effect.sync(unsubscribe))
