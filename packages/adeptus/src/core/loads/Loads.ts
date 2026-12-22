@@ -164,8 +164,8 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
       if (
         Option.isSome(active) &&
         (!intent.force || current()) &&
-        !policy?.before.has(active.value.fiber) &&
-        covers(active.value.intent, intent)
+        (policy?.renewed?.(key, active.value.fiber) ||
+          (!policy?.before.has(active.value.fiber) && covers(active.value.intent, intent)))
       ) {
         if (starting.onJoin) yield* starting.onJoin(active.value)
         return active.value

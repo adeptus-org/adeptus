@@ -21,6 +21,7 @@ Adeptus is pre-1.0. Until 1.0:
 ### Fixed
 
 - Local dialogs and drawers remove their content and backdrop after the closing animation unless kept mounted. Reopening no longer restores abandoned input from hidden elements.
+- A `get` made right after `invalidate` or `invalidateAll` shares its request with the refresh of the screen. The router no longer interrupts that request and starts another. A request already running when its key was invalidated is still replaced.
 
 ## [0.7.0] - 2026-12-21
 

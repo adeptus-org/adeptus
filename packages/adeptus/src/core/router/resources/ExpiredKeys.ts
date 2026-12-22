@@ -1,5 +1,5 @@
 import { Boolean as Bool, Context, Effect, MutableRef, PubSub, Scope } from "effect"
-import { originOf } from "../../cache/Invalidation"
+import { expiredAtOf, originOf } from "../../cache/Invalidation"
 import { fromPorts } from "../../store/Store"
 import { detached } from "../../effect/services"
 import { reportBackground } from "../Background"
@@ -62,6 +62,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
           ...event,
           origin: origin instanceof ScreenRefresh ? origin : undefined,
           operation,
+          expiredAt: expiredAtOf(event),
           keys: [...event.keys, ...pending],
         })).pipe(
           Effect.tap(({ cause, keys, requested }) =>
