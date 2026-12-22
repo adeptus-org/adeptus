@@ -18,7 +18,7 @@ The npm package is `create-adeptus`. The equivalent direct command is `npx creat
 | `spa`        | A browser app in `dist`. Point the host's navigation fallback at `index.html`.                               |
 | `cloudflare` | A Worker and static assets. Check the Worker name in `cloudflare.config.ts` before running `npm run deploy`. |
 
-Each template includes `npm run typecheck`, `npm test`, `npm run build` and `npm run preview`. For an offline copy of the framework, pass `--core /path/to/adeptus-core-0.7.0.tgz` with `adeptus-ui-0.7.0.tgz` and `adeptus-devtools-0.7.0.tgz` in the same folder. The generator copies the archives into the project. Installing the remaining dependencies requires access to npm or a populated npm cache.
+Each template includes `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` and `npm run preview`. Lint checks the framework's practices with `@adeptus/core/lint`. In the `app`, `spa` and `cloudflare` templates it also refuses raw controls and DOM driven by hand in favor of `@adeptus/ui`. For an offline copy of the framework, pass `--core /path/to/adeptus-core-0.7.0.tgz` with `adeptus-ui-0.7.0.tgz` and `adeptus-devtools-0.7.0.tgz` in the same folder. The generator copies the archives into the project. Installing the remaining dependencies requires access to npm or a populated npm cache.
 
 ## Work with coding agents
 

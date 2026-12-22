@@ -17,7 +17,7 @@ it("resolves every entry for import, require-style default and its manifest", ()
   const components = readdirSync(new URL("../src/components", import.meta.url)).map(
     (file) => `./${file.replace(/\.ts$/, "")}`,
   )
-  const subpaths = [".", "./primitive", ...components]
+  const subpaths = [".", "./primitive", "./lint", ...components]
   expect(Object.keys(manifest.exports)).toEqual(expect.arrayContaining([...subpaths, "./package.json", "./layer.css"]))
   for (const subpath of subpaths) {
     const target = manifest.exports[subpath]

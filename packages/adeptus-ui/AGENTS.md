@@ -5,6 +5,7 @@ Headless, accessible controls for Adeptus templates. Every control an app draws 
 ## Public imports
 
 - One subpath per control, such as `@adeptus/ui/switch`, `@adeptus/ui/tabs` or `@adeptus/ui/dialog`. List them in this package's `package.json` exports and read each subpath's declarations for its parts and events.
+- `@adeptus/ui/lint`: the lint rules that refuse raw controls and imperative DOM. If `vite.config.ts` does not name it in `lint.jsPlugins`, propose adding it as the README shows under “Enforce the controls with lint”.
 - `@adeptus/ui/layer.css`: import once for the layer styles. Supply the application styles yourself.
 - Return an Effect from a control's callback, such as `onCheckedChange`; the control runs it. Never call `Effect.runSync` there.
 - Every control has `make` (a scoped service) and `local` (Page.component state, controlled through `render`).

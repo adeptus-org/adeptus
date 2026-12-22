@@ -60,6 +60,7 @@ const components = [
 const entry = {
   index: "src/index.ts",
   primitive: "src/primitive.ts",
+  lint: "src/lint.ts",
   ...Object.fromEntries(components.map((name) => [name, `src/components/${name}.ts`])),
 }
 

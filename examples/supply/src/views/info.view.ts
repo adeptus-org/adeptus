@@ -4,10 +4,10 @@ import type { Catalog } from "../domain/data"
 import { CatalogFloor } from "./catalog.view"
 import { fold, type UI } from "./shared"
 
-const infoTitles: Readonly<Record<string, string>> = {
-  about: "About",
-  faq: "FAQs",
-  "terms-of-service": "Terms of service",
+const infoPages: Readonly<Record<string, { readonly title: string; readonly href: string }>> = {
+  about: { title: "About", href: "/about" },
+  faq: { title: "FAQs", href: "/faq" },
+  "terms-of-service": { title: "Terms of service", href: "/terms-of-service" },
 }
 
 const MoveFold = fold("faq-move")
@@ -101,7 +101,7 @@ const InfoSheet = Page.component(
     const { el } = ui
     const { sheet } = ui.state.value
     const id = props.slug.replace(/^\//, "")
-    const heading = infoTitles[id] ?? "About"
+    const heading = infoPages[id]?.title ?? "About"
     return el(
       "section",
       { class: "sy-info", "aria-label": heading },
@@ -127,9 +127,9 @@ const InfoSheet = Page.component(
             el(
               "nav",
               { class: "sy-info-links", "aria-label": "Store information" },
-              ...Object.entries(infoTitles)
+              ...Object.entries(infoPages)
                 .filter(([key]) => key !== id)
-                .map(([key, name]) => el("a", { href: `/${key}` }, name)),
+                .map(([, { title, href }]) => el("a", { href }, title)),
             ),
           ),
       ),

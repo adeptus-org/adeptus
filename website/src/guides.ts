@@ -516,6 +516,61 @@ export const agents: Article = {
       code: `npx adeptus init`,
     },
     {
+      id: "lint",
+      title: "Enforce the practices with lint",
+      body: "`@adeptus/core/lint` refuses patterns the guides rule out. Each message names what to write instead, so an agent can correct its own code. The starters turn the rules on: run `npm run lint`. In an existing app, add them to `vite.config.ts` and run `npx vp lint src`. `recommended` turns on every rule below, under the prefix `adeptus-app/`. To allow an exception, add an override that turns a rule off for the files that need it. The rules read one file at a time, so they do not follow a link or a request into a helper from another file. [`@adeptus/ui/lint`](/docs/ui#enforce-controls) adds the rules for controls and the DOM.",
+      file: "vite.config.ts",
+      code: `import { recommended } from "@adeptus/core/lint"
+import { adeptus } from "@adeptus/core/vite"
+import { defineConfig } from "vite-plus"
+
+export default defineConfig({
+  plugins: [adeptus()],
+  lint: {
+    jsPlugins: ["@adeptus/core/lint"],
+    overrides: [{ files: ["src/**"], excludeFiles: ["src/**/*.test.ts"], rules: recommended }],
+  },
+})`,
+      table: {
+        headers: ["Rule", "What it refuses, and what to write"],
+        rows: [
+          [
+            "`no-built-href`",
+            'A link joined from strings, such as `"/trails/" + name`. Use `page.href`, `page.hrefSelf` or `app.href`.',
+          ],
+          [
+            "`no-browser-navigation`",
+            "`history.pushState`, `history.back` or writing `location.href`. Use the `Navigator` service, or `tools.navigate` in a ref.",
+          ],
+          [
+            "`no-fetch-in-view`",
+            "`fetch`, `EventSource` or `WebSocket` in a view, component or ref. Use `load`, `query` or `resources`, or a service the page `provides`.",
+          ],
+          [
+            "`no-browser-in-loader`",
+            "`window`, `document` or `localStorage` in a loader, query or guard. Use the loader's `params`, `search` or `url`, or a page service.",
+          ],
+          [
+            "`no-run-in-view`",
+            "`Effect.runSync`, `runPromise` or `runFork` in a page or component. Return the Effect.",
+          ],
+          [
+            "`no-module-state`",
+            "A module variable, `Map` or `Ref` that functions change. Use component state, a `SubscriptionRef` service or `Query.define`.",
+          ],
+          ["`no-tag-chain`", "A chain of `_tag` checks on one value, or a `switch` over it. Use `Match.valueTags`."],
+          [
+            "`no-random-id`",
+            "A control or element `id` from `Math.random`, `randomUUID` or a counter. Use a fixed id, or one built from the row's props.",
+          ],
+          [
+            "`data-before-view`",
+            "A `query` or `load` that takes `params` or `search` and is written after the `head`, `actions` or `view` that reads it. Write it first, so TypeScript infers `data`.",
+          ],
+        ],
+      },
+    },
+    {
       id: "mcp",
       title: "Register the DevTools MCP server",
       body: "With `adeptus({ devtools: true })` (enabled by the `app`, `spa` and `cloudflare` templates), `npm run dev` serves a Streamable HTTP MCP server at `/__adeptus/mcp` and prints its URL. The templates register it in `.mcp.json` for port 5173; change the port there if Vite picks another. Open the app in a browser tab: the tools act on connected tabs.",
@@ -611,7 +666,7 @@ the evidence and clear the rule even if the navigation fails.`,
       id: "loop",
       title: "A verification loop",
       list: [
-        "Run `npm run typecheck` and `npm test` after each change.",
+        "Run `npm run typecheck`, `npm run lint` and `npm test` after each change. A lint message names what to write instead; see [Enforce the practices](/docs/agents#lint).",
         'Open the page in a tab, call `list_tabs`, then call `navigate` with the path in `href`, for example `{ "href": "/orders" }`.',
         "Read `get_console` for errors and `get_dom` for what the reader sees.",
         "After a reload of a server-rendered URL, `get_hydration_report` says whether hydration reused the server's work.",

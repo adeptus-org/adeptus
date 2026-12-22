@@ -40,6 +40,11 @@
       "import": "./dist/primitive.js",
       "default": "./dist/primitive.js"
     },
+    "./lint": {
+      "types": "./dist/lint.d.ts",
+      "import": "./dist/lint.js",
+      "default": "./dist/lint.js"
+    },
     "./layer.css": "./layer.css",
     "./accordion": {
       "types": "./dist/accordion.d.ts",
