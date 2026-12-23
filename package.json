@@ -26,7 +26,8 @@
   "scripts": {
     "prepare": "vp run build:framework",
     "build:framework": "vp -C packages/adeptus pack && vp -C packages/adeptus-ui pack && vp -C packages/adeptus-devtools pack",
-    "build": "vp run build:framework && vp run typecheck && vp run --filter '@adeptus-example/*' build",
+    "build:examples": "vp run --filter '@adeptus-example/*' build",
+    "build": "vp run build:framework && vp run typecheck && vp run build:examples",
     "test": "vp test run",
     "test:memory": "ADEPTUS_TEST_CACHE=memory vp test run",
     "typecheck": "tsrs --noEmit && vp run --filter @adeptus/core --filter @adeptus/ui --filter @adeptus/devtools --filter '@adeptus-example/*' typecheck",
