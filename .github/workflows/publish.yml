@@ -48,6 +48,10 @@ jobs:
 
   verify:
     if: github.repository == 'adeptus-org/adeptus' && startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/v-oidc-check-')
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     uses: ./.github/workflows/check.yml
 
   publish:
