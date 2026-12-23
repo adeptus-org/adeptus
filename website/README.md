@@ -29,7 +29,11 @@ Quick start shows the files of the `app` template of [create-adeptus](../package
 
 `npm run qa:docs` runs the static build in an isolated preview server. It checks links, anchors, downloads, the install command, keyboard search, history, 404s and narrow and wide viewports with and without JavaScript, in Chromium and WebKit. It also checks the sitemap, canonical URLs and social cards, including after navigation.
 
-The [Alchemy stack](../examples/infra/README.md) publishes the built directory as a static site with a custom 404 page.
+## Release deployment
+
+The [Alchemy stack](../examples/infra/README.md) provisions the `Docs` Worker and its domains. After npm publication the [release workflow](../.github/workflows/publish.yml) deploys the tested `release-docs` artifact to that Worker without running the rest of the stack. A rerun must match npm's `latest` version. The final check compares the live version, `llms.txt` and three downloadable archives with the release.
+
+Restrict the GitHub `docs` environment to release tags (`v*`). Set its variables `CLOUDFLARE_ACCOUNT_ID` and `DOCS_WORKER` to the account ID and existing Worker name for `adeptus.run` (the `demo` stage's `Docs` resource). Set its `CLOUDFLARE_API_TOKEN` secret to a deployment token scoped to that Worker. Do not upload Alchemy state or personal credentials. Without `DOCS_WORKER`, local `npm run deploy` still targets the separate `adeptus-docs` Worker.
 
 ## Edit the guides
 

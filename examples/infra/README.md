@@ -18,7 +18,7 @@ Choose a unique stage for a new environment. Keep the same stage and local `.alc
 
 ## Publish the public demos
 
-The documentation site, Market, Playground and Supply run as public demos from the `demo` stage; the repository README links them. This repository does not deploy them on its own: someone with access to the Cloudflare account runs the stack, keeping `examples/infra/.alchemy/` so later deployments update the same Workers. After `npm run plan` shows the expected resources, run these steps from the repository root:
+The documentation site, Market, Playground and Supply run as public demos from the `demo` stage. The [release workflow](../../website/README.md#release-deployment) updates the documentation assets after npm publication. Keep `examples/infra/.alchemy/` for infrastructure changes. When updating the other demos, pass `--exclude Docs` to both plan and deploy so a local build cannot replace the published site. For initial setup, run these steps from the repository root:
 
 1. Authenticate Alchemy for the Cloudflare account that will own the demos.
 2. Deploy a long-lived stage on the public domain: `DOCS_ORIGIN=https://adeptus.run npm run build:docs && cd examples/infra && DEMO_DOMAIN=adeptus.run npm run deploy -- --stage demo`. `DEMO_DOMAIN` puts the documentation site on the zone's apex (with `www` redirecting to it) and Market, Playground, Supply and its API on `market.`, `playground.`, `supply.` and `supply-api.` subdomains; the zone must already be in the account. `DOCS_ORIGIN` makes `llms.txt` and the site's links absolute on that origin. Keep `examples/infra/.alchemy/` for later deployments. The stack prints the `docs`, `market`, `playground`, `api` and `storefront` URLs.
