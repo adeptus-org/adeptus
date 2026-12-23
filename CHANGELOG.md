@@ -20,6 +20,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- `Navigator.urlAt` now returns `None` for history entries from another document, even on the same origin.
 - A local `HoverCard` removes its content after Escape closes the preview, unless the content uses `keepMounted`.
 - The live feed guide retries failed reads in the layout layer so the generated browser entry typechecks.
 

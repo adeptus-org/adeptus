@@ -73,6 +73,7 @@ const makeBrowser = /*#__PURE__*/ Effect.fnUntraced(function* (
     urlAt: (delta) =>
       Effect.sync(() =>
         Arr.get(navigation.entries(), current().index + delta).pipe(
+          Option.filter((entry) => entry.sameDocument),
           Option.flatMapNullishOr((entry) => entry.url),
           Option.map((url) => new URL(url)),
         ),
