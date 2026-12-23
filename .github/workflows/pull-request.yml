@@ -24,10 +24,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          # The merge commit and its first parent, the base: what the pull request changes.
+          fetch-depth: 2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .node-version
           cache: npm
       # Its prepare script builds the framework's packages.
       - run: npm ci
-      - run: npm run check
+      - run: npm run check:static
+      # The whole suite, or without the core's tests when nothing the core is made of changed.
+      - run: node scripts/pull-request-tests.mjs HEAD^1
