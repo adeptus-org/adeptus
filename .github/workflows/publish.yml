@@ -72,3 +72,38 @@ jobs:
           path: dist/release
       - name: Publish the verified tarballs using npm trusted publishing
         run: node scripts/release.mjs --publish
+
+  docs:
+    name: Deploy adeptus.run
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: docs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-docs
+          path: website/dist
+      - name: Check the artifact and prevent older reruns from replacing the latest docs
+        run: |
+          test "v$(npm view @adeptus/core@latest version --prefer-online)" = "$GITHUB_REF_NAME"
+          grep -Fq "class=\"version\">$GITHUB_REF_NAME</span>" website/dist/index.html
+      - name: Deploy the tested site to the existing docs Worker
+        working-directory: website
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          DOCS_WORKER: ${{ vars.DOCS_WORKER }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?}" "${CLOUDFLARE_ACCOUNT_ID:?}" "${DOCS_WORKER:?}"
+          ../node_modules/.bin/cf deploy dist --tag "$GITHUB_REF_NAME"
+      - name: Verify the public version and downloads
+        run: bash scripts/review/live-docs.sh https://adeptus.run "$GITHUB_REF_NAME"
