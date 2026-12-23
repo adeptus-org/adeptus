@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Fixed
+
+- An app with the generated browser entry and a linked `@adeptus/core` no longer reloads its first page in development: Vite bundles `@adeptus/core/web/advanced` with the other modules the entry imports.
+
 ## [0.7.2] - 2026-12-23
 
 ### Fixed

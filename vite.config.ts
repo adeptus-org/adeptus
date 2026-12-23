@@ -1,6 +1,8 @@
 import { defineConfig } from "vite-plus"
+import { configDefaults } from "vite-plus/test/config"
 // From source: this file also configures the build that writes the package's `dist`.
 import { recommended } from "./packages/adeptus/src/lint"
+import { sharedTests } from "./scripts/shared-tests"
 
 export default defineConfig({
   fmt: {
@@ -70,7 +72,22 @@ export default defineConfig({
     ],
   },
   test: {
-    include: ["packages/*/test/**/*.test.ts", "examples/{playground,market,weather,orbit,tasks}/test/**/*.test.ts"],
     environment: "node",
+    // Starting a thread for a test file costs less than forking a process.
+    pool: "threads",
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "isolated",
+          include: [
+            "packages/*/test/**/*.test.ts",
+            "examples/{playground,market,weather,orbit,tasks}/test/**/*.test.ts",
+          ],
+          exclude: [...configDefaults.exclude, ...sharedTests],
+        },
+      },
+      { extends: true, test: { name: "shared", include: [...sharedTests], isolate: false } },
+    ],
   },
 })

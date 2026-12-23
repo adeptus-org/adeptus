@@ -191,7 +191,14 @@ export function applicationPlugins(
           ? {
               optimizeDeps: {
                 entries: ["src/app.ts"],
-                include: ["@adeptus/core", "@adeptus/core/web", ...(options.devtools ? ["@adeptus/devtools"] : [])],
+                // What the generated client imports: a missing one is found late when the core
+                // is linked, and Vite then bundles again and reloads the first page.
+                include: [
+                  "@adeptus/core",
+                  "@adeptus/core/web",
+                  "@adeptus/core/web/advanced",
+                  ...(options.devtools ? ["@adeptus/devtools"] : []),
+                ],
               },
             }
           : {}

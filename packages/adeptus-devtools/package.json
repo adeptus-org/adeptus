@@ -51,7 +51,7 @@
     "dev": "vp pack --watch",
     "prepack": "vp pack",
     "test": "vp test run",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p test/tsconfig.json"
+    "typecheck": "tsrs --noEmit -p tsconfig.json && tsrs -p test/tsconfig.json"
   },
   "devDependencies": {
     "@adeptus/core": "0.7.2",
@@ -59,6 +59,7 @@
     "@types/node": "^26.6.12",
     "effect": "4.2.1",
     "happy-dom": "^21.0.4",
+    "tsrs": "7.1.0-beta.tsrs7",
     "typescript": "~7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
     "vite-plus": "1.9.0",

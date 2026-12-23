@@ -1,7 +1,8 @@
 // A browser without the Navigation API cannot run a client-rendered app: the generated
 // entry tells the reader what to do, never the error's tag. A server-rendered page stays.
 import { expect, it } from "vitest"
-import { parseAst } from "vite"
+import { parseAst, resolveConfig } from "vite"
+import { adeptus } from "../../src/vite/index"
 import { clientModule, reloadScrollKey, unsupportedBrowser } from "../../src/vite/Entries"
 
 it("tells a reader of a client-rendered app to update the browser", () => {
@@ -32,4 +33,11 @@ it("accepts an edit of the app's modules and reloads only when its routes change
   const accepted = entry.slice(entry.indexOf('import.meta.hot.accept("/src/app.ts"'))
   expect(accepted).toContain("app.replace(nextApp)")
   expect(accepted).toContain('if (answer === "reload") leave().then(() => location.reload())')
+})
+
+it("bundles every framework module the entry imports before the first page opens", async () => {
+  const { optimizeDeps } = await resolveConfig({ configFile: false, plugins: [adeptus({ devtools: true })] }, "serve")
+  const imported = Array.from(clientModule(true, true).matchAll(/from "(@adeptus\/[^"]+)"/g), ([, name]) => name)
+  expect(imported).toContain("@adeptus/core/web/advanced")
+  expect(optimizeDeps.include).toEqual(expect.arrayContaining(imported))
 })

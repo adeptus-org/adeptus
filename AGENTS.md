@@ -42,9 +42,11 @@ Core, ui and devtools are consumed through their built `dist`: after changing on
 
 - `npm run check`: formatting, lint, typecheck, agent guide examples and the whole test suite. Run it before finishing a change.
 - `npx vp test run <path>`: tests of one package or file. `npm run test:memory` runs them over the memory cache.
+- `npx vp test run --since-last-run`, after each edit: only the tests that loaded a file changed since they last ran, and the ones that failed. The first run is a full one. After editing a package that others consume, run `npm run build:framework` first. It does not replace the full suite before finishing.
+- `scripts/shared-tests.ts` lists the test files that share a worker. A new file runs isolated; the list says when one can join it.
 - `npm run typecheck`, `npm run lint`, `npm run check:agents` on their own; `npm run fmt` applies the formatting.
 - `npm run qa:starters`, `npm run qa:package`, `npm run qa:docs`: generated projects, published archives and the docs site (see `CONTRIBUTING.md`).
-- Before opening a pull request, run the suites that [CONTRIBUTING.md](CONTRIBUTING.md#before-opening-a-pull-request) lists for what you changed and name them in its description. CI runs only `npm run check`, without a browser, on a pull request; the rest runs on `main`.
+- Before opening a pull request, run the suites that [CONTRIBUTING.md](CONTRIBUTING.md#before-opening-a-pull-request) lists for what you changed and name them in its description. On a pull request CI runs only `npm run check`, without a browser and without the core's tests when the core did not change; the rest runs on `main`.
 
 ## Writing code here
 

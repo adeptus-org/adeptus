@@ -25,4 +25,5 @@ updates:
       - dependency-name: effect
       - dependency-name: vite-plus
       - dependency-name: vite
+      - dependency-name: tsrs
       - dependency-name: typescript

@@ -16,6 +16,23 @@ export default defineConfig({
     __SOCIAL_IMAGE__: JSON.stringify(`/social.jpg?v=${revision}`),
   },
   preview: { port: 4178 },
+  // Effect and the UI SDK change less often than the site and the framework it is deployed
+  // with: in their own file, a reader who comes back after a deploy still has them cached.
+  environments: {
+    client: {
+      build: {
+        rolldownOptions: {
+          output: {
+            codeSplitting: {
+              groups: [
+                { name: "vendor", test: /[\\/]node_modules[\\/](?:effect|@ui-sdk[\\/]core)[\\/]/, tags: ["$initial"] },
+              ],
+            },
+          },
+        },
+      },
+    },
+  },
   plugins: [guideData(), adeptus({ output: "static", hydrate: true, sitemap: { origin } })],
   // Pages follow the framework's practices, and views draw their controls with @adeptus/ui.
   lint: {

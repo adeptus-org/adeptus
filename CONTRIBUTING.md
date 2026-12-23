@@ -28,7 +28,7 @@ Add a regression test for a fix. Include a type test for changes to the TypeScri
 
 ## Before opening a pull request
 
-A pull request runs one job, [`npm run check`](.github/workflows/pull-request.yml) without a browser. Every other suite runs after the merge, so the author, person or agent, runs the ones the change needs before opening it and lists them in the pull request. Install Playwright's browsers first, as above: the unit tests that drive one skip themselves without it.
+A pull request runs one job, [`npm run check`](.github/workflows/pull-request.yml) without a browser. It skips the core's tests when nothing the core is made of changed ([`scripts/pull-request-tests.mjs`](scripts/pull-request-tests.mjs)). Every other suite runs after the merge, so the author, person or agent, runs the ones the change needs before opening it and lists them in the pull request. Install Playwright's browsers first, as above: the unit tests that drive one skip themselves without it.
 
 | What changed                                                 | Run                                                                                                                                                                                                                             |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
