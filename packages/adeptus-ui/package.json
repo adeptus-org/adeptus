@@ -321,7 +321,7 @@
     "dev": "vp pack --watch",
     "prepack": "vp pack",
     "test": "vp test run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsrs --noEmit"
   },
   "dependencies": {
     "@ui-sdk/core": "0.1.0-beta.26"
@@ -331,6 +331,7 @@
     "@types/node": "^26.6.12",
     "effect": "4.2.1",
     "happy-dom": "^21.0.4",
+    "tsrs": "7.1.0-beta.tsrs7",
     "typescript": "~7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
     "vite-plus": "1.9.0",
