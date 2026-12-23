@@ -18,6 +18,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-23
+
 ### Fixed
 
 - `Navigator.urlAt` now returns `None` for history entries from another document, even on the same origin.
@@ -339,7 +341,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 0.1.0 was published from the same integration a few hours earlier. Its differences from 0.1.1 were not recorded.
 
-[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/adeptus-org/adeptus/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/adeptus-org/adeptus/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/adeptus-org/adeptus/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/adeptus-org/adeptus/compare/v0.5.0...v0.6.0

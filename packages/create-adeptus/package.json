@@ -1,6 +1,6 @@
 {
   "name": "create-adeptus",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Create an Adeptus app, static site, SPA or Cloudflare Worker.",
   "keywords": [
     "adeptus",

@@ -3,7 +3,7 @@
 Create an Adeptus project with Node.js and npm. The `app`, `static` and `spa` templates support Node.js `^22.18.0 || ^24.11.0 || >=26.15.1`. The `cloudflare` template requires `^22.23.0 || ^24.22.0 || ^26.15.1`. Odd-numbered Node releases such as 25 are outside these ranges, so npm reports `EBADENGINE`. With nvm, run `nvm install 24`.
 
 ```sh
-npm create adeptus@0.7.1 my-app -- --template app
+npm create adeptus@0.7.2 my-app -- --template app
 cd my-app
 npm install
 npm run dev
@@ -18,7 +18,7 @@ The npm package is `create-adeptus`. The equivalent direct command is `npx creat
 | `spa`        | A browser app in `dist`. Point the host's navigation fallback at `index.html`.                               |
 | `cloudflare` | A Worker and static assets. Check the Worker name in `cloudflare.config.ts` before running `npm run deploy`. |
 
-Each template includes `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` and `npm run preview`. Lint checks the framework's practices with `@adeptus/core/lint`. In the `app`, `spa` and `cloudflare` templates it also refuses raw controls and DOM driven by hand in favor of `@adeptus/ui`. For an offline copy of the framework, pass `--core /path/to/adeptus-core-0.7.1.tgz` with `adeptus-ui-0.7.1.tgz` and `adeptus-devtools-0.7.1.tgz` in the same folder. The generator copies the archives into the project. Installing the remaining dependencies requires access to npm or a populated npm cache.
+Each template includes `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` and `npm run preview`. Lint checks the framework's practices with `@adeptus/core/lint`. In the `app`, `spa` and `cloudflare` templates it also refuses raw controls and DOM driven by hand in favor of `@adeptus/ui`. For an offline copy of the framework, pass `--core /path/to/adeptus-core-0.7.2.tgz` with `adeptus-ui-0.7.2.tgz` and `adeptus-devtools-0.7.2.tgz` in the same folder. The generator copies the archives into the project. Installing the remaining dependencies requires access to npm or a populated npm cache.
 
 ## Work with coding agents
 

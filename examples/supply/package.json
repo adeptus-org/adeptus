@@ -16,8 +16,8 @@
     "build:worker": "vp build --mode cloudflare"
   },
   "dependencies": {
-    "@adeptus/core": "0.7.1",
-    "@adeptus/ui": "0.7.1",
+    "@adeptus/core": "0.7.2",
+    "@adeptus/ui": "0.7.2",
     "effect": "4.2.1"
   },
   "devDependencies": {
