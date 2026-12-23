@@ -239,6 +239,18 @@ test("closing the last product returns to its catalog entry and Forward reopens 
   }
 })
 
+test("closing a direct product visit ignores a catalog from an earlier document", async (t) => {
+  const page = await shopper(t, { reducedMotion: "reduce" })
+  await visit(page, "/collections/field-kit")
+  await visit(page, "/products/relay-radio")
+  const close = page.getByRole("link", { name: "Close Relay Radio" })
+  assert.equal(await close.evaluate((link) => link.href), url("/"))
+  const index = await page.evaluate(() => navigation.currentEntry.index)
+  await close.click()
+  await page.waitForURL(url("/"))
+  assert.equal(await page.evaluate(() => navigation.currentEntry.index), index)
+})
+
 test("another carousel selection supersedes an in-flight detail request", async (t) => {
   const page = await shopper(t)
   await visit(page, "/products/relay-radio")
