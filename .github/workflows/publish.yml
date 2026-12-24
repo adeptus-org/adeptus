@@ -98,8 +98,8 @@ jobs:
           path: website/dist
       - name: Check the artifact and prevent older reruns from replacing the latest docs
         run: |
-          test "v$(npm view @adeptus/core@latest version --prefer-online)" = "$GITHUB_REF_NAME"
           grep -Fq "class=\"version\">$GITHUB_REF_NAME</span>" website/dist/index.html
+          bash scripts/review/wait-for-release.sh "$GITHUB_REF_NAME"
       - name: Deploy the tested site to the existing docs Worker
         working-directory: website
         env:
