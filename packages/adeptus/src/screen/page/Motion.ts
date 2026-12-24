@@ -84,6 +84,9 @@ const offsets: { readonly [S in Side]: (distance: string) => string } = {
 }
 const offset = (side: Side, distance: string) => offsets[side](distance)
 
+// Reading a string transition must not pull every CSS generator into the client.
+const named = (name: string): Motion => ({ _tag: "Motion", name, css: "" })
+
 /** The router's motions, for a page's `transitions` (`enter`, `exit`): fades and
  * slides, each 240 ms on a standard easing unless its `Timing` says otherwise, and
  * `named` for a View Transition type the app animates itself.
@@ -144,12 +147,12 @@ export const Motion = {
    * @since 0.1.0
    * @category Pages
    */
-  named: (name: string): Motion => ({ _tag: "Motion", name, css: "" }),
+  named,
 }
 
 /** A motion as it was given: a name alone is a type the app animates itself. */
 const asMotion: (input: MotionInput) => Motion = /*#__PURE__*/ Match.type<MotionInput>().pipe(
-  /*#__PURE__*/ Match.when(Match.string, (name) => Motion.named(name)),
+  /*#__PURE__*/ Match.when(Match.string, named),
   /*#__PURE__*/ Match.orElse((motion) => motion),
 )
 
