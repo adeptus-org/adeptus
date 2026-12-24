@@ -340,6 +340,16 @@ it.live("draws with the document and the base the app gives it", () =>
   }),
 )
 
+it("keeps different slide distances and easings in one sheet without duplicating identical motions", () => {
+  const doc = document.implementation.createHTMLDocument("slides")
+  const motions = [Motion.slideIn(), Motion.slideIn({ distance: "8rem" }), Motion.slideIn({ easing: "linear" })]
+  for (const motion of motions) install(doc, motion)
+  install(doc, Motion.slideIn({ distance: "8rem" }))
+  const css = doc.querySelector("style[data-adeptus-motion]")?.textContent ?? ""
+  expect(css.match(/@keyframes/g)).toHaveLength(3)
+  for (const motion of motions) expect(css).toContain(motion.css)
+})
+
 it("writes a motion's CSS in each document that uses it", () => {
   const first = document.implementation.createHTMLDocument("first")
   const second = document.implementation.createHTMLDocument("second")
