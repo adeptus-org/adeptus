@@ -1,12 +1,14 @@
 // A live feed can report changes faster than a read answers. `refresh` lets each answer
 // reach the screen and reads once more after it, while a write still rejects older answers.
-import { Effect, Fiber, Layer, PubSub, Ref, Schema, type Scope } from "effect"
+import { Context, Effect, Fiber, Layer, Option, PubSub, Ref, Schema, type Scope } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
 import { expect, it } from "@effect/vitest"
 import { Query, Route } from "../../src"
 import { Store } from "../../src/advanced"
 import * as Cache from "../../src/cache"
+import { Cache as CachePort } from "../../src/core/cache/CachePort"
+import { ExpiryOrigin, originOf } from "../../src/core/cache/Invalidation"
 import { Testing } from "../../src/testing"
 import { App, Page } from "../../src/web"
 
@@ -271,5 +273,64 @@ it.effect.each(caches)("$name: a hint left waiting ends with its session", ({ po
     yield* TestClock.adjust("5 seconds")
     expect(yield* PubSub.takeUpTo(told, Infinity)).toEqual([])
     expect(yield* Ref.get(seen)).toMatchObject({ started: 1, stopped: 1 })
+  }),
+)
+
+it.effect.each(caches)("$name: a rejected write leaves the feed's hint waiting", ({ ports }) =>
+  Effect.gen(function* () {
+    const { value, request } = yield* server(700)
+    const query = Query.define("live/rejected", { success: Schema.Number, staleTime: "1 hour", fetch: () => request })
+    const page = Page.define({ path: "/", query: () => Route.query(query, {}), view })
+    const rejects = yield* Ref.make(false)
+    const rejecting = Layer.effectContext(
+      Effect.map(Layer.build(ports), (built) => {
+        const cache = Context.get(built, CachePort)
+        const expire = (names: ReadonlyArray<string>) =>
+          Effect.flatMap(Ref.get(rejects), (no) => (no ? Effect.succeedNone : cache.mutations.expire(names)))
+        return Context.add(built, CachePort, {
+          ...cache,
+          mutations: { ...cache.mutations, expire },
+          expire: (names) =>
+            Effect.map(
+              Effect.orDie(expire(names)),
+              Option.getOrElse(() => []),
+            ),
+        })
+      }),
+    )
+    const { router, services } = yield* open(
+      (services) => Testing.router(App.define({ pages: [page] }), { services }),
+      rejecting,
+    )
+    yield* Ref.set(value, 2)
+    yield* query.refresh({}).pipe(Effect.provide(services))
+    yield* TestClock.adjust("300 millis")
+    yield* Ref.set(value, 3)
+    yield* query.refresh({}).pipe(Effect.provide(services))
+    yield* Ref.set(rejects, true)
+    yield* query.invalidate({}).pipe(Effect.provide(services))
+    yield* Ref.set(rejects, false)
+    yield* TestClock.adjust("3 seconds")
+    expect((yield* router.state).screen).toMatchObject({ data: 3 })
+  }),
+)
+
+it.effect.each(caches)("$name: a hint that waited belongs to no caller's write", ({ ports }) =>
+  Effect.gen(function* () {
+    const { request } = yield* server(700)
+    const define = (name: string) => Query.define(name, { success: Schema.Number, fetch: () => request })
+    const [first, second] = [define("live/first"), define("live/second")]
+    const services = Layer.succeedContext(yield* Layer.build(ports))
+    const told = yield* Effect.flatMap(Store.fromPorts, (store) => store.expirations).pipe(Effect.provide(services))
+    yield* Effect.forkChild(
+      Effect.all([first.get({}), second.get({})], { concurrency: 2 }).pipe(Effect.provide(services)),
+    )
+    yield* settle
+    yield* first.refresh({}).pipe(Effect.provideService(ExpiryOrigin, {}), Effect.provide(services))
+    yield* second.refresh({}).pipe(Effect.provide(services))
+    yield* TestClock.adjust("2 seconds")
+    const events = yield* PubSub.takeUpTo(told, Infinity)
+    expect(events.flatMap(({ requested }) => requested ?? []).sort()).toEqual([first.keyOf({}), second.keyOf({})])
+    expect(events.map((event) => Option.fromUndefinedOr(originOf(event)))).toEqual(events.map(() => Option.none()))
   }),
 )
