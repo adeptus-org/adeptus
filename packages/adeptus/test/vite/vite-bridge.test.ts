@@ -1,5 +1,5 @@
 // The devtools bridge and MCP endpoint drive the app: whatever host Vite listens on,
-// only loopback connections from this machine reach them unless the app opts in.
+// only loopback connections from this machine reach them.
 import { mkdtempSync, realpathSync, rmSync } from "node:fs"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { tmpdir } from "node:os"
@@ -44,14 +44,14 @@ async function middlewares(devtools: NonNullable<AdeptusOptions["devtools"]>) {
   return installed
 }
 
-const call = (handlers: ReadonlyArray<Connect.NextHandleFunction>, remoteAddress: string) => {
+const call = (handlers: ReadonlyArray<Connect.NextHandleFunction>, url: string) => {
   let status = 0
   let passed = false
   const req = {
-    url: "/__adeptus/mcp",
+    url,
     method: "POST",
     headers: { host: "192.168.1.20:5173" },
-    socket: { remoteAddress, localAddress: "192.168.1.20", localPort: 5173 },
+    socket: { remoteAddress: "192.168.1.30", localAddress: "192.168.1.20", localPort: 5173 },
   } as unknown as IncomingMessage
   const res = {
     writeHead: (code: number) => ({
@@ -67,14 +67,15 @@ const call = (handlers: ReadonlyArray<Connect.NextHandleFunction>, remoteAddress
   return { status, passed }
 }
 
-it("refuses the bridge to another machine whenever devtools is on", async () => {
-  for (const devtools of [true, {}] as const) {
-    expect(call(await middlewares(devtools), "192.168.1.30")).toEqual({ status: 403, passed: false })
+it("keeps the bridge and MCP local even with a legacy remoteBridge config", async () => {
+  const legacy = { actions: false, remoteBridge: true }
+  for (const devtools of [true, {}, legacy] as const) {
+    const handlers = await middlewares(devtools)
+    for (const path of ["/__adeptus/mcp", "/__adeptus/devtools/tabs"]) {
+      expect(call(handlers, path)).toEqual({ status: 403, passed: false })
+    }
+    expect(call(handlers, "/orders")).toEqual({ status: 0, passed: true })
   }
-})
-
-it("serves the bridge on the network only when the app opts in", async () => {
-  expect(call(await middlewares({ remoteBridge: true }), "192.168.1.30").status).toBe(0)
 })
 
 it("attaches the bridge in the Vite process, whatever runs the server environment", async () => {
