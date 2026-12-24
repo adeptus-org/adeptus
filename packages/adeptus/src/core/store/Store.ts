@@ -50,17 +50,10 @@ export type Ports = Cache | Loads.Loads
  */
 export const over = (cache: CacheShape, loads: Loads.Loads["Service"]): StoreShape => {
   const { current, rotate, ...port } = cache
-  // A write answers the hints that came before it: its own reads start after them.
-  const covering = <A, E>(names: ReadonlyArray<string>, write: Effect.Effect<A, E>) =>
-    Effect.suspend(() => {
-      loads.current().hints.cover(names)
-      return write
-    })
   const store: StoreShape = {
     ...port,
-    expire: (names) => covering(names, port.expire(names)),
-    invalidate: (key) => covering([key], port.invalidate(key)),
-    mutations: { ...port.mutations, expire: (names) => covering(names, port.mutations.expire(names)) },
+    // The reads that follow an expiry also answer what a live feed asked for before it.
+    expire: (names) => Effect.suspend(() => loads.current().hints.answeredBy(names, port.expire(names))),
     read: (name, options) => Effect.suspend(() => reader(current(), loads.current(), port.knows)(name, options)),
     interruptLoads: loads.interruptLoads,
     // Every load of the session it leaves ends with it: its answer, however late, is
