@@ -1,6 +1,6 @@
 {
   "name": "@adeptus-example/tasks",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -18,8 +18,8 @@
     "deploy": "vp run build:worker && cf deploy --prebuilt"
   },
   "dependencies": {
-    "@adeptus/core": "0.7.2",
-    "@adeptus/ui": "0.7.2",
+    "@adeptus/core": "0.8.0",
+    "@adeptus/ui": "0.8.0",
     "effect": "4.2.1"
   },
   "devDependencies": {

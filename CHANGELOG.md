@@ -18,6 +18,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
 ### Added
 
 - `query.refresh(args)` and `query.refreshAll` read again for a live feed. The read under way reaches the screen and one more follows it, so events faster than a read no longer keep the old data on screen. `invalidate` and `invalidateAll` still reject answers from before a write.
@@ -357,7 +359,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 0.1.0 was published from the same integration a few hours earlier. Its differences from 0.1.1 were not recorded.
 
-[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/adeptus-org/adeptus/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/adeptus-org/adeptus/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/adeptus-org/adeptus/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/adeptus-org/adeptus/compare/v0.6.0...v0.7.0
