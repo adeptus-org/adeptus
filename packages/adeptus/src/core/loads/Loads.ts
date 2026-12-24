@@ -27,6 +27,7 @@ import type { Landed } from "../cache/CachePort"
 import type { LentLoad } from "../cache/CacheContract"
 import { CurrentRevalidation, covers, policyFor, replacement, type Intent } from "./Revalidation"
 import { Producing } from "./Execution"
+import * as Hints from "./Hints"
 import * as Producers from "./Producers"
 
 // The loads in flight, by key: one per key, shared by every reader of it, going on
@@ -90,6 +91,10 @@ export interface LoadSession {
     starting: Starting & { readonly force: boolean },
     current: () => boolean,
   ) => Effect.Effect<Producers.Producer>
+  /** What a live feed asked to read again, and the work it waits for.
+   * @since 0.8.0
+   */
+  readonly hints: Hints.Hints
   /** Ends every load in flight, and waits for each to end, its finalizers included:
    * again, until none is left, also one a load's finalizer started as it ended. */
   readonly interruptAll: Effect.Effect<void>
@@ -119,7 +124,8 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
   const deadlines = yield* FiberMap.make<number, void, never>()
   const abandon: Producers.Abandon = (id, end) =>
     Effect.asVoid(FiberMap.run(deadlines, id, Effect.andThen(Effect.sleep(ABANDONED_LOAD_GRACE), end)))
-  const producers = Producers.make(accepting, abandon)
+  const hints: Hints.Hints = yield* Hints.make(() => producers.keys())
+  const producers = Producers.make(accepting, abandon, () => hints.freed())
 
   const start = Effect.fnUntraced(function* <A>(
     key: DataKey,
@@ -196,6 +202,7 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
     pending: () => new WeakSet(live()),
     start,
     acquire,
+    hints,
     interruptAll: Effect.acquireUseRelease(
       Effect.sync(() => MutableRef.update(endingLoads, (n) => n + 1)),
       () => endAll,

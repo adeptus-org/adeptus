@@ -122,6 +122,16 @@ export interface Source<in out Args, in out A, in out E, out Acquire, out Run = 
   invalidate(args: Args): Effect.Effect<void, InvalidQueryArgs, Cache | Loads>
   /** Expire all entries of this query, including the ones currently on screen. */
   readonly invalidateAll: Effect.Effect<void, never, Cache | Loads>
+  /** Read one entry again for a live feed. An answer under way still reaches the
+   * screen, and one more read follows it. After a write use `invalidate`, which
+   * rejects answers from before it.
+   * @since 0.8.0
+   */
+  refresh(args: Args): Effect.Effect<void, InvalidQueryArgs, Cache | Loads>
+  /** `refresh` for all entries of this query. Each one waits only for its own reads.
+   * @since 0.8.0
+   */
+  readonly refreshAll: Effect.Effect<void, never, Cache | Loads>
   /** The store key if encoding succeeds synchronously. Use keyOfEffect to
    * wait for an asynchronous encoder or inspect InvalidQueryArgs. */
   keyOf(args: Args): DataKey | null

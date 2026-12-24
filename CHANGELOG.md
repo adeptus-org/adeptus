@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Added
+
+- `query.refresh(args)` and `query.refreshAll` read again for a live feed. The read under way reaches the screen and one more follows it, so events faster than a read no longer keep the old data on screen. `invalidate` and `invalidateAll` still reject answers from before a write.
+
 ### Fixed
 
 - An app with the generated browser entry and a linked `@adeptus/core` no longer reloads its first page in development: Vite bundles `@adeptus/core/web/advanced` with the other modules the entry imports.

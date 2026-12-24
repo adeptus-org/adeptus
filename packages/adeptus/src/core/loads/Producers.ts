@@ -32,7 +32,7 @@ export type Abandon = (id: number, end: Effect.Effect<void>) => Effect.Effect<vo
 
 /** Only the current producer is indexed. A replaced one points to its exact successor
  * until its last reader leaves, even if that successor has already finished. */
-export const make = (accepting: () => boolean, abandon: Abandon) => {
+export const make = (accepting: () => boolean, abandon: Abandon, ended: () => void) => {
   const current = MutableHashMap.empty<DataKey, Active>()
   const get = (key: DataKey) => MutableHashMap.get(current, key)
   const forget = (key: DataKey, producer: Active) =>
@@ -103,11 +103,19 @@ export const make = (accepting: () => boolean, abandon: Abandon) => {
       }),
     }
     MutableHashMap.set(current, key, producer)
-    fiber.addObserver(() => forget(key, producer))
+    fiber.addObserver(() => {
+      forget(key, producer)
+      ended()
+    })
     // Interrupting the previous producer can itself start another read.
     if (Option.isSome(previous)) previous.value.replace(producer)
     return producer
   }
 
-  return { get, install, has: (key: DataKey) => MutableHashMap.has(current, key) }
+  return {
+    get,
+    install,
+    has: (key: DataKey) => MutableHashMap.has(current, key),
+    keys: () => MutableHashMap.keys(current),
+  }
 }
