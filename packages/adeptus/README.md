@@ -627,7 +627,7 @@ export const app = WebRouter.define({
 
 Choose one source per route. Use `query: ({ params }) => Route.query(ProjectById, params)` to describe a shared entry from `params`, `search` and `url`. The match prepares the entry once. Use `load` for a plain Effect. Only execution receives `signal`, `cache`, `respond` and `formData` (null outside form submissions).
 
-Use `yield* ProjectById.invalidate({ id })` to expire one entry and `yield* ProjectById.invalidateAll` to expire the family. An explicit `undefined` goes through the argument schema like any other value.
+Use `yield* ProjectById.invalidate({ id })` to expire one entry and `yield* ProjectById.invalidateAll` to expire the family. Both reject answers already loading. For a live feed, use `refresh({ id })` or `refreshAll`: the answer under way reaches the screen and one more read follows it. An explicit `undefined` goes through the argument schema like any other value.
 
 Omit `key` when defining a loader. Adeptus derives the cache entry from the data source.
 

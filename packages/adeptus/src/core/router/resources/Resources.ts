@@ -17,6 +17,7 @@ import type { DataKey, ScreenId } from "../../Ids"
 import { showPending, showRead } from "../../query/PublishedResource"
 import { allowsNoStore, type AnyRouteQuery } from "../../query/RouteQuery"
 import { prepareResources, preparedFor } from "./ResourcePlan"
+import { Loads } from "../../loads/Loads"
 import { fromPorts } from "../../store/Store"
 import { remainingAt, spent } from "../../store/Store"
 import type { CacheRead, Lifetime } from "../../store/Store"
@@ -151,6 +152,7 @@ export interface Resources {
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const backend = yield* Navigation
   const store = yield* fromPorts
+  const loads = yield* Loads
   const clock = yield* Clock.Clock
   const { server } = yield* EngineConfig
   const delivers = Option.isNone(server)
@@ -457,7 +459,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         }),
       )
       const answer = Effect.fromResult(result)
-      yield* startJobs(
+      const deliveries = yield* startJobs(
         targets.map((binding) =>
           loadResource(binding, {
             wait: Effect.succeed(missing),
@@ -468,7 +470,11 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         ),
       )
       if (level) yield* keepShown(Effect.tapError(Effect.flatMap(answer, level.draw), level.keep))
-    })
+      yield* Fiber.awaitAll(deliveries)
+    }).pipe(
+      // A live feed's next read waits until this answer is on screen, not only read.
+      loads.current().hints.holding(key),
+    )
     return Option.match(refresh, { onNone: () => run, onSome: (shared) => shared.during(key)(run) })
   }
 
@@ -497,8 +503,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     load: Option.liftPredicate(rebound, () => delivers),
   })
 
-  const startJobs = (jobs: ReadonlyArray<Effect.Effect<void>>) =>
-    Effect.forEach(jobs, (job) => behindScreen(job), { discard: true })
+  const startJobs = (jobs: ReadonlyArray<Effect.Effect<void>>) => Effect.forEach(jobs, (job) => behindScreen(job))
 
   const publishLevel = Effect.fn("Router.reconcileResources")(function* (
     part: Part,
