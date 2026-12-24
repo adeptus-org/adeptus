@@ -5,8 +5,16 @@ import {
   fieldSet,
   type FieldSetOptions as SdkFieldSetOptions,
 } from "@ui-sdk/core/field"
+import { attrs as partAttrs } from "@ui-sdk/core/renderer"
 import type { TemplateNode } from "@adeptus/core/renderer/template"
-import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type PrimitiveInit } from "../primitive"
+import {
+  createParts,
+  localPrimitive,
+  makePrimitive,
+  resolvePart,
+  type PrimitiveHandle,
+  type PrimitiveInit,
+} from "../primitive"
 
 /**
  * The handle `Field.make` returns. Parts take it, or a `Field.local` handle, as their second
@@ -31,6 +39,16 @@ const Root: typeof fieldParts.Root = (ui, handle, options, ...children) => {
   const root = fieldParts.Root(ui, handle, options, ...children)
   const fallback = `${handle.instance.id}-control`
   type Node = TemplateNode<unknown, unknown>
+  // Before mount the SDK assumes default IDs, even for parts that were not drawn.
+  const descriptions = (node: Node): string[] => {
+    if (node._tag === "Fragment") return node.children.flatMap(descriptions)
+    if (node._tag !== "Element") return []
+    const slot = node.attrs["data-slot"]
+    if (slot === "field") return []
+    if ((slot === "field-description" || slot === "field-error") && typeof node.attrs.id === "string")
+      return [node.attrs.id]
+    return node.children.flatMap(descriptions)
+  }
   let found = false
   let id = fallback
   const wire = (node: Node): Node => {
@@ -41,11 +59,23 @@ const Root: typeof fieldParts.Root = (ui, handle, options, ...children) => {
       if (slot === "field") return node
       if (slot === "field-control" || ((slot === "input" || slot === "textarea") && node.attrs.type !== "hidden")) {
         found = true
-        if (typeof node.attrs.id === "string") {
-          id = node.attrs.id
-          return node
+        if (typeof node.attrs.id === "string") id = node.attrs.id
+        if (slot === "field-control") return node
+        // Read the SDK's control attributes without mounting a second control on the input.
+        const describedBy = node.attrs["aria-describedby"]
+        const own = typeof describedBy === "string" ? describedBy.split(/\s+/).filter(Boolean) : []
+        const ids = new Set([...own, ...root.children.flatMap(descriptions)])
+        const control = partAttrs(resolvePart(handle, "control").part)
+        return {
+          ...node,
+          attrs: {
+            ...node.attrs,
+            id,
+            "aria-describedby": ids.size ? [...ids].join(" ") : describedBy,
+            "aria-invalid": control["aria-invalid"] ?? node.attrs["aria-invalid"],
+            disabled: control.disabled ?? node.attrs.disabled,
+          },
         }
-        return { ...node, attrs: { ...node.attrs, id } }
       }
     }
     const nested = node.children.map(wire)

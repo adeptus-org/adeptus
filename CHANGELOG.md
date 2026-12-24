@@ -24,6 +24,7 @@ Adeptus is pre-1.0. Until 1.0:
 - `start()` now rejects with the original view error if the first draw fails during hydration. It cleans up the failed mount.
 - Motions with different easings or slide distances no longer reuse the first animation's CSS. Default motion names stay the same.
 - The `ServerRouter.handler` documentation now distinguishes an encoding failure on the first screen (HTTP 500) from an omitted late resource (the browser loads it).
+- `Field` now applies validation, descriptions and disabled state to nested `Input` and `Textarea` controls in server HTML, before JavaScript runs.
 
 ### Removed
 
