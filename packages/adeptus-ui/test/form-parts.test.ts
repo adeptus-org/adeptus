@@ -155,6 +155,36 @@ it.each(["input", "textarea"])("associates the field label with a nested %s befo
   expect(markup).toContain('id="prompt-field-control"')
 })
 
+it.each(["input", "textarea"])("applies field validation and disabled state to a nested %s before hydration", (tag) => {
+  const ui = Page.ui(Context.empty())
+  const field = Field.local({ id: "email" })
+  const input = Input.local({ id: "line" })
+  const textarea = Textarea.local({ id: "text" })
+  const attrs = { id: "address", "aria-describedby": "hint" }
+  const draw = (disabled: boolean) =>
+    html(
+      field.render({ invalid: true, disabled }, () =>
+        Field.Root(
+          ui,
+          field,
+          {},
+          Field.Label(ui, field, {}, "Email"),
+          tag === "input"
+            ? input.render({}, () => Input.Root(ui, input, { attrs }))
+            : textarea.render({}, () => Textarea.Root(ui, textarea, { attrs })),
+          Field.Description(ui, field, {}, "Work address"),
+          Field.Error(ui, field, {}, "Invalid email"),
+        ),
+      ),
+    ).match(/<(?:input|textarea)\b[^>]*>/)?.[0]
+  const invalid = draw(false)
+  expect(invalid).toContain('aria-invalid="true"')
+  expect(invalid).toContain('aria-describedby="hint email-description email-error"')
+  const disabled = draw(true)
+  expect(disabled).toMatch(/\sdisabled(?:=|\s|>)/)
+  expect(disabled).toContain('aria-describedby="hint email-description"')
+})
+
 it("keeps a nested input's explicit ID and targets it without rewriting another field", () => {
   const ui = Page.ui(Context.empty())
   const field = Field.local({ id: "outer" })
@@ -176,6 +206,7 @@ it("keeps a nested input's explicit ID and targets it without rewriting another 
   )
   expect(markup).toContain('for="custom-title"')
   expect(markup).toContain('id="custom-title"')
+  expect(markup).not.toContain("outer-description")
   expect(markup).toContain('for="inner-control"')
 })
 

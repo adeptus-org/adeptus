@@ -532,7 +532,7 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
       delete outlet.dataset.route
     }),
   )
-  follow(router.snapshot())
+  yield* Effect.orDie(Effect.fromResult(follow(router.snapshot())))
   // Followed until the scope ends, and no longer by the time the document is emptied.
   yield* Effect.acquireRelease(
     Effect.sync(() => router.subscribeRenderer(follow)),

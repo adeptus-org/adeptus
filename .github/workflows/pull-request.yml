@@ -32,6 +32,8 @@ jobs:
           cache: npm
       # Its prepare script builds the framework's packages.
       - run: npm ci
+      - run: bash scripts/review/wait-for-release.test.sh
       - run: npm run check:static
+      - run: node --test scripts/review/macos-starters.test.mjs
       # The whole suite, or without the core's tests when nothing the core is made of changed.
       - run: node scripts/pull-request-tests.mjs HEAD^1

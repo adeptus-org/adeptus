@@ -97,7 +97,7 @@ The plugin generates the HTML shell, browser entry and server entry. It includes
 - For a browser-only app, use `adeptus({ output: "spa" })`.
 - Each `serve(entry, options)` call from `@adeptus/core/node` calls `entry.dispose()` if provided when the listener closes or fails to bind. To share services across listeners, take `const { dispose, ...app } = entry` and pass `app` to every `serve` call. Your host must call `await dispose?.()` once after all startup attempts settle and all successful listeners finish closing, even if none started.
 - A Fetch host can use `adeptus({ adapter: "fetch" })` and import `fetch` from `dist/server/fetch.mjs`. Serve the client assets alongside it. For Cloudflare, pair `adeptus({ adapter: "cloudflare" })` with the platform plugin and `createWorker` from `@adeptus/core/worker`. The platform owns the Worker environment.
-- For local inspection with the optional `@adeptus/devtools` and `@adeptus/ui` packages installed, set `devtools: true`. The generated browser entry loads the panel during development. The devtools bridge and its MCP endpoint answer only loopback connections from this machine, even when Vite listens on the network with `--host`. `devtools: { remoteBridge: true }` opens them to anyone who reaches the dev server.
+- For local inspection with the optional `@adeptus/devtools` and `@adeptus/ui` packages installed, set `devtools: true`. The generated browser entry loads the panel during development. The devtools bridge and its MCP endpoint answer only loopback connections from this machine, even when Vite listens on the network with `--host`.
 
 ### Browser support
 
@@ -627,7 +627,7 @@ export const app = WebRouter.define({
 
 Choose one source per route. Use `query: ({ params }) => Route.query(ProjectById, params)` to describe a shared entry from `params`, `search` and `url`. The match prepares the entry once. Use `load` for a plain Effect. Only execution receives `signal`, `cache`, `respond` and `formData` (null outside form submissions).
 
-Use `yield* ProjectById.invalidate({ id })` to expire one entry and `yield* ProjectById.invalidateAll` to expire the family. An explicit `undefined` goes through the argument schema like any other value.
+Use `yield* ProjectById.invalidate({ id })` to expire one entry and `yield* ProjectById.invalidateAll` to expire the family. Both reject answers already loading. For a live feed, use `refresh({ id })` or `refreshAll`: the answer under way reaches the screen and one more read follows it. An explicit `undefined` goes through the argument schema like any other value.
 
 Omit `key` when defining a loader. Adeptus derives the cache entry from the data source.
 

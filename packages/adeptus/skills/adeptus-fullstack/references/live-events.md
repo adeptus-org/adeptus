@@ -189,7 +189,7 @@ Visit `/report`, click twice and check that only one connection opens. Leave bef
 
 If a sidebar lists running reports, leaving a detail page closes its reader while the job can still finish. Give the shared layout an independent feed. Have the server send the current version on connection and reconnection, then a new version whenever a report starts or finishes. Each message tells the layout to read the list again, even if the user has switched pages.
 
-The layout's `provides` layer also runs during SSR. Run `ReportList.invalidate({})` there because the layer has the router's `Cache` and `Loads` services. The browser-only `Page.ref` passes `RouterStatus` to the layer on mount. Wait for it **inside the fork** so rendering can finish. A `Deferred` starts the listener once, even if the ref mounts again.
+The layout's `provides` layer also runs during SSR. Run `ReportList.refresh({})` there because the layer has the router's `Cache` and `Loads` services. The browser-only `Page.ref` passes `RouterStatus` to the layer on mount. Wait for it **inside the fork** so rendering can finish. A `Deferred` starts the listener once, even if the ref mounts again.
 
 ```ts
 // src/sidebar.ts
@@ -233,7 +233,7 @@ const layer = Layer.effect(
           Stream.debounce("5 seconds"),
           Stream.filter((status) => status._tag === "Failed" && status.failures.some(({ key }) => key === listKey)),
         )
-        yield* Stream.runForEach(Stream.merge(changes, retries), () => Effect.orDie(ReportList.invalidate({})))
+        yield* Stream.runForEach(Stream.merge(changes, retries), () => Effect.orDie(ReportList.refresh({})))
       }),
     )
     return { start: (status) => Effect.asVoid(Deferred.succeed(mounted, status)) }
@@ -255,8 +255,16 @@ export const shell = App.layout({
 
 Register `shell` in `App.define`, re-export `queries` from `src/app.ts` and supply `ReportList.toLayer` with your server read in `src/app.server.ts`. Serve unnamed SSE messages at `/live/reports/versions` under the `/live` prefix above. Check that SSR opens no connection, sibling navigation keeps one connection, a completion after navigation refreshes the sidebar and leaving the layout closes the connection.
 
+### Choose refresh for events and invalidate for writes
+
+Messages can arrive faster than the list loads. `refresh` lets the read under way reach the screen, then reads once more, however many messages came meanwhile. `ReportList.refreshAll` does the same for every entry of a query when the message does not say which one changed. Each visible entry waits only for its own reads. An entry nobody shows is read again on its next use.
+
+`invalidate` rejects the read under way and starts another. Keep it for a person's own write, where an answer from before the save must never appear. In a feed with messages closer together than one read, it would restart every read and the screen would never change.
+
+`refresh` returns without waiting for the read. A request that never answers keeps later refreshes waiting, so give the query's fetch a timeout, such as `Effect.timeout`.
+
 ### Recover from a failed refresh
 
-`invalidate` succeeds once the entry expires. If the background read fails, the old list stays visible and the feed does not repeat its message. The `retries` stream above waits five seconds, then checks that `ReportList` is still among the failed queries. Debounce before filtering: an `Idle` update cancels a pending retry. Leaving the layout stops both streams.
+`refresh` succeeds once the request is recorded. If the background read fails, the old list stays visible and the feed does not repeat its message. The `retries` stream above waits five seconds, then checks that `ReportList` is still among the failed queries. Debounce before filtering: an `Idle` update cancels a pending retry. Leaving the layout stops both streams.
 
 If a query can fail permanently, such as for a deleted record, check `error` in `failures` before retrying. To let the reader decide instead, draw a button while the status is `Failed`. A resource reports `Failed` in its own state.

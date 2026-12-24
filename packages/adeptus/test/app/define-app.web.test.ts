@@ -13,6 +13,32 @@ const shell = DocumentShell.layer(
 )
 const address = "https://example.org/trails/Calima"
 
+it("rejects startup with the original view error during hydration", async () => {
+  const failure = new Error("cannot adopt the trail")
+  let hydrating = false
+  const page = Page.define({
+    path: "/trails/Calima",
+    view: (_, ui) => {
+      if (hydrating) throw failure
+      return ui.el("h1", {}, "Calima")
+    },
+  })
+  const app = App.define({ pages: [page] })
+  const render = served(ServerRouter.handler(app, {}), shell)
+  const response = await Effect.runPromise(Effect.provide(render(new Request(address)), headless))
+  document.body.innerHTML = new DOMParser().parseFromString(await response.text(), "text/html").body.innerHTML
+  try {
+    expect(document.querySelector("h1")?.textContent).toBe("Calima")
+    hydrating = true
+    await expect(
+      start(app, { root: "#view", hydrate: true, navigation: Navigation.layerMemory(address) }),
+    ).rejects.toBe(failure)
+    expect(document.querySelector("#view")?.childElementCount).toBe(0)
+  } finally {
+    document.body.replaceChildren()
+  }
+})
+
 it("uses the page descriptor for SSR, head, hydration and typed links", async () => {
   let loads = 0
   const trail = Page.define({

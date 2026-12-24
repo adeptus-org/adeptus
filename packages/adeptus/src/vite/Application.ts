@@ -82,10 +82,6 @@ interface CommonOptions extends DispatchOptions {
         readonly queries?: boolean
         /** Server-only bearer token for headless sessions. Never use a VITE_ variable. */
         readonly headless?: { readonly token: string } | undefined
-        /** Serve the devtools bridge and MCP endpoint to other machines when Vite listens
-         * beyond loopback (`--host`). Anyone who reaches the dev server can then read and
-         * drive the app. Off by default: only loopback connections from this machine. */
-        readonly remoteBridge?: boolean
       }
   /** Only serve endpoints in development, allowing Vite to handle documents. */
   readonly spaDev?: boolean
@@ -147,7 +143,6 @@ export function applicationPlugins(
   let development = false
   const actionTimings = typeof options.devtools === "object" && options.devtools?.actions === true
   const queryTimings = typeof options.devtools === "object" && options.devtools?.queries === true
-  const remoteBridge = typeof options.devtools === "object" && options.devtools?.remoteBridge === true
   let unitTest = false
   // Only the dev server's own host answers a form with its timings, and only its loopback requests ask.
   const serverTimings = () => development && output === "server" && !worker && !options.customHost
@@ -381,15 +376,14 @@ export function applicationPlugins(
           )
         }
         // The bridge and the MCP endpoint read and drive the app: only this machine's
-        // browser and tools reach them, whatever host Vite listens on, unless opted in.
-        if (!remoteBridge)
-          vite.middlewares.use((req, res, next) => {
-            if (bridgeRefused(req)) {
-              res.writeHead(403, { "cache-control": "no-store" }).end()
-              return
-            }
-            next()
-          })
+        // browser and tools reach them, whatever host Vite listens on.
+        vite.middlewares.use((req, res, next) => {
+          if (bridgeRefused(req)) {
+            res.writeHead(403, { "cache-control": "no-store" }).end()
+            return
+          }
+          next()
+        })
         const bridge = await loadBridge()
         bridge.attachDevtoolsBridge(
           vite,

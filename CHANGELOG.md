@@ -20,9 +20,21 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [0.8.0] - 2026-12-24
 
+### Added
+
+- `query.refresh(args)` and `query.refreshAll` read again for a live feed. The read under way reaches the screen and one more follows it, so events faster than a read no longer keep the old data on screen. `invalidate` and `invalidateAll` still reject answers from before a write.
+
 ### Fixed
 
 - An app with the generated browser entry and a linked `@adeptus/core` no longer reloads its first page in development: Vite bundles `@adeptus/core/web/advanced` with the other modules the entry imports.
+- `start()` now rejects with the original view error if the first draw fails during hydration. It cleans up the failed mount.
+- Motions with different easings or slide distances no longer reuse the first animation's CSS. Default motion names stay the same.
+- The `ServerRouter.handler` documentation now distinguishes an encoding failure on the first screen (HTTP 500) from an omitted late resource (the browser loads it).
+- `Field` now applies validation, descriptions and disabled state to nested `Input` and `Textarea` controls in server HTML, before JavaScript runs.
+
+### Removed
+
+- Remove `remoteBridge` from your Vite `devtools` options. If it was the only option, use `devtools: true`. The DevTools bridge and MCP endpoint accept only local connections, as they did in 0.7.2.
 
 ## [0.7.2] - 2026-12-23
 
@@ -299,7 +311,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 - Form submissions larger than `maxFormBytes` (1 MiB by default) are answered with 413 before they are parsed.
 - Template attributes the browser follows (`href`, `src`, `action` and similar) write addresses that would run script as `about:blank#blocked`.
-- The DevTools bridge and MCP endpoint answer only loopback requests from the dev server's own pages, also when Vite listens on the network. `devtools: { remoteBridge: true }` opens them deliberately.
+- The DevTools bridge and MCP endpoint answer only loopback requests from the dev server's own pages, also when Vite listens on the network.
 - DevTools repro packs withhold values of fields and query parameters whose names look like credentials, tokens, keys, sessions, cookies or e-mail addresses.
 
 ### Removed

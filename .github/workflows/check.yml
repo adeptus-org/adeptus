@@ -154,8 +154,8 @@ jobs:
     needs: packages
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
-    # Windows has not yet run them green: it reports without blocking until it has.
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    # Windows is advisory. The required Linux job below decides the macOS result.
+    continue-on-error: ${{ matrix.os == 'windows-latest' || matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -185,3 +185,26 @@ jobs:
           name: npm-packages
           path: dist/release
       - run: npm run qa:starters
+
+  macos-result:
+    name: Require macOS starters or confirmed runner shortage
+    needs: starters
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: node --test scripts/review/macos-starters.test.mjs
+      - run: node scripts/review/macos-starters.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}

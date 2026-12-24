@@ -127,6 +127,11 @@ const definitionOf = <
   }
 }
 
+/** Expires names for a live feed: at once when nothing reads them, else after the
+ * answer under way reaches its readers. */
+const refresh = (names: ReadonlyArray<string>): Effect.Effect<void, never, Cache | Loads> =>
+  Effect.flatMap(Effect.all([Cache, Loads]), ([cache, loads]) => loads.current().hints.refresh(names, cache))
+
 /** The public operations keep the acquisition and execution requirements separate. */
 const operations = <Args, A, E, Acquire, Run>(
   definition: Definition<Args, A, E>,
@@ -157,6 +162,8 @@ const operations = <Args, A, E, Acquire, Run>(
     yield* (yield* fromPorts).expire([key])
   }),
   invalidateAll: Effect.flatMap(fromPorts, (store) => store.expire([tagOf(definition.name)])),
+  refresh: (value: Args) => Effect.flatMap(entryKey(definition, value), (key) => refresh([key])),
+  refreshAll: refresh([tagOf(definition.name)]),
   keyOfEffect: (value: Args) => entryKey(definition, value),
   keyOf: (value: Args) => keyOf(definition, value),
 })
@@ -331,6 +338,8 @@ export const Service =
       static readonly get = ops.get
       static readonly invalidate = ops.invalidate
       static readonly invalidateAll = ops.invalidateAll
+      static readonly refresh = ops.refresh
+      static readonly refreshAll = ops.refreshAll
       static readonly keyOfEffect = ops.keyOfEffect
       static readonly keyOf = ops.keyOf
     }
