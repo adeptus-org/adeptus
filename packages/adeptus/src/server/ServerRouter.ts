@@ -129,7 +129,9 @@ type OptionsFor<Routes extends AnyRoute, CE, CR, B extends Bindings> = Omit<
  * `success` encodes can reach the browser, even one no view draws.** A route's query
  * returns what its user may see: if a service reads the whole record, the query maps
  * it to that user's view of it. A query whose schemas hold a `Schema.Redacted` never
- * ships, and one whose value does not encode is loaded by the client.
+ * ships. If a value used to draw the first screen cannot be encoded, the server
+ * returns 500 because the browser could not adopt that screen. A late resource
+ * that cannot be encoded is omitted and the browser loads it instead.
  *
  * @since 0.1.0
  * @category Server

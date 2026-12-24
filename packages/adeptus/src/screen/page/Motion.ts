@@ -1,4 +1,5 @@
 import { Match, Option, Schema } from "effect"
+import { Base64Url } from "effect/encoding"
 
 /**
  * How a screen enters and leaves, as View Transition types. Each motion is a
@@ -41,9 +42,19 @@ export const Timing = /*#__PURE__*/ Schema.Struct({
 export type Timing = typeof Timing.Type
 
 const STANDARD = "cubic-bezier(0.2, 0, 0, 1)"
+const DISTANCE = "2.5rem"
 
-function make(name: string, part: "old" | "new", keyframes: string, { duration = 240, easing = STANDARD }: Timing) {
-  const id = `${name}-${duration}`
+function make(
+  name: string,
+  part: "old" | "new",
+  keyframes: string,
+  { duration = 240, easing = STANDARD }: Timing,
+  distance = DISTANCE,
+) {
+  // Preserve the default type names. Custom CSS values need a distinct, CSS-safe identifier.
+  const variant =
+    easing === STANDARD && distance === DISTANCE ? "" : `-${Base64Url.encode(JSON.stringify([easing, distance]))}`
+  const id = `${name}-${duration}${variant}`
   return {
     _tag: "Motion",
     name: id,
@@ -118,16 +129,16 @@ export const Motion = {
    * @since 0.1.0
    * @category Pages
    */
-  slideIn: ({ from = "end", distance = "2.5rem", ...timing }: Timing & { from?: Side; distance?: string } = {}) =>
-    make(`slide-in-${from}`, "new", `from { opacity: 0; transform: ${offset(from, distance)} }`, timing),
+  slideIn: ({ from = "end", distance = DISTANCE, ...timing }: Timing & { from?: Side; distance?: string } = {}) =>
+    make(`slide-in-${from}`, "new", `from { opacity: 0; transform: ${offset(from, distance)} }`, timing, distance),
   /** The old screen fades out as it slides to a side (`end` by default) over a
    * `distance` (`2.5rem` by default).
    *
    * @since 0.1.0
    * @category Pages
    */
-  slideOut: ({ to = "end", distance = "2.5rem", ...timing }: Timing & { to?: Side; distance?: string } = {}) =>
-    make(`slide-out-${to}`, "old", `to { opacity: 0; transform: ${offset(to, distance)} }`, timing),
+  slideOut: ({ to = "end", distance = DISTANCE, ...timing }: Timing & { to?: Side; distance?: string } = {}) =>
+    make(`slide-out-${to}`, "old", `to { opacity: 0; transform: ${offset(to, distance)} }`, timing, distance),
   /** A type name whose CSS the app writes itself.
    *
    * @since 0.1.0
