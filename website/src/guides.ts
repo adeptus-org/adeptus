@@ -255,7 +255,7 @@ export const security: Article = {
     {
       id: "devtools",
       title: "Development tools",
-      body: "DevTools, its bridge and the MCP endpoint exist only on the Vite dev server and are left out of production builds. The bridge and MCP endpoint accept only local connections, even with `vite --host`. They can read application state and drive tabs, so use test data. `includeJournal` on a server handler sends server timing, routes and outcomes to the browser's DevTools: keep it to development. A headless token is a server-only secret: never put it in a `VITE_` variable.",
+      body: "DevTools, its bridge and the MCP endpoint exist only on the Vite dev server and are left out of production builds. They answer only loopback requests from the dev server's own pages, even with `vite --host`, unless you set `devtools: { remoteBridge: true }`. They can read application state and drive tabs, so use test data. `includeJournal` on a server handler sends server timing, routes and outcomes to the browser's DevTools: keep it to development. A headless token is a server-only secret: never put it in a `VITE_` variable.",
     },
     {
       id: "report",
@@ -424,7 +424,7 @@ export const vitePlugin: Article = {
           ],
           [
             "`devtools`",
-            "`true` loads the DevTools panel and serves the bridge and MCP endpoint on loopback in development. `{ actions: true }` adds server action timings; `{ headless: { token } }` accepts headless runs.",
+            "`true` loads the DevTools panel and serves the bridge and MCP endpoint in development. `{ actions: true }` adds server action timings; `{ headless: { token } }` accepts headless runs; `{ remoteBridge: true }` serves the bridge beyond loopback.",
           ],
           [
             "`apiPrefixes`",
@@ -684,7 +684,7 @@ the evidence and clear the rule even if the navigation fails.`,
     {
       id: "safety",
       title: "Keep it local",
-      body: "Run the agent on the same machine as Vite. The MCP endpoint accepts only loopback connections. Its write tools navigate tabs and inject failures: give agents a dedicated tab and test data. See [who can reach the bridge](/docs/devtools#exposure).",
+      body: "The MCP endpoint answers only this machine's loopback requests, so a remote agent cannot reach it unless you set `devtools: { remoteBridge: true }`. Its write tools navigate tabs and inject failures: give agents a dedicated tab and test data. See [who can reach the bridge](/docs/devtools#exposure).",
     },
   ],
 }

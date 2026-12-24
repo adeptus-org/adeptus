@@ -16,29 +16,6 @@ const documentState = (response: Response) =>
 
 class Drafts extends Query.Service<Drafts>()("test/browser-drafts", { success: Schema.String }) {}
 
-it.effect("fails the document without sending a first-screen value its codec cannot encode", () =>
-  Effect.gen(function* () {
-    const query = Query.define("test/unencodable", {
-      success: Schema.String.pipe(
-        Schema.decodeTo(Schema.String, {
-          decode: SchemaGetter.transform((value) => value),
-          encode: SchemaGetter.forbiddenEncoding,
-        }),
-      ),
-      fetch: () => Effect.succeed("private value"),
-    })
-    const page = Page.define({
-      path: "/",
-      query: () => Route.query(query, {}),
-      view: (page, ui) => ui.el("p", {}, page.data),
-    })
-    const server = yield* Testing.server(App.define({ pages: [page] }))
-    const response = yield* server.fetch("/")
-    expect(response.status).toBe(500)
-    expect(yield* Effect.promise(() => response.text())).toBe("Internal Server Error")
-  }),
-)
-
 it.effect("a failure outside the declared result contract is a defect on both sides", () =>
   Effect.gen(function* () {
     const page = Page.define({

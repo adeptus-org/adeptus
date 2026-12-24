@@ -3,8 +3,6 @@ import { adeptus, startSsr } from "../../src/vite"
 
 adeptus()
 adeptus({ devtools: { queries: true } })
-// @ts-expect-error The bridge and MCP endpoint are local-only.
-adeptus({ devtools: { remoteBridge: true } })
 adeptus({ adapter: "cloudflare", devtools: true, scriptNonce: false })
 adeptus({ output: "static", prerender: ["/"], hydrate: false, sitemap: { origin: "https://trails.test" } })
 adeptus({ output: "spa", devtools: true, spaDev: true })
