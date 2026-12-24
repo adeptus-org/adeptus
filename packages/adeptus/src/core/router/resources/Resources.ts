@@ -471,11 +471,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       )
       if (level) yield* keepShown(Effect.tapError(Effect.flatMap(answer, level.draw), level.keep))
       yield* Fiber.awaitAll(deliveries)
-    }).pipe(
-      // A live feed's next read waits until this answer is on screen, not only read.
-      loads.current().hints.holding(key),
-    )
-    return Option.match(refresh, { onNone: () => run, onSome: (shared) => shared.during(key)(run) })
+    })
+    // A live feed's next read waits until this answer is on screen, not only read.
+    const shown = Effect.scoped(Effect.andThen(loads.current().hints.using(key), run))
+    return Option.match(refresh, { onNone: () => shown, onSome: (shared) => shared.during(key)(shown) })
   }
 
   const readGroup = (targets: Arr.NonEmptyArray<Binding>, force: boolean, refresh: Option.Option<RefreshRead>) => {

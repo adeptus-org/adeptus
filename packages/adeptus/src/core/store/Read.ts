@@ -115,7 +115,7 @@ export const reader = (cache: CacheSession, loads: LoadSession, knows: (key: str
           // Transfer interest before this reader leaves, even if the parent
           // later recovers a typed failure from this input.
           const pin = Effect.acquireRelease(cache.reading(name, 1), () => cache.reading(name, -1))
-          const observed = Effect.andThen(pin, loads.hints.observes(parent.key, name))
+          const observed = Effect.andThen(pin, loads.hints.using(name))
           return Effect.andThen(Scope.provide(observed, parent.scope), go(name, options))
         }),
       () => cache.reading(name, -1),

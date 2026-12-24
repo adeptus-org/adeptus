@@ -17,6 +17,7 @@ import {
   FiberMap,
   FiberSet,
   Iterable,
+  Latch,
   Layer,
   MutableRef,
   Option,
@@ -124,8 +125,11 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
   const deadlines = yield* FiberMap.make<number, void, never>()
   const abandon: Producers.Abandon = (id, end) =>
     Effect.asVoid(FiberMap.run(deadlines, id, Effect.andThen(Effect.sleep(ABANDONED_LOAD_GRACE), end)))
-  const hints: Hints.Hints = yield* Hints.make(() => producers.keys())
-  const producers = Producers.make(accepting, abandon, () => hints.freed())
+  const ended = yield* Latch.make()
+  const producers = Producers.make(accepting, abandon, () => {
+    ended.openUnsafe()
+  })
+  const hints = yield* Hints.make(producers.keys, ended)
 
   const start = Effect.fnUntraced(function* <A>(
     key: DataKey,

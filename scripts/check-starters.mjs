@@ -66,7 +66,7 @@ const deep = "/trails/Calima"
 // that follows services and a component that a control can redraw added 13 to 150,495.
 // Sharing a read made after an invalidation with the refresh of the screen added about 180, and
 // RouterStatus.refresh about 310 (150,997). Letting a live feed refresh a query without
-// losing the read under way added 662 (151,259).
+// losing the read under way added 689 (151,286).
 const clientBudget = 151_300
 
 async function exercise(project, template, mode) {
