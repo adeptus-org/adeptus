@@ -34,9 +34,10 @@ const bundle = async (): Promise<string> => {
   return output!.output.flatMap((chunk) => (chunk.type === "chunk" ? [chunk.code] : [])).join("\n")
 }
 
-it("leaves the inspection and the journal's event schemas out of an app without devtools", async () => {
+it("leaves unused motion generators, inspection and journal schemas out of a minimal app", async () => {
   const code = await bundle()
   expect(code).toContain("Home")
+  expect(code).not.toContain("@keyframes er-")
   // The router's inspection, which only an inspector supplies.
   expect(code).not.toContain("simulateInvalidate")
   // Event schemas only a journal that keeps events reads (`RouterJournal.shipped`).
