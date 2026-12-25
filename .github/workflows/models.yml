@@ -26,9 +26,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      # A released TLC, checked against the digest GitHub publishes for the asset.
-      TLA_TOOLS_VERSION: v1.8.0
-      TLA_TOOLS_SHA256: 704bd66f31a55be2ae09fa9cda863360711b1bbbb8b24a843911d2e467205cd0
+      # Our copy of a TLC 1.8.0 build: upstream replaces the file inside its v1.8.0 release.
+      # To update it, check the models with a new build, then publish that as another release.
+      TLA_TOOLS_RELEASE: tla2tools-cc8aa01
+      TLA_TOOLS_SHA256: 9b36e67cd0e1200c7c9cb7cb33ee3b23ace9df55d15e90a9a939f04a5a771ea1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -43,7 +44,7 @@ jobs:
       - name: Download TLC
         run: |
           curl --fail --location --silent --show-error --output "$RUNNER_TEMP/tla2tools.jar" \
-            "https://github.com/tlaplus/tlaplus/releases/download/$TLA_TOOLS_VERSION/tla2tools.jar"
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TLA_TOOLS_RELEASE/tla2tools.jar"
           echo "$TLA_TOOLS_SHA256  $RUNNER_TEMP/tla2tools.jar" | sha256sum --check --strict
       - name: Generate PlusCal models and check every configuration with TLC
         run: TLA2TOOLS="$RUNNER_TEMP/tla2tools.jar" npm exec --yes --package=everystate@0.4.12 -- npm run qa:specs
