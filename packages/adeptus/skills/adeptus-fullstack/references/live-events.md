@@ -261,7 +261,7 @@ Messages can arrive faster than the list loads. `refresh` lets the read under wa
 
 `invalidate` rejects the read under way and starts another. Keep it for a person's own write, where an answer from before the save must never appear. In a feed with messages closer together than one read, it would restart every read and the screen would never change.
 
-`refresh` returns without waiting for the read. A request that never answers keeps later refreshes waiting, so give the query's fetch a timeout, such as `Effect.timeout`.
+`refresh` returns without waiting for the read. A request that never answers keeps later refreshes waiting, so [limit how long the read may take](queries-and-streaming.md#limit-how-long-a-read-may-take).
 
 ### Recover from a failed refresh
 
