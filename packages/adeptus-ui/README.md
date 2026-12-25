@@ -6,12 +6,12 @@ Use headless controls inside Adeptus templates. Each component exposes a scoped 
 
 | `@adeptus/ui` | `@ui-sdk/core`        | `@adeptus/core` | `effect` |
 | ------------- | --------------------- | --------------- | -------- |
-| 0.8.0         | 0.1.0-beta.26 (exact) | 0.8.0           | ~4.2.0   |
+| 0.8.1         | 0.1.0-beta.26 (exact) | 0.8.1           | ~4.2.0   |
 
 Install the controls alongside Adeptus and Effect.
 
 ```sh
-npm install effect@~4.2.0 @adeptus/core@0.8.0 @adeptus/ui@0.8.0
+npm install effect@~4.2.0 @adeptus/core@0.8.1 @adeptus/ui@0.8.1
 ```
 
 Import a control from its subpath, for example `import { Switch } from "@adeptus/ui/switch"`. Create the handle with `Switch.make` in a scoped service, then render `Switch.Root` and `Switch.Thumb` inside the handle’s `render` callback. Every `make` takes a required `id`: the server and the browser draw the parts with it, so give each control on a page its own fixed ID, such as `Switch.make({ id: "compact" })`.
