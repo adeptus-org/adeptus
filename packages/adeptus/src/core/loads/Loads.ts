@@ -8,6 +8,7 @@
 
 import {
   Boolean as Bool,
+  Clock,
   Context,
   Deferred,
   Duration,
@@ -139,6 +140,7 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
     intent: Intent = { force: false },
   ) {
     const registered = yield* Deferred.make<symbol>()
+    const at = yield* Clock.currentTimeMillis
     // The loader can wake another fiber as its very first instruction. Publish
     // ownership before running user code, so that fiber can already interrupt it.
     const fiber = yield* FiberSet.run(
@@ -147,7 +149,7 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
         Effect.provideService(Effect.flatMap(begin, run), Producing, execution),
       ),
     )
-    const producer = producers.install(key, fiber, starting.failureOwner, intent)
+    const producer = producers.install(key, fiber, starting.failureOwner, intent, at)
     // A failed registration must leave neither a running loader nor a key
     // waiting forever for a gate its caller will never open.
     yield* Option.match(starting.onLoad, {
@@ -171,8 +173,11 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
       const policy = yield* policyFor(key)
       const intent = { force: starting.force, policy }
       const active = producers.get(key)
+      const visit = yield* Producers.Visit
+      const retried = Option.exists(active, (load) => load.yieldsTo(visit))
       if (
         Option.isSome(active) &&
+        !retried &&
         (!intent.force || current()) &&
         (policy?.renewed?.(key, active.value.fiber) ||
           (!policy?.before.has(active.value.fiber) && covers(active.value.intent, intent)))
@@ -183,10 +188,16 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
       const previous = Option.getOrUndefined(active)?.intent
       const next = previous ? replacement(policy, previous) : policy
       const force = intent.force || previous?.force === true
+      // What it waited for can hang too: whatever its age, it is loaded again with it.
+      const visiting = retried ? { replaces: yield* Clock.currentTimeMillis } : visit
       return yield* start(
         key,
         begin,
-        (from) => Effect.provideService(run(from, force), CurrentRevalidation, next),
+        (from) =>
+          run(from, force).pipe(
+            Effect.provideService(CurrentRevalidation, next),
+            Effect.provideService(Producers.Visit, visiting),
+          ),
         starting,
         { force, policy: next },
       )

@@ -1,5 +1,6 @@
 import { Context, Deferred, Effect, Exit, Match as Matching, Option, Scope } from "effect"
 import { matchChain } from "../../route/Route"
+import { Visit } from "../../loads/Producers"
 import { MatchIds } from "../screen/Matches"
 import type { FoundChain } from "../screen/State"
 import { EngineConfig } from "../Config"
@@ -82,7 +83,11 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
           onSome: (chain) => ofChain(url, chain),
         }),
       )
-    }).pipe(Effect.withSpan("Router.preload", { attributes: { "router.href": url.pathname + url.search } }))
+    }).pipe(
+      // The click it was for may retry a load this one waits for.
+      Effect.provideService(Visit, { replaces: Number.NEGATIVE_INFINITY }),
+      Effect.withSpan("Router.preload", { attributes: { "router.href": url.pathname + url.search } }),
+    )
 
   return Preloads.of({ preload })
 })

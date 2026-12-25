@@ -66,8 +66,9 @@ const deep = "/trails/Calima"
 // that follows services and a component that a control can redraw added 13 to 150,495.
 // Sharing a read made after an invalidation with the refresh of the screen added about 180, and
 // RouterStatus.refresh about 310 (150,997). Letting a live feed refresh a query without
-// losing the read under way added 689 (151,286).
-const clientBudget = 151_300
+// losing the read under way added 689 (151,286). Loading again what
+// hangs when its page is opened again added 158 (151,444).
+const clientBudget = 151_500
 
 async function exercise(project, template, mode) {
   const { createServer, preview } = await import(pathToFileURL(join(project, "node_modules/vite-plus/dist/index.js")))

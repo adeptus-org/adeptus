@@ -1,6 +1,7 @@
 import { Array as Arr, Boolean as Bool, Clock, Context, Effect, Fiber, Option, Result, Schema } from "effect"
 import * as Query from "../../query/Query"
 import { keyOf } from "../../query/Key"
+import { RETRIED_LOAD_AGE, Visit } from "../../loads/Producers"
 import { fromPorts, remainingAt } from "../../store/Store"
 import { EngineConfig } from "../Config"
 import { ScreenState } from "../screen/Screens"
@@ -375,7 +376,14 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       }),
     }
   })
-  return ChainReads.of({ loadChain })
+  return ChainReads.of({
+    loadChain: (branch) =>
+      Effect.suspend(() =>
+        Effect.provideService(loadChain(branch), Visit, {
+          replaces: clock.currentTimeMillisUnsafe() - RETRIED_LOAD_AGE,
+        }),
+      ),
+  })
 })
 
 /** A destination's branch read: its page and layouts at once, each bound to its match. */

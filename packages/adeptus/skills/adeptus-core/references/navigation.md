@@ -96,6 +96,10 @@ export const Link = Page.component(
 
 Fork `router.navigate(href)`, move the `TestClock`, then read `router.state`. During a `"when-ready"` navigation, `state.screen.href` is still the origin and `state.origin.phase` is `"pending"`. After a failure at the origin, `router.navigate` fails and `state.origin.phase` is `"failed"`. With `"immediate"`, `state.screen._tag` is `"Loading"` at the new href, then `"Ready"` or `"Failed"`. The recipe "Check what stays visible with Vitest" in the installed core package’s `AGENTS.md` shows the layers.
 
+## Open a page again while it loads
+
+A navigation joins a load of the same data that is already running, so a quick second click or a click after a prefetch sends no second request. Once the load has run for 10 seconds, a new navigation to it starts it again, unless something other than a navigation or a prefetch waits for it, such as a refresh behind the screen or a `get`. Following the link again therefore retries a request that hangs. It also restarts a slow one. A person who does not click again still waits: [limit how long the read may take](../../adeptus-fullstack/references/queries-and-streaming.md#limit-how-long-a-read-may-take).
+
 ## Prefetch
 
 Warm a destination before it is followed: `data-router-prefetch="intent"` (hover or focus) or `"viewport"` on a link, `prefetch: "intent"` in the `start` or `WebRouter.layer` options for every link (the default is `"none"`), or `router.preload(href)` from code. A preload runs the destination's guards and fills the store through the cache without committing; a navigation that follows reuses it. A load nobody waits for any more is ended after a short grace period, aborting its `signal`.

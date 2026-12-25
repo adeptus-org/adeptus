@@ -1,15 +1,39 @@
-import { Boolean as Bool, Cause, Effect, Exit, Fiber, MutableHashMap, MutableRef, Option, Schema } from "effect"
+import {
+  Boolean as Bool,
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  MutableHashMap,
+  MutableRef,
+  Option,
+  Schema,
+} from "effect"
 import { IncompatibleLoadFailure } from "../cache/CacheContract"
 import type { LentLoad } from "../cache/CacheContract"
 import type { Landed } from "../cache/CachePort"
 import type { Intent } from "./Revalidation"
 import { DataKey } from "../Ids"
 
+/** How long a load runs before a new navigation to what it loads starts it again
+ * instead of joining it, in milliseconds. */
+export const RETRIED_LOAD_AGE = 10_000
+
+/** A navigation's reads, and those of the loads it starts. It loads again what began
+ * before `replaces` and only navigations wait for: opening a page again is how a person
+ * retries a load that hangs. A preload is one too, and replaces nothing. */
+export const Visit = /*#__PURE__*/ Context.Reference<{ readonly replaces: number } | undefined>("adeptus/Loads/Visit", {
+  defaultValue: () => undefined,
+})
+
 /** A reader holds the producer it joined even after the key has changed hands. */
 export interface Producer extends LentLoad {
   readonly intent: Intent
   readonly fiber: Fiber.Fiber<Landed, unknown>
   readonly await: (owner: Option.Option<object>) => Effect.Effect<Landed, unknown>
+  /** Whether this visit loads its key again instead of joining it. */
+  readonly yieldsTo: (visit: { readonly replaces: number } | undefined) => boolean
 }
 
 /** The load a reader joined was ended because the read that lent it its services
@@ -42,11 +66,19 @@ export const make = (accepting: () => boolean, abandon: Abandon, ended: () => vo
       Option.filter((active) => active !== producer),
     )
 
-  const install = (key: DataKey, fiber: Producer["fiber"], owner: Option.Option<object>, intent: Intent): Producer => {
+  const install = (
+    key: DataKey,
+    fiber: Producer["fiber"],
+    owner: Option.Option<object>,
+    intent: Intent,
+    at: number,
+  ): Producer => {
     const previous = get(key)
     const successor = MutableRef.make(Option.none<Producer>())
     // The readers awaiting it now, and whether it was ended for want of any.
     const waiting = MutableRef.make(0)
+    // Those of them that no navigation made: a refresh behind the screen, a `get`.
+    const holding = MutableRef.make(0)
     const abandoned = MutableRef.make(false)
     const settle =
       (reader: Option.Option<object>) =>
@@ -81,17 +113,24 @@ export const make = (accepting: () => boolean, abandon: Abandon, ended: () => vo
         // FiberSet still owns the old fiber until its finalizers finish.
         fiber.interruptUnsafe()
       },
+      yieldsTo: (visit) => visit !== undefined && at < visit.replaces && MutableRef.get(holding) === 0,
       await: (reader) =>
         Effect.acquireUseRelease(
-          Effect.sync(() => MutableRef.update(waiting, (n) => n + 1)),
+          Effect.map(Visit, (visit) => {
+            const holds = visit ? 0 : 1
+            MutableRef.update(waiting, (n) => n + 1)
+            MutableRef.update(holding, (n) => n + holds)
+            return holds
+          }),
           () => Fiber.await(fiber),
           // The last to stop waiting while it runs leaves it to `abandon`.
-          () =>
-            Effect.suspend(() =>
-              MutableRef.decrementAndGet(waiting) === 0 && fiber.pollUnsafe() === undefined
+          (holds) =>
+            Effect.suspend(() => {
+              MutableRef.update(holding, (n) => n - holds)
+              return MutableRef.decrementAndGet(waiting) === 0 && fiber.pollUnsafe() === undefined
                 ? abandon(fiber.id, producer.abandon)
-                : Effect.void,
-            ),
+                : Effect.void
+            }),
         ).pipe(Effect.flatMap(settle(reader))),
       // Checked and ended in one step: no reader can begin to wait in between. One
       // that joined it and has not begun to wait yet reads its key again.

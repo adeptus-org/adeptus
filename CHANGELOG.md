@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Fixed
+
+- Opening a page again now retries a load that hangs. A new navigation starts a load that has run for 10 seconds again, with the queries it reads, instead of waiting for it. It still joins a younger load, and one that a refresh or a `get` waits for too. The guides show how to limit how long a read may take.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added
