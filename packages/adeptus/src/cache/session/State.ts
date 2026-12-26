@@ -31,6 +31,9 @@ export interface Entry {
   readonly start?: import("./Starts").Start | undefined
   /** The clock when the load in flight started. */
   readonly loadedFrom: number
+  /** Nothing is held, and the key kept what it was built from for a load that received
+   * the answer that made it old: a change to one of those still makes it old. */
+  readonly follows?: true | undefined
 }
 
 export interface State {
@@ -110,6 +113,7 @@ export const heldOf = (
 
 export const holding = (entry: Entry, held: Held): Entry => ({
   ...entry,
+  follows: undefined,
   onceVersion: undefined,
   known: true,
   held: Option.some(held),
@@ -122,4 +126,9 @@ export const staled = (entry: Entry): Entry => ({
 })
 
 /** Made old: nothing is held, and the next read loads it again. */
-export const expiredEntry = (entry: Entry): Entry => ({ ...entry, onceVersion: undefined, held: Option.none() })
+export const expiredEntry = (entry: Entry): Entry => ({
+  ...entry,
+  follows: undefined,
+  onceVersion: undefined,
+  held: Option.none(),
+})
