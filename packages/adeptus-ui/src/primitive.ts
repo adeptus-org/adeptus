@@ -117,8 +117,10 @@ const combineClass = (coreClass: string | undefined, userClass: unknown): string
   return `${coreClass} ${user}`
 }
 
-const mergeHandlers = <E extends HTMLElement>(part: Part, userOn: ElementEvents<E> | undefined): ElementEvents<E> => {
-  const core = partHandlers(part)
+const mergeHandlers = <E extends HTMLElement>(
+  core: ReturnType<typeof partHandlers>,
+  userOn: ElementEvents<E> | undefined,
+): ElementEvents<E> => {
   const merged: Record<string, (event: Event) => void | Effect.Effect<unknown>> = {}
   if (userOn) {
     for (const [type, handler] of Object.entries(userOn)) {
@@ -181,7 +183,16 @@ const mergeAttributes = <E extends HTMLElement, CN>(
     ...userAttrs,
     style: combineStyle(rawCore.style, userAttrs.style),
     class: combineClass(rawCore.class, userAttrs.class),
-    on: mergeHandlers(part, userAttrs.on),
+    // A switch its author makes a submit button sends its form. The SDK's press would cancel
+    // the click to toggle, so the click and its keys stay the browser's, and the switch shows
+    // the `checked` its owner gives once the form's action answers.
+    // A read-only one keeps the SDK's press, which cancels the click and changes nothing.
+    on: mergeHandlers(
+      rawCore.role === "switch" && userAttrs.type === "submit" && rawCore["aria-readonly"] === undefined
+        ? {}
+        : partHandlers(part),
+      userAttrs.on,
+    ),
     ref: partRef(
       part,
       active,
