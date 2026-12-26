@@ -91,6 +91,12 @@ export const Drawer = {
    * snapshot. It starts when its first part mounts and stops once none is mounted. The Effects
    * its callbacks return run with the services of the page that draws it.
    *
+   * A `side` given to `render`, such as one chosen from the window's width, places the drawer at
+   * once. `Viewport` and `Content` show it in `data-side` from the moment the drawer lays itself
+   * out in the browser, which reads the page's direction, and they are drawn again whenever it
+   * moves. Until then, in the server's HTML and the first frame, `data-side` is the side given to
+   * `local`, `"bottom"` by default.
+   *
    * @since 0.2.0
    * @category Controls
    */

@@ -82,6 +82,10 @@ const surroundings: ReadonlySet<string> = new Set(["formDisabled", "inherited"])
 // during keyboard handoff, when a redraw would interrupt focus transfer.
 const redrawOnExit: ReadonlySet<string> = new Set(["dialog", "alert-dialog", "drawer", "hover-card"])
 
+/** A drawer takes `side` from the SDK's layout once its sheet attaches or the side given to
+ * `render` changes, not from `render` itself, so the parts that show it are drawn again. */
+const redrawOnSide: ReadonlySet<string> = new Set(["drawer"])
+
 const isBrowser = () => typeof document !== "undefined"
 
 // The SDK's generic components declare their options in terms of this["T"].
@@ -166,7 +170,8 @@ const renderer = <P extends Primitive, T>(
  * state, so the SDK's external work starts while any of its parts is mounted and stops,
  * reversibly, once none is, instead of being destroyed. While mounted, it runs the Effects its
  * callbacks return with the services of the page that draws it, and draws its component again
- * when a surrounding fieldset changes its disabled state or a dialog or drawer finishes closing.
+ * when a surrounding fieldset changes its disabled state, a dialog or drawer finishes closing or
+ * a drawer takes a new side.
  *
  * @since 0.2.0
  * @category Controls
@@ -186,10 +191,12 @@ export const localPrimitive = <P extends Primitive, T = never>(
     current = Option.some({ runner, scope })
     // Don't echo controlled changes like `open` before the component accepts them.
     const watchExit = redrawOnExit.has(primitive.name)
+    const watchSide = redrawOnSide.has(primitive.name)
     const unsubscribe = instance.subscribe(
       (_liveOnly = false, _delivered = false, changed: ReadonlyArray<string> = []) => {
         const exited = watchExit && changed.includes("mounted") && Reflect.get(instance.get(), "mounted") === false
-        if (exited || changed.some((key) => surroundings.has(key))) redraw?.()
+        const moved = watchSide && changed.includes("side")
+        if (exited || moved || changed.some((key) => surroundings.has(key))) redraw?.()
       },
     )
     yield* Scope.addFinalizer(scope, Effect.sync(unsubscribe))

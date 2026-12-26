@@ -21,6 +21,7 @@ Adeptus is pre-1.0. Until 1.0:
 ### Fixed
 
 - A component that follows a ref no longer describes every keyed row again on each change. Rows drawn by a keyed component without `state`, or given as the very same node, are left alone. Adding a row to a list of 800 took about 9 ms before and takes 1 to 2 ms now. The live events guide shows how to draw one.
+- The `data-side` of a `Drawer.local` drawer now follows the `side` given to `render`. It showed the side before the last change, so a drawer that moved to the right still said `bottom`. The server's HTML and the first frame still show the side given to `local`, as the Drawer's documentation says.
 - A `Switch.Root` with `type: "submit"` now sends its form once the page runs, as it did without JavaScript. The switch leaves the click and its keys to the browser and shows the `checked` given to `render`. The UI skill shows a switch that saves at once through a form action.
 
 ## [0.8.1] - 2026-12-25
