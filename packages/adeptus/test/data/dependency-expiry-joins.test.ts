@@ -177,3 +177,95 @@ it.effect.each(laterChanges)(
       ),
     ),
 )
+
+// The joined load ends without an answer, so the page holds nothing. It still follows
+// its input: a change after that load ended, or a refresh given while it ran, builds it
+// again. An atomic store answers on later ticks, which this clock lets through.
+const settled = (millis: number) =>
+  Effect.repeat(
+    Effect.andThen(
+      TestClock.adjust(millis / 10),
+      Effect.repeat(
+        Effect.andThen(
+          TestClock.adjust(0),
+          Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve))),
+        ),
+        { times: 6 },
+      ),
+    ),
+    { times: 9 },
+  )
+const endedLoads = (["fail", "interrupt"] as const).flatMap((ending) =>
+  (["invalidate", "get", "refresh", "refresh while it runs"] as const).flatMap((change) =>
+    (["memory", "atomic"] as const).map((store) => ({ ending, change, store })),
+  ),
+)
+
+it.effect.each(endedLoads)(
+  "the page follows its input after the joined load ended without an answer: $ending, $change, $store",
+  ({ ending, change, store }) =>
+    Effect.gen(function* () {
+      const server = { version: 1 }
+      let builds = 0
+      const log = Query.define("joins/ended/log", {
+        success: Schema.Number,
+        staleTime: 0,
+        fetch: () => Effect.sync(() => server.version),
+      })
+      const changeLog = Match.value(change).pipe(
+        Match.when("invalidate", () => log.invalidate({})),
+        Match.when("get", () => Effect.asVoid(log.get({}))),
+        Match.orElse(() => log.refresh({})),
+      )
+      // Its second build reads the log, then fails or is interrupted 1.5 seconds later.
+      const opened = Query.define("joins/ended/opened", {
+        success: Schema.String,
+        error: Schema.String,
+        staleTime: "1 second",
+        whenStale: "wait",
+        fetch: () =>
+          Effect.gen(function* () {
+            builds++
+            const built = `version ${yield* Effect.orDie(log.get({}))}`
+            if (builds !== 2) return built
+            yield* Effect.sleep(1500)
+            return yield* ending === "fail" ? Effect.fail("obsolete request failed") : Effect.interrupt
+          }),
+      })
+      const page = Route.define({
+        id: "p",
+        search: Schema.Struct({ s: Schema.optional(Schema.String) }),
+        query: () => Route.query(opened, {}),
+      })
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
+      yield* Effect.forkChild(router.firstScreen)
+      yield* settled(1200)
+      yield* Effect.forkChild(router.navigate("/?s=2"))
+      if (change === "refresh while it runs") {
+        yield* settled(500)
+        server.version = 2
+        yield* Effect.forkChild(changeLog)
+        yield* settled(5500)
+      } else {
+        yield* settled(6000)
+        expect(builds).toBe(2)
+        server.version = 2
+        yield* Effect.forkChild(changeLog)
+      }
+      yield* settled(1000)
+      const { screen } = router.snapshot()
+      expect({ data: screen._tag === "Ready" && screen.data, href: screen.href, builds }).toEqual({
+        data: "version 2",
+        href: "/",
+        builds: 3,
+      })
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          store === "memory" ? layerMemory : atomicStore,
+          headless,
+          Navigation.layerMemory("https://app.test/"),
+        ),
+      ),
+    ),
+)

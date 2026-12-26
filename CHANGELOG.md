@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Fixed
+
+- Over an atomic store, such as the IndexedDB cache, a page follows what its query read again after the load the refresh took over failed or was interrupted. A later `invalidate`, `refresh` or new answer of one of those queries builds the page again, as it already did in memory. Before, the page kept its old data until it was opened again.
+
 ## [0.8.2] - 2026-12-26
 
 ### Fixed
