@@ -2,7 +2,7 @@
 // A keyed row whose inputs are the very values it was drawn with is neither drawn nor
 // described again, and its DOM is left as it is: updating a tenth of a long list costs
 // about a tenth of drawing it.
-import { Context, Effect, Option, Schema } from "effect"
+import { Context, Effect, Option, Schema, SubscriptionRef } from "effect"
 import { expect, it, onTestFinished } from "vitest"
 import { Route } from "../../src"
 import { renderer } from "../../src/renderer/template"
@@ -158,4 +158,88 @@ it("updates a tenth of a thousand rows in well under the time it takes to draw t
   const fastest = (pick: (run: { all: number; tenth: number }) => number) => Math.min(...runs.map(pick))
   // A tenth of the rows: about a tenth of the work. Unchanged rows cost almost nothing.
   expect(fastest((run) => run.tenth)).toBeLessThan(fastest((run) => run.all) / 3)
+})
+
+/** A list that follows a ref, as a live feed's does: each change draws it again by itself. */
+const live = (initial: ReadonlyArray<Row>) => {
+  const feed = Effect.runSync(SubscriptionRef.make(initial))
+  const Counter = Page.component({ state: () => 0 }, (_props: {}, _services, ui) =>
+    ui.el("button", { type: "button", on: { click: () => ui.state.update((n) => n + 1) } }, String(ui.state.value)),
+  )
+  const Kept = Page.component({ uses: {} }, ({ row }: { row: Row }, _, ui) =>
+    ui.el(
+      "li",
+      {},
+      row.label,
+      ...["read", "edit", "copy", "move", "close"].map((name) =>
+        ui.el("a", { class: "act", href: `#${name}-${row.id}`, title: name }, ui.el("span", { class: "icon" }, name)),
+      ),
+    ),
+  )
+  const Counted = Page.component({ uses: {} }, ({ row }: { row: Row }, _, ui) =>
+    ui.el("li", {}, row.label, Counter(ui, {})),
+  )
+  const List = Page.component(
+    { uses: {}, follows: () => ({ rows: feed }) },
+    ({ counted }: { counted: boolean }, _services, ui, { rows }) =>
+      ui.el("ul", {}, ...rows.map((row) => (counted ? Counted : Kept)(ui, { key: row.id, row }))),
+  )
+  const page = fixture([])
+  const shown = () => Array.from(page.host.querySelectorAll("li"), (row) => row.textContent)
+  const mount = (counted: boolean) => {
+    page.mount(Page.template(route, (_, ui) => ui.el("section", {}, List(ui, { counted }))))
+    // Its follower listens once the fibers it was started with have run.
+    return new Promise((resolve) => setTimeout(resolve))
+  }
+  const set = async (rows: ReadonlyArray<Row>) => {
+    Effect.runSync(SubscriptionRef.set(feed, rows))
+    const last = rows.at(-1)?.label ?? ""
+    while (!page.host.querySelector("ul")?.lastElementChild?.textContent?.startsWith(last))
+      await new Promise((resolve) => setImmediate(resolve))
+  }
+  return { ...page, shown, mount, set }
+}
+
+it("shows each change of a followed list whose other rows are kept", async () => {
+  const [a, b, c] = [
+    { id: 0, label: "a" },
+    { id: 1, label: "b" },
+    { id: 2, label: "c" },
+  ]
+  const list = live([a, b])
+  await list.mount(true)
+  await list.set([a, b, c])
+  list.host.querySelectorAll("button")[1]?.click()
+  await expect.poll(list.shown).toEqual(["a0", "b1", "c0"])
+  const elements = Array.from(list.host.querySelectorAll("li"))
+  // Moved, renamed, with the page drawn again between, and taken out and put back.
+  await list.set([c, a, b])
+  expect(list.shown()).toEqual(["c0", "a0", "b1"])
+  list.redraw([])
+  await list.set([c, b, { ...a, label: "renamed" }])
+  expect(list.shown()).toEqual(["c0", "b1", "renamed0"])
+  expect(Array.from(list.host.querySelectorAll("li"))).toEqual([elements[2], elements[1], elements[0]])
+  await list.set([c, a])
+  await list.set([c, a, b])
+  expect(list.shown()).toEqual(["c0", "a0", "b0"])
+})
+
+it("adds a row to a followed list in well under the time it takes to draw it all", { timeout: 60_000 }, async () => {
+  const rows = rowsOf(1_000)
+  const list = live(rows)
+  await list.mount(false)
+  const cost = async (next: ReadonlyArray<Row>) => {
+    const start = process.threadCpuUsage()
+    await list.set(next)
+    const { user, system } = process.threadCpuUsage(start)
+    return user + system
+  }
+  const added: Array<number> = []
+  const all: Array<number> = []
+  for (let run = 0; run < 5; run++) {
+    const anew = rows.map((row) => ({ ...row, label: `${row.label} ${run}` }))
+    all.push(await cost(anew))
+    added.push(await cost([...anew, { id: 1_000, label: `added ${run}` }]))
+  }
+  expect(Math.min(...added)).toBeLessThan(Math.min(...all) / 3)
 })

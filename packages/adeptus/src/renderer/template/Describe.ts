@@ -26,7 +26,7 @@ import type {
   TemplateTemplateMeta,
 } from "./Inspect"
 import type { RegionOverrideMode } from "../../core/inspector/Inspector"
-import type { Kept } from "./Kept"
+import * as Kept from "./Kept"
 
 type State = ResourceState<unknown, unknown>
 
@@ -47,10 +47,12 @@ export interface Writing {
   readonly server?: boolean
   readonly render: Option.Option<RenderId>
   readonly prefix: string
-  readonly cache: Option.Option<Kept>
+  readonly cache: Option.Option<Kept.Kept>
   /** Regions already described by the enclosing page: preserved untouched when a
    * component that follows refs re-draws itself (`live.again()`). */
   readonly preservedRegions?: ReadonlyMap<Region<unknown, unknown>, RegionId> | undefined
+  /** What the component at the root keeps between its own redraws, handed from one to the next. */
+  readonly own?: Kept.Kept | undefined
 }
 
 export const invalid = (reason: InvalidTemplate["reason"], detail: string) => new InvalidTemplate({ reason, detail })
@@ -247,22 +249,28 @@ export const describe = (
             attributes,
             children,
             ...heardBy(node.attrs),
-            // Described again by itself, with what its refs hold by then: no branch of its own to keep,
-            // while preserving any page-projected `ui.stream` regions untouched.
+            // Described again by itself, with what its refs hold by then, keeping the keyed elements
+            // that are the very same nodes and any page-projected `ui.stream` region.
             live: Option.getOrUndefined(
-              Option.map(live, (component) => ({
-                follows: component.follows,
-                again: (prior?: Prior) =>
-                  Result.map(
-                    describe(
-                      component.again(),
-                      { ...writing, cache: Option.none(), preservedRegions: preservedForLive },
-                      prior,
-                      slot,
-                    ),
-                    (described) => described.node,
-                  ),
-              })),
+              Option.map(live, (component) => {
+                // Kept apart from the page's: a redraw of either lets go of what it did not reach.
+                const before = source === root ? writing.own : undefined
+                return {
+                  follows: component.follows,
+                  again: (prior?: Prior) => {
+                    const own = before ?? Kept.make()
+                    return Result.map(
+                      describe(
+                        component.again(),
+                        { ...writing, cache: Option.some(own), own, preservedRegions: preservedForLive },
+                        prior,
+                        slot,
+                      ),
+                      (described) => described.node,
+                    )
+                  },
+                }
+              }),
             ),
             ...(inspected === undefined ? {} : { inspected }),
             // An HTML-only write never reconciles a mount: it needs no identity.
