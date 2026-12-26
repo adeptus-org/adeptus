@@ -86,7 +86,8 @@ export const reader = (cache: CacheSession, loads: LoadSession, knows: (key: str
     if (Option.isNone(awaited)) return yield* go(name, options)
     const result = awaited.value
     // The load that answered an expiry of what it read ended with an answer the cache
-    // did not keep, which may predate the change: read again, and its load is not joined.
+    // did not keep: one still older than a change after its reloads, or a no-store one,
+    // for its own readers. Read again, and that load is not joined again.
     if (!result.keep && (yield* policyFor(name))?.answering?.(name) === producer) return yield* go(name, options)
     // The load is shared: its answer may be of another read's type.
     return yield* Bool.match(yield* fits(Option.fromUndefinedOr(options.schema), result.data), {

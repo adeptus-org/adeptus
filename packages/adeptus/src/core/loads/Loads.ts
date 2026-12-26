@@ -179,9 +179,11 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
     Effect.gen(function* () {
       const policy = yield* policyFor(key)
       const intent = { force: starting.force, policy }
-      // A load that read the change already, running or landed: joined unless it ended
-      // with an answer the cache did not keep (it may predate the change). An explicit
-      // expiry forces the read, and always loads again.
+      // The load that was running, its answer not yet landed, as only a change to what
+      // it read made the key old: joined, running or landed, unless it ended with an
+      // answer the cache did not keep (one still older than a change after its reloads,
+      // or a no-store one, for its own readers). An explicit expiry forces the read, and
+      // always loads again.
       const answering = intent.force ? undefined : policy?.answering?.(key)
       if (answering && answers(answering)) {
         if (starting.onJoin) yield* starting.onJoin(answering)

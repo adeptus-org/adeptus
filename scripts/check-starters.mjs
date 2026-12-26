@@ -69,8 +69,8 @@ const deep = "/trails/Calima"
 // losing the read under way added 689 (151,286). Loading again what
 // hangs when its page is opened again added 158 (151,444). Keeping a followed list's
 // unchanged rows added 37 (151,481), and taking the running load's answer when only
-// what a query read changed added 181 (151,662).
-const clientBudget = 151_700
+// what a query read changed, unless it has landed already, added 224 (151,705).
+const clientBudget = 151_750
 
 async function exercise(project, template, mode) {
   const { createServer, preview } = await import(pathToFileURL(join(project, "node_modules/vite-plus/dist/index.js")))

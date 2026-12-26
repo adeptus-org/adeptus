@@ -1,5 +1,7 @@
 import { Array as Arr, Context, Effect, HashMap, Layer, Match, Option, Ref, Semaphore } from "effect"
 import { DataKey } from "../../core/Ids"
+import { executionOf } from "../../core/loads/Execution"
+import type { Producer } from "../../core/loads/Producers"
 import { dependentsOf, retainedInputs, visibleReads } from "./Dependencies"
 import { publishExpiry } from "../../core/cache/Invalidation"
 import type { ExpiryBatch } from "../../core/cache/CacheContract"
@@ -148,28 +150,34 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       if (cause === "dependency") yield* durable.afterCommit(retireProjection(name, previous, token))
     }
     return Effect.gen(function* () {
-      const hit = yield* Ref.modify(state, (s) => {
-        const [hits, next] = retire(apply(s), wanted, keys, cause)
-        if (!retention.forgetsStored) return [hits, next] as const
+      const [hit, before] = yield* Ref.modify(state, (s) => {
+        const before = apply(s)
+        const [hits, next] = retire(before, wanted, keys, cause)
+        if (!retention.forgetsStored) return [[hits, before], next] as const
         const stamped = affected.reduce(
           (acc, [key, { token }]) => withEntry(acc, key, (entry) => ({ ...entry, revision: token })),
           next,
         )
-        return [hits, { ...stamped, clock: stamped.clock + 1 }] as const
+        return [[hits, before], { ...stamped, clock: stamped.clock + 1 }] as const
       })
       const expired = [...new Set([...hit, ...keys])]
       const after = yield* Ref.get(state)
       const known = new Set(expired.filter((key) => entryOf(after, key).known))
-      // A load of a dependent running now may have read the change already. It
-      // checks what it read as it lands: its answer is what the expiry asks for.
+      // A load of a dependent still running may have read the change already: it
+      // checks what it read as it lands. One whose answer was held as this expiry came
+      // has landed already, and its answer is what the expiry makes old.
+      const landed = (key: string, load: Producer) =>
+        Option.exists(entryOf(before, key).held, (held) => executionOf(held) === load.execution)
       const loading =
         cause === "dependency"
           ? new Map(
               Arr.getSomes(
                 yield* Effect.forEach(expired, (key) =>
-                  Effect.map(
-                    loads().inFlight(DataKey.make(key)),
-                    Option.map((load) => [key, load] as const),
+                  Effect.map(loads().inFlight(DataKey.make(key)), (load) =>
+                    Option.map(
+                      Option.filter(load, (running) => !landed(key, running)),
+                      (running) => [key, running] as const,
+                    ),
                   ),
                 ),
               ),

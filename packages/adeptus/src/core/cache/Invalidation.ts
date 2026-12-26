@@ -19,8 +19,10 @@ export interface ExpiredAt {
   readonly before: WeakSet<Fiber.Fiber<unknown, unknown>>
   /** The expired keys the cache had held: loading one again always asks past HTTP caches. */
   readonly known: ReadonlySet<string>
-  /** The loads of the keys made old only by a change to what they read, running then:
-   * such a load checks what it read as it lands, and loads again if that changed. */
+  /** The loads of the keys made old only by a change to what they read, running then
+   * with their answers not yet landed: such a load checks what it read as it lands, and
+   * loads again if that changed. One whose answer had landed is left out: the expiry
+   * makes that answer old. */
   readonly loading?: ReadonlyMap<string, Producer> | undefined
 }
 const moment = Symbol("adeptus/cache/expiredAt")
