@@ -620,10 +620,18 @@ const browserLayer = (document: Document, options: DevtoolsOptions) =>
       const root = Option.flatMap(Option.fromUndefinedOr(options.root), (selector) =>
         Option.fromNullOr(document.querySelector(selector)),
       )
-      yield* Effect.forEach(Option.toArray(root), (element) => Changes.watch(element, panel.changed))
+      const watched = yield* Effect.forEach(Option.toArray(root), (element) => Changes.watch(element, panel.changed))
       // Sanitize before retention, live delivery, MCP and pop-out history.
       const sinks = Journal.fanout(
-        { enabled: true, record: (event) => kept.record(withoutActionFields(event)) },
+        {
+          enabled: true,
+          record: (event) => {
+            // As the event is recorded, not as the panel hears it: what a draw changes is
+            // observed before that.
+            watched.forEach((renew) => renew())
+            kept.record(withoutActionFields(event))
+          },
+        },
         ...Option.toArray(Option.fromUndefinedOr(options.also)),
       )
       const journal: Journal.RouterJournal = {

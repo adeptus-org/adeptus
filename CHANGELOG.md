@@ -20,6 +20,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- An animation that changes an element's style on each frame no longer fills the DevTools panel's recording. The panel lists a repeated change of the same attribute on the same element once, until the router records its next event. The launcher shows `5000+` once older events have been dropped, and its tooltip says what it counts.
 - Over an atomic store, such as the IndexedDB cache, a page follows what its query read again after the load the refresh took over failed or was interrupted. A later `invalidate`, `refresh` or new answer of one of those queries builds the page again, as it already did in memory. Before, the page kept its old data until it was opened again.
 
 ## [0.8.2] - 2026-12-26

@@ -778,17 +778,22 @@ const Launcher = Page.component(
         ),
       )
 
+    const kept = `${recording.rows.size}${recording.trimmed ? "+" : ""}`
     const action = Bool.match(claimed, {
       onTrue: () => ({
-        title: "DevTools is open in another tab — click to dock back",
+        name: "DevTools is open in another tab — click to dock back",
+        counts: "",
         click: () => store.controls.dockBack(),
         label: () => ui.el("span", { class: "launcher-label" }, "In another tab"),
         held: String(heldCount),
       }),
       onFalse: () => ({
-        title: "Open Router DevTools",
+        name: "Open Router DevTools",
+        counts: recording.trimmed
+          ? ` · ${kept} events and page changes recorded, the latest ${recording.rows.size} kept`
+          : ` · ${kept} events and page changes recorded`,
         click: () => SubscriptionRef.set(store.open, true),
-        label: () => ui.el("span", { class: "count" }, String(recording.rows.size)),
+        label: () => ui.el("span", { class: "count" }, kept),
         held: `${heldCount} held`,
       }),
     })
@@ -801,8 +806,8 @@ const Launcher = Page.component(
         ui.state.value.launcher,
         {
           class: "launcher",
-          title: action.title,
-          "aria-label": action.title,
+          title: action.name + action.counts,
+          "aria-label": action.name,
           "aria-description": "Drag or use the arrow keys to move to another corner.",
           "data-corner": corner,
           ref: moveLauncher(store.savePref),
