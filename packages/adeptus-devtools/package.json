@@ -1,6 +1,6 @@
 {
   "name": "@adeptus/devtools",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Declarative DevTools for Adeptus built with @adeptus/core/renderer/template and @adeptus/ui.",
   "keywords": [
     "adeptus",
@@ -54,8 +54,8 @@
     "typecheck": "tsrs --noEmit -p tsconfig.json && tsrs -p test/tsconfig.json"
   },
   "devDependencies": {
-    "@adeptus/core": "0.8.1",
-    "@adeptus/ui": "0.8.1",
+    "@adeptus/core": "0.8.2",
+    "@adeptus/ui": "0.8.2",
     "@types/node": "^26.6.12",
     "effect": "4.2.1",
     "happy-dom": "^21.0.4",
@@ -66,8 +66,8 @@
     "vitest": "5.1.2"
   },
   "peerDependencies": {
-    "@adeptus/core": "0.8.1",
-    "@adeptus/ui": "0.8.1",
+    "@adeptus/core": "0.8.2",
+    "@adeptus/ui": "0.8.2",
     "effect": "~4.2.0",
     "vite": "^8.0.0"
   },
