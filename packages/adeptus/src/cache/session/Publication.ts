@@ -49,8 +49,9 @@ interface Writer {
 /** Apply a write and retire every affected projection in the same memory transition.
  * Include keys that started loading while the storage acknowledged the batch. A key
  * whose running load receives `writer`'s answer keeps what it was built from, with that
- * answer in place of the one it replaced, until the load lands: a later change to one
- * of them still makes it old. */
+ * answer in place of the one it replaced, and follows it while it holds nothing, also
+ * after that load ended without an answer: a later change to one of them still makes
+ * it old. */
 const retire = (
   s: State,
   wanted: ReadonlySet<string>,
@@ -73,12 +74,17 @@ const retire = (
     ...next,
     builtFrom: HashMap.setMany(HashMap.removeMany(s.builtFrom, affected), awaited),
   }
+  const expired = Arr.reduce(
+    [...affected].filter((key) => HashMap.has(s.entries, key)),
+    forgotten,
+    (next, name) => withEntry(next, name, expiredEntry),
+  )
   return [
     hits,
     Arr.reduce(
-      [...affected].filter((key) => HashMap.has(s.entries, key)),
-      forgotten,
-      (next, name) => withEntry(next, name, expiredEntry),
+      receivers.filter((key) => HashMap.has(s.entries, key)),
+      expired,
+      (next, name) => withEntry(next, name, (entry): Entry => ({ ...entry, follows: true })),
     ),
   ] as const
 }
@@ -124,12 +130,6 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     )
     return false
   })
-
-  /** Whether the key kept its inputs for a load of it that still runs. */
-  const awaiting = (current: State, name: string) =>
-    HashMap.has(current.builtFrom, name)
-      ? Effect.map(loads().inFlight(DataKey.make(name)), Option.isSome)
-      : Effect.succeed(false)
 
   const targetsOf = (current: State, wanted: ReadonlySet<string>) =>
     dependentsOf(current, wanted, retainedInputs(current, retained))
@@ -189,17 +189,17 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       const revision = yield* durable.nextVersion(name, indirect(name))
       const entry = entryOf(current, name)
       const owner = entry.onceVersion ?? Option.getOrUndefined(entry.held)?.version
-      const awaited = owner === undefined && (yield* awaiting(current, name))
-      if (awaited && writer !== undefined && (yield* receiving(writer.name, [...pending])).has(name)) {
+      const follows = owner === undefined && entry.follows === true
+      if (follows && writer !== undefined && (yield* receiving(writer.name, [...pending])).has(name)) {
         received.push(name)
         continue
       }
-      // Nothing is held while a load that kept the key's inputs runs, and a change that
-      // load does not receive still makes it old.
+      // A key that follows its kept inputs holds nothing, and a change that its load does
+      // not receive, or one after that load ended without an answer, still makes it old.
       if (
         !(cause === "explicit" && wanted.has(name)) &&
         owner !== revision.previous &&
-        (owner !== undefined || (durable.atomic && !awaited))
+        (owner !== undefined || (durable.atomic && !follows))
       )
         continue
       affected.push([name, revision] as const)
