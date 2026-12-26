@@ -52,7 +52,54 @@ export const Notifications = Page.component(
 - Use `Textarea.local({ id: "message", submitShortcut: "mod+enter" })` with a submit button that carries `page.intent(...)`. The shortcut activates the default submit button. Setting `onSubmit` takes over that behavior. Keep the button available for native submission without JavaScript.
 - Draw `Field.Error` inside `Field.Root`. The SDK decides when it appears, including `slotProps.match`. Pass a server validation result as `field.render({ invalid }, draw)`. For native validation, use `Field.make` and follow `field.tick` so the component redraws on validation changes.
 - For an uncontrolled control pass `defaultChecked` and follow `toggle.tick`.
+- A switch that saves at once is the submit button of its own form: give `Switch.Root` `type: "submit"` and `page.intent(...)`, as below. A press then sends the form, without JavaScript too, and the switch shows the `checked` passed to `render` until the action's answer redraws the page.
 - To submit a `SegmentedControl`, `RadioGroup` or `Rating`, give the handle a `name` and draw one `Input` per option inside the form. Match each radio's `slotProps.value`. The server checks the selection passed to `render`, even when it differs from the initial value.
+
+```ts
+import { Effect, Schema } from "effect"
+import { FormAction, Query, Route } from "@adeptus/core"
+import { App, Page } from "@adeptus/core/web"
+import { Switch } from "@adeptus/ui/switch"
+
+export const setAlerts = FormAction.define({
+  input: Schema.Struct({ on: Schema.Literals(["true", "false"]) }),
+  success: Schema.Boolean,
+  error: Schema.Never,
+})
+const Alerts = Query.define("app/Alerts", { success: Schema.Boolean, fetch: () => Effect.succeed(false) })
+
+const AlertsSwitch = Page.component(
+  { state: () => ({ toggle: Switch.local({ id: "alerts", checked: false }) }) },
+  (props: { on: boolean; intent: { name: "intent"; value: "setAlerts" } }, _, ui) => {
+    const { toggle } = ui.state.value
+    return toggle.render({ checked: props.on }, () =>
+      Switch.Root(
+        ui,
+        toggle,
+        { attrs: { ...props.intent, type: "submit", "aria-label": "Email alerts" } },
+        Switch.Thumb(ui, toggle, {}),
+      ),
+    )
+  },
+)
+
+export const settings = Page.define({
+  path: "/settings",
+  query: () => Route.query(Alerts, {}),
+  actions: { setAlerts },
+  // The hidden field carries the value the press asks for; the server saves it.
+  view: (page, ui) =>
+    ui.el(
+      "form",
+      { method: "post" },
+      ui.el("input", { type: "hidden", name: "on", value: String(!page.data) }),
+      AlertsSwitch(ui, { on: page.data, intent: page.intent("setAlerts") }),
+    ),
+})
+export const app = App.define({ pages: [settings] })
+```
+
+Bind `setAlerts` on the server with `ServerActions.forPage(settings, ...)`, as “Save a form” in `skills/adeptus-fullstack/SKILL.md` shows.
 
 ## 3. Style
 
