@@ -31,7 +31,7 @@ export class SessionInputs
       readonly changed: PubSub.PubSub<string>
       readonly batches: PubSub.PubSub<ExpiryBatch>
       /** The loads in flight of this session: what keeps an entry from being collected. */
-      readonly loads: () => Pick<LoadSession, "loading" | "pending" | "size">
+      readonly loads: () => Pick<LoadSession, "loading" | "inFlight" | "pending" | "size">
       readonly retention: Retention
     }
   >()("adeptus/cache/SessionInputs") {}

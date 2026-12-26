@@ -6,6 +6,7 @@ import { Lookup } from "../cache/Cache"
 import type { CacheSession, Landed, VersionedRead } from "../cache/Cache"
 import type { LoadSession } from "../loads/Loads"
 import { LoadAbandoned } from "../loads/Producers"
+import { policyFor } from "../loads/Revalidation"
 import { markNoStore, NoStoreSeen } from "../query/ReadPolicy"
 import { LoadAttempt } from "./LoadAttempt"
 import type { Report } from "./LoadAttempt"
@@ -84,6 +85,9 @@ export const reader = (cache: CacheSession, loads: LoadSession, knows: (key: str
     // The load it joined ended with the read that started it: read the key again.
     if (Option.isNone(awaited)) return yield* go(name, options)
     const result = awaited.value
+    // The load that answered an expiry of what it read ended with an answer the cache
+    // did not keep, which may predate the change: read again, and its load is not joined.
+    if (!result.keep && (yield* policyFor(name))?.answering?.(name) === producer) return yield* go(name, options)
     // The load is shared: its answer may be of another read's type.
     return yield* Bool.match(yield* fits(Option.fromUndefinedOr(options.schema), result.data), {
       onTrue: () => Effect.succeed<VersionedRead>({ ...result, source: "network" }),

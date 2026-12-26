@@ -38,7 +38,7 @@ export const inspection = (cache: object): Option.Option<MemoryInspection> =>
  * too (a storage that is only memory).
  */
 const assemble = /*#__PURE__*/ Effect.fnUntraced(function* (
-  loads: () => Pick<LoadSession, "loading" | "pending" | "size">,
+  loads: () => Pick<LoadSession, "loading" | "inFlight" | "pending" | "size">,
   retention: Retention,
   storage: Generation.OpenStorage,
 ): Effect.fn.Return<CacheShape, never, Scope.Scope> {
@@ -120,7 +120,7 @@ const assemble = /*#__PURE__*/ Effect.fnUntraced(function* (
   return cache
 })
 
-type Loading = () => Pick<LoadSession, "loading" | "pending" | "size">
+type Loading = () => Pick<LoadSession, "loading" | "inFlight" | "pending" | "size">
 
 /** Private memory has no text adapter or external storage requirements. */
 export const local = (loads: Loading, idleMillis: number) =>

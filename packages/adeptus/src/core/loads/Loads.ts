@@ -102,6 +102,13 @@ export interface LoadSession {
   readonly interruptAll: Effect.Effect<void>
 }
 
+/** Whether a load still answers its readers: running, or ended with an answer the cache kept. */
+const answers = (load: Producers.Producer) =>
+  Option.match(Option.fromUndefinedOr(load.fiber.pollUnsafe()), {
+    onNone: () => true,
+    onSome: (exit) => Exit.isSuccess(exit) && exit.value.keep,
+  })
+
 /** The loads of one session, for as long as the scope lasts: closing it ends them.
  *
  * @since 0.1.0
@@ -172,6 +179,14 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
     Effect.gen(function* () {
       const policy = yield* policyFor(key)
       const intent = { force: starting.force, policy }
+      // A load that read the change already, running or landed: joined unless it ended
+      // with an answer the cache did not keep (it may predate the change). An explicit
+      // expiry forces the read, and always loads again.
+      const answering = intent.force ? undefined : policy?.answering?.(key)
+      if (answering && answers(answering)) {
+        if (starting.onJoin) yield* starting.onJoin(answering)
+        return answering
+      }
       const active = producers.get(key)
       const visit = yield* Producers.Visit
       const retried = Option.exists(active, (load) => load.yieldsTo(visit))

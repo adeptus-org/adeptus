@@ -1,4 +1,5 @@
 import { Array as Arr, Context, Effect, HashMap, Layer, Match, Option, Ref, Semaphore } from "effect"
+import { DataKey } from "../../core/Ids"
 import { dependentsOf, retainedInputs, visibleReads } from "./Dependencies"
 import { publishExpiry } from "../../core/cache/Invalidation"
 import type { ExpiryBatch } from "../../core/cache/CacheContract"
@@ -159,7 +160,22 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       const expired = [...new Set([...hit, ...keys])]
       const after = yield* Ref.get(state)
       const known = new Set(expired.filter((key) => entryOf(after, key).known))
-      yield* whileOpen(publishExpiry(batches, expired, cause, names, { before: loads().pending(), known }))
+      // A load of a dependent running now may have read the change already. It
+      // checks what it read as it lands: its answer is what the expiry asks for.
+      const loading =
+        cause === "dependency"
+          ? new Map(
+              Arr.getSomes(
+                yield* Effect.forEach(expired, (key) =>
+                  Effect.map(
+                    loads().inFlight(DataKey.make(key)),
+                    Option.map((load) => [key, load] as const),
+                  ),
+                ),
+              ),
+            )
+          : undefined
+      yield* whileOpen(publishExpiry(batches, expired, cause, names, { before: loads().pending(), known, loading }))
       return hit
     })
   })
