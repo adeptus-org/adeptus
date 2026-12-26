@@ -355,6 +355,35 @@ it.live("opens a triggerless drawer from external state and lets its close butto
   }),
 )
 
+it.live("draws a local drawer's data-side from the side given to render, as it changes while open", () =>
+  Effect.gen(function* () {
+    const side = yield* SubscriptionRef.make<"end" | "top">("end")
+    const Sheet = Page.component(
+      { state: () => ({ sheet: Drawer.local({ id: "side-sheet" }) }), follows: () => ({ side }) },
+      (_, __, ui, now) => {
+        const { sheet } = ui.state.value
+        return sheet.render({ open: true, side: now.side, modal: false }, () =>
+          ui.el(
+            "section",
+            {},
+            Drawer.Viewport(ui, sheet, {}, Drawer.Content(ui, sheet, {}, Drawer.Title(ui, sheet, {}, "Filters"))),
+          ),
+        )
+      },
+    )
+    const root = yield* mount((ui) => ui.el("main", {}, Sheet(ui, {})))
+    const sides = () =>
+      Array.from(root.querySelectorAll('[data-slot="drawer-viewport"], [data-slot="drawer-content"]'), (el) =>
+        el.getAttribute("data-side"),
+      )
+    yield* Effect.promise(() => expect.poll(sides).toEqual(["right", "right"]))
+    yield* SubscriptionRef.set(side, "top")
+    yield* Effect.promise(() => expect.poll(sides).toEqual(["top", "top"]))
+    yield* SubscriptionRef.set(side, "end")
+    yield* Effect.promise(() => expect.poll(sides).toEqual(["right", "right"]))
+  }),
+)
+
 it.live("unmounts a local dialog and its backdrop after closing and draws fresh content on reopen", () =>
   Effect.gen(function* () {
     const Invite = Page.component(
