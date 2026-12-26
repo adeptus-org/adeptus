@@ -67,8 +67,12 @@ const deep = "/trails/Calima"
 // Sharing a read made after an invalidation with the refresh of the screen added about 180, and
 // RouterStatus.refresh about 310 (150,997). Letting a live feed refresh a query without
 // losing the read under way added 689 (151,286). Loading again what
-// hangs when its page is opened again added 158 (151,444).
-const clientBudget = 151_500
+// hangs when its page is opened again added 158 (151,444). Keeping a followed list's
+// unchanged rows added 37 (151,481), and taking the running load's answer when only
+// what a query read changed, when that load reads the very answer that changed it,
+// added 379 (151,860). Keeping that query's inputs while the load runs, so that a
+// change the load does not receive still makes it old, added 146 (152,006).
+const clientBudget = 152_050
 
 async function exercise(project, template, mode) {
   const { createServer, preview } = await import(pathToFileURL(join(project, "node_modules/vite-plus/dist/index.js")))

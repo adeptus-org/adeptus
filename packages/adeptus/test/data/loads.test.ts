@@ -4,8 +4,10 @@ import { Deferred, Effect, Exit, Fiber, MutableRef, Option } from "effect"
 import { describe, expect, it } from "@effect/vitest"
 import type { Landed } from "../../src/core/cache/Cache"
 import { Producing } from "../../src/core/loads/Execution"
+import { loadingSince } from "../../src/core/cache/Invalidation"
 import { revalidation } from "../../src/core/loads/Revalidation"
 import * as Loads from "../../src/core/loads/Loads"
+import type { Producer } from "../../src/core/loads/Producers"
 import { DataKey, spent } from "../../src/core/store/Store"
 
 const key = DataKey.make("k")
@@ -53,6 +55,36 @@ describe("Loads", () => {
       const independent = yield* acquire(Effect.succeed(landed("later")))
       expect(independent.execution).not.toBe(next.execution)
       expect((yield* independent.await(Option.none())).data).toBe("later")
+    }),
+  )
+
+  it.effect("the last expiry of a key says which running load answers it", () =>
+    Effect.gen(function* () {
+      const loads = yield* Loads.session
+      const acquire = (run: Effect.Effect<Landed>) =>
+        loads.acquire(
+          key,
+          Effect.void,
+          () => run,
+          { ...starting, force: false },
+          () => true,
+        )
+      const running = yield* acquire(Effect.never)
+      const expiredAt = (loading: ReadonlyMap<string, Producer>) => ({
+        before: loads.pending(),
+        known: new Set([key]),
+        loading,
+      })
+      // Made old while it ran, then again once nothing of it was running any more.
+      const events = [
+        { keys: [key], expiredAt: expiredAt(new Map([[key, running]])) },
+        { keys: [key], expiredAt: expiredAt(new Map()) },
+      ]
+      const next = yield* acquire(Effect.succeed(landed("new"))).pipe(
+        revalidation(loads)(false, new Set([key]), undefined, loadingSince(events)),
+      )
+      expect(next).not.toBe(running)
+      expect((yield* next.await(Option.none())).data).toBe("new")
     }),
   )
 

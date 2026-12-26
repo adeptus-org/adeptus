@@ -1,5 +1,5 @@
 import { Context, Effect } from "effect"
-import { renewedSince } from "../../cache/Invalidation"
+import { loadingSince, renewedSince } from "../../cache/Invalidation"
 import { Loads } from "../../loads/Loads"
 import { revalidation } from "../../loads/Revalidation"
 import { JournalWriter } from "../../journal/Writer"
@@ -37,7 +37,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   ): Effect.fn.Return<RefreshRead> {
     const policy = origin?.reads ?? revalidation(loads.current())
     const targets = new Set(events.flatMap((event) => event.keys))
-    const reads = policy(inputs, targets, origin ? undefined : renewedSince(events))
+    const reads = origin ? policy(inputs, targets) : policy(inputs, targets, renewedSince(events), loadingSince(events))
     const during = yield* operations.refresh(events)
     return { read: reads, during }
   })

@@ -1,6 +1,7 @@
 import { Context, Effect, type Fiber } from "effect"
 import type { DataKey } from "../Ids"
 import type { LoadSession } from "./Loads"
+import type { Producer } from "./Producers"
 
 /** Which inputs a producer must revalidate. A screen refresh follows every
  * dependency. A targeted expiry leaves unrelated fresh inputs alone. */
@@ -12,6 +13,9 @@ interface Revalidation {
   readonly inputs: Inputs
   /** Whether a load started since the expiry behind this policy already answers it. */
   readonly renewed?: Renewed | undefined
+  /** The load that was running as only a change to what it read made the key old: its
+   * answer, even landed already, answers the expiry. */
+  readonly answering?: ((key: string) => Producer | undefined) | undefined
 }
 type Renewed = (key: string, load: Fiber.Fiber<unknown, unknown>) => boolean
 
@@ -24,7 +28,12 @@ export const CurrentRevalidation = /*#__PURE__*/ Context.Reference<Revalidation 
 export const revalidation = (session: LoadSession, roots: ReadonlySet<string> = new Set()) => {
   const before = session.pending()
   const whole: Revalidation = { validation: Symbol(), before, inputs: "all", forKey: () => whole }
-  return (all: boolean, targets: ReadonlySet<string> = new Set(), renewed?: Renewed) => {
+  return (
+    all: boolean,
+    targets: ReadonlySet<string> = new Set(),
+    renewed?: Renewed,
+    answering?: Revalidation["answering"],
+  ) => {
     if (all) return Effect.provideService(CurrentRevalidation, whole)
     // A selective observer can serve a root of the writing screen. Only
     // those roots and their descendants carry the full validation.
@@ -33,6 +42,7 @@ export const revalidation = (session: LoadSession, roots: ReadonlySet<string> = 
       before,
       inputs: targets,
       renewed,
+      answering,
       forKey: (key) => (roots.has(key) ? whole : selected),
     }
     return Effect.provideService(CurrentRevalidation, selected)
@@ -61,6 +71,7 @@ export const replacement = (policy: Revalidation | undefined, prior: Intent) => 
     inputs,
     // It also answers for the inputs of the load it replaces, which no expiry of its own names.
     renewed: undefined,
+    answering: undefined,
     forKey: (key) => (policy.forKey(key) === policy ? combined : policy.forKey(key)),
   }
   return combined
