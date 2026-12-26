@@ -40,16 +40,38 @@ export type Condition =
 
 type Transition = (state: State) => State
 
+/** The key whose new answer made others old, at the revision it wrote. */
+interface Writer {
+  readonly name: string
+  readonly token: string
+}
+
 /** Apply a write and retire every affected projection in the same memory transition.
- * Include keys that started loading while the storage acknowledged the batch. */
-const retire = (s: State, wanted: ReadonlySet<string>, keys: ReadonlyArray<string>, cause: Cause) => {
+ * Include keys that started loading while the storage acknowledged the batch. A key
+ * whose running load receives `writer`'s answer keeps what it was built from, with that
+ * answer in place of the one it replaced, until the load lands: a later change to one
+ * of them still makes it old. */
+const retire = (
+  s: State,
+  wanted: ReadonlySet<string>,
+  keys: ReadonlyArray<string>,
+  cause: Cause,
+  receivers: ReadonlyArray<string>,
+  writer?: Writer,
+) => {
   const affected = new Set(keys)
   const hits = matchingKeys(wanted, s.entries).filter((key) => affected.has(key))
   const direct = cause === "explicit" ? touching(s, [...wanted, ...hits]) : s
   const next = touching(direct, affected, true)
+  const awaited = writer
+    ? Arr.map(receivers, (key) => {
+        const reads = Option.getOrElse(HashMap.get(s.builtFrom, key), () => new Map<string, string>())
+        return [key, new Map([...reads, [writer.name, writer.token]])] as const
+      })
+    : []
   const forgotten = {
     ...next,
-    builtFrom: HashMap.removeMany(s.builtFrom, affected),
+    builtFrom: HashMap.setMany(HashMap.removeMany(s.builtFrom, affected), awaited),
   }
   return [
     hits,
@@ -103,6 +125,12 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     return false
   })
 
+  /** Whether the key kept its inputs for a load of it that still runs. */
+  const awaiting = (current: State, name: string) =>
+    HashMap.has(current.builtFrom, name)
+      ? Effect.map(loads().inFlight(DataKey.make(name)), Option.isSome)
+      : Effect.succeed(false)
+
   const targetsOf = (current: State, wanted: ReadonlySet<string>) =>
     dependentsOf(current, wanted, retainedInputs(current, retained))
   const simulate = (names: ReadonlyArray<string>) =>
@@ -133,7 +161,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     names: ReadonlyArray<string>,
     cause: Cause,
     install?: Transition,
-    writer?: string,
+    writer?: Writer,
   ) {
     const wanted = new Set(names)
     const apply = install ?? ((s: State) => s)
@@ -144,6 +172,9 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     const active = retainedInputs(current, retained)
     const pending = new Set([...wanted, ...matchingKeys(wanted, current.entries)])
     const affected: Array<readonly [string, Effect.Success<ReturnType<typeof durable.nextVersion>>]> = []
+    // Keys that hold nothing and whose running load receives `writer`'s answer: that
+    // load reads it, and checks it as it lands.
+    const received: Array<string> = []
     const parents = new Map<string, Array<readonly [string, string]>>()
     for (const [key] of current.builtFrom) {
       for (const [input, revision] of visibleReads(current, key, active)) {
@@ -158,10 +189,17 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       const revision = yield* durable.nextVersion(name, indirect(name))
       const entry = entryOf(current, name)
       const owner = entry.onceVersion ?? Option.getOrUndefined(entry.held)?.version
+      const awaited = owner === undefined && (yield* awaiting(current, name))
+      if (awaited && writer !== undefined && (yield* receiving(writer.name, [...pending])).has(name)) {
+        received.push(name)
+        continue
+      }
+      // Nothing is held while a load that kept the key's inputs runs, and a change that
+      // load does not receive still makes it old.
       if (
         !(cause === "explicit" && wanted.has(name)) &&
         owner !== revision.previous &&
-        (owner !== undefined || durable.atomic)
+        (owner !== undefined || (durable.atomic && !awaited))
       )
         continue
       affected.push([name, revision] as const)
@@ -186,8 +224,10 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       if (cause === "dependency") yield* durable.afterCommit(retireProjection(name, previous, token))
     }
     return Effect.gen(function* () {
+      // Every hit is among `keys`.
+      const loading = writer === undefined ? undefined : yield* receiving(writer.name, keys)
       const hit = yield* Ref.modify(state, (s) => {
-        const [hits, next] = retire(apply(s), wanted, keys, cause)
+        const [hits, next] = retire(apply(s), wanted, keys, cause, [...received, ...(loading?.keys() ?? [])], writer)
         if (!retention.forgetsStored) return [hits, next] as const
         const stamped = affected.reduce(
           (acc, [key, { token }]) => withEntry(acc, key, (entry) => ({ ...entry, revision: token })),
@@ -198,7 +238,6 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       const expired = [...new Set([...hit, ...keys])]
       const after = yield* Ref.get(state)
       const known = new Set(expired.filter((key) => entryOf(after, key).known))
-      const loading = writer === undefined ? undefined : yield* receiving(writer, expired)
       yield* whileOpen(publishExpiry(batches, expired, cause, names, { before: loads().pending(), known, loading }))
       return hit
     })
@@ -228,7 +267,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   /** Publish after persistence. Changes and expiry events observe the same state. */
   const publish = Effect.fnUntraced(function* (
     name: string,
-    previous: string,
+    { previous, token }: { readonly previous: string; readonly token: string },
     replacement: boolean,
     install: Transition,
   ) {
@@ -261,7 +300,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       }
     }
     const apply = obsolete.length
-      ? yield* expireLocked(obsolete, "dependency", install, name)
+      ? yield* expireLocked(obsolete, "dependency", install, { name, token })
       : Ref.update(state, install)
     yield* durable.afterCommit(Effect.andThen(apply, tell(name)))
   })
@@ -327,7 +366,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
                 : observed
             yield* durable.setVersion(name, revision.token, { epochs: stamps, tags: [...tags], reads: [...reads] })
             const [result, update] = yield* change.persist(revision, stamps)
-            yield* publish(name, revision.previous, replace, (s) =>
+            yield* publish(name, revision, replace, (s) =>
               touching(
                 withEntry(withReads(s, name, reads), name, (entry) => ({
                   ...update(entry),
