@@ -177,6 +177,30 @@ const liveReport = Page.define({
 export const app = App.define({ pages: [home, report, liveReport] })
 ```
 
+### Draw a long list that keeps growing
+
+Draw each item with a keyed `Page.component` that has no `state`, and keep the object of an item that did not change: append with `[...items, next]`, and replace only the item that did. The list is drawn again on each message, and those rows are left as they are.
+
+```ts
+import { Page } from "@adeptus/core/web"
+
+interface Step {
+  readonly id: number
+  readonly text: string
+}
+
+const StepRow = Page.component({ uses: {} }, ({ step }: { readonly step: Step }, _services, ui) =>
+  ui.el("li", {}, step.text),
+)
+export const StepList = Page.component(
+  { uses: {} },
+  ({ steps }: { readonly steps: ReadonlyArray<Step> }, _services, ui) =>
+    ui.el("ol", {}, ...steps.map((step) => StepRow(ui, { key: step.id, step }))),
+)
+```
+
+A row with `state`, or with a component that has some or follows a ref inside it, is described again each time. So is every row while the DevTools are on: measure a long list in a production build.
+
 ### Start reading when the page opens
 
 Choose the `/live-report` variant for automatic start. The stable `Page.ref` calls `feed.watch` on mount in the browser. It does not run during SSR or again on each status update. The page service owns the connection and releases it on navigation. The component draws every update. Keep the button if users can replay the report after completion.

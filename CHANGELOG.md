@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Fixed
+
+- A component that follows a ref no longer describes every keyed row again on each change. Rows drawn by a keyed component without `state`, or given as the very same node, are left alone. Adding a row to a list of 800 took about 9 ms before and takes 1 to 2 ms now. The live events guide shows how to draw one.
+
 ## [0.8.1] - 2026-12-25
 
 ### Fixed
