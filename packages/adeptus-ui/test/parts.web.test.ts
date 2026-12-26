@@ -20,6 +20,7 @@ import {
   Toast,
   Textarea,
   Button,
+  Switch,
 } from "../src/index"
 
 const home = Route.define({ id: "home", load: () => Effect.void })
@@ -306,6 +307,61 @@ it.live("inserts the matching field error on invalid submission and removes it a
     yield* Effect.promise(() =>
       expect.poll(() => control.getAttribute("aria-describedby") ?? "").not.toContain("required-field-error"),
     )
+  }),
+)
+
+it.live("lets a submit switch send its form and keeps the checked its owner gives", () =>
+  Effect.gen(function* () {
+    const toggle = Switch.local({ id: "autosave", checked: false })
+    const root = yield* mount((ui) =>
+      ui.el(
+        "form",
+        { method: "post" },
+        toggle.render({ checked: false }, () =>
+          Switch.Root(
+            ui,
+            toggle,
+            { attrs: { name: "intent", value: "save", type: "submit" } },
+            Switch.Thumb(ui, toggle),
+          ),
+        ),
+      ),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("button")).not.toBeNull())
+    const form = root.querySelector("form")
+    const button = root.querySelector("button")
+    if (!form || !button) throw new Error("Missing switch")
+    const submitted: Array<HTMLElement | null> = []
+    form.addEventListener("submit", (event) => {
+      event.preventDefault()
+      submitted.push(event.submitter)
+    })
+    button.click()
+    expect(submitted.length === 1 && submitted[0] === button).toBe(true)
+    expect(button.getAttribute("aria-checked")).toBe("false")
+  }),
+)
+
+it.live("does not send the form of a read-only submit switch", () =>
+  Effect.gen(function* () {
+    const toggle = Switch.local({ id: "locked", checked: true })
+    const root = yield* mount((ui) =>
+      ui.el(
+        "form",
+        { method: "post" },
+        toggle.render({ checked: true, readOnly: true }, () =>
+          Switch.Root(ui, toggle, { attrs: { type: "submit" } }, Switch.Thumb(ui, toggle)),
+        ),
+      ),
+    )
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("button")).not.toBeNull())
+    let submitted = 0
+    root.querySelector("form")?.addEventListener("submit", (event) => {
+      event.preventDefault()
+      submitted++
+    })
+    root.querySelector("button")?.click()
+    expect(submitted).toBe(0)
   }),
 )
 
