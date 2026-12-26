@@ -20,6 +20,8 @@ export type Groups = Pick<Grouping, "count" | "all" | "newestFirst" | "byId">
 export interface TimelineIndexState {
   /** The rows kept, as the views see them: brought up to date with the other parts. */
   readonly rows: BoundedLog<TimelineEntry>
+  /** Whether older rows were dropped to make room for later ones. */
+  readonly trimmed: boolean
   /** Rows kept of each kind. */
   readonly kinds: ReadonlyMap<Rows.Kind, number>
   /** Rows kept that failed. */
@@ -47,6 +49,7 @@ export const emptyIndex = (): Indexed => {
     grouping,
     state: {
       rows: BoundedLog.empty(Infinity),
+      trimmed: false,
       kinds: new Map(),
       failures: 0,
       steps: BoundedLog.empty(Infinity),
@@ -75,6 +78,7 @@ const append = (
     grouping,
     state: {
       rows: state.rows.drop(droppedEntries.length).append(entries),
+      trimmed: state.trimmed || droppedEntries.length > 0,
       kinds,
       failures: state.failures + failed(entries) - failed(droppedEntries),
       steps: state.steps.drop(droppedEntries.filter(isStep).length).append(entries.filter(isStep)),
