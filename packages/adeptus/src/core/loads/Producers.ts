@@ -15,6 +15,7 @@ import type { LentLoad } from "../cache/CacheContract"
 import type { Landed } from "../cache/CachePort"
 import type { Intent } from "./Revalidation"
 import { DataKey } from "../Ids"
+import { Enclosing } from "./Execution"
 
 /** How long a load runs before a new navigation to what it loads starts it again
  * instead of joining it, in milliseconds. */
@@ -31,7 +32,11 @@ export const Visit = /*#__PURE__*/ Context.Reference<{ readonly replaces: number
 export interface Producer extends LentLoad {
   readonly intent: Intent
   readonly fiber: Fiber.Fiber<Landed, unknown>
+  /** Waits for its answer. The load the reader reads for (`Enclosing`), if any, is told by
+   * `delivers` while the reader waits. */
   readonly await: (owner: Option.Option<object>) => Effect.Effect<Landed, unknown>
+  /** Whether a reader inside that load waits for this one's answer now. */
+  readonly delivers: (load: Fiber.Fiber<unknown, unknown>) => boolean
   /** Whether this visit loads its key again instead of joining it. */
   readonly yieldsTo: (visit: { readonly replaces: number } | undefined) => boolean
 }
@@ -72,6 +77,7 @@ export const make = (accepting: () => boolean, abandon: Abandon, ended: () => vo
     owner: Option.Option<object>,
     intent: Intent,
     at: number,
+    within?: Fiber.Fiber<unknown, unknown>,
   ): Producer => {
     const previous = get(key)
     const successor = MutableRef.make(Option.none<Producer>())
@@ -80,6 +86,16 @@ export const make = (accepting: () => boolean, abandon: Abandon, ended: () => vo
     // Those of them that no navigation made: a refresh behind the screen, a `get`.
     const holding = MutableRef.make(0)
     const abandoned = MutableRef.make(false)
+    // The loads whose readers wait for it now, once for each such reader. The load its
+    // starter reads for counts from the start, before this one can run and answer, until
+    // a reader of that load begins to wait.
+    const receivers = MutableRef.make<ReadonlyArray<Fiber.Fiber<unknown, unknown>>>([])
+    const starting = MutableRef.make(within)
+    const without =
+      (load: Fiber.Fiber<unknown, unknown> | undefined) => (all: ReadonlyArray<Fiber.Fiber<unknown, unknown>>) => {
+        const at = load ? all.indexOf(load) : -1
+        return at < 0 ? all : [...all.slice(0, at), ...all.slice(at + 1)]
+      }
     const settle =
       (reader: Option.Option<object>) =>
       (exit: Exit.Exit<Landed, unknown>): Effect.Effect<Landed, unknown> =>
@@ -114,19 +130,23 @@ export const make = (accepting: () => boolean, abandon: Abandon, ended: () => vo
         fiber.interruptUnsafe()
       },
       yieldsTo: (visit) => visit !== undefined && at < visit.replaces && MutableRef.get(holding) === 0,
+      delivers: (load) => MutableRef.get(starting) === load || MutableRef.get(receivers).includes(load),
       await: (reader) =>
         Effect.acquireUseRelease(
-          Effect.map(Visit, (visit) => {
+          Effect.map(Effect.all([Visit, Enclosing]), ([visit, within]) => {
             const holds = visit ? 0 : 1
             MutableRef.update(waiting, (n) => n + 1)
             MutableRef.update(holding, (n) => n + holds)
-            return holds
+            if (within) MutableRef.update(receivers, (all) => [...all, within])
+            if (within === MutableRef.get(starting)) MutableRef.set(starting, undefined)
+            return { holds, within }
           }),
           () => Fiber.await(fiber),
           // The last to stop waiting while it runs leaves it to `abandon`.
-          (holds) =>
+          ({ holds, within }) =>
             Effect.suspend(() => {
               MutableRef.update(holding, (n) => n - holds)
+              MutableRef.update(receivers, without(within))
               return MutableRef.decrementAndGet(waiting) === 0 && fiber.pollUnsafe() === undefined
                 ? abandon(fiber.id, producer.abandon)
                 : Effect.void

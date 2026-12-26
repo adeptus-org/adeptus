@@ -172,7 +172,7 @@ describe("what an entry was built from", { timeout: 30_000 }, () => {
 
   // A page's query that waits rather than draw stale, built from one that is never fresh: the
   // build's own read of it makes the page's key old while that build runs.
-  const opened = (settle: Duration.Input) => {
+  const opened = (settle: Duration.Input, hangs?: number) => {
     const counts = { log: 0, opened: 0 }
     // The store ends a load's attempt once its answer is written: held open there, the
     // load still runs with its answer already in the cache.
@@ -199,7 +199,12 @@ describe("what an entry was built from", { timeout: 30_000 }, () => {
       success: Schema.String,
       fetch: (args) =>
         Effect.suspend(
-          () => (counts.opened++, Effect.tap(Log.get(args), () => Effect.andThen(Effect.sleep(settle), lingering))),
+          () => (
+            counts.opened++,
+            Effect.tap(Log.get(args), () =>
+              Effect.andThen(Effect.sleep(settle), counts.opened === hangs ? Effect.never : lingering),
+            )
+          ),
         ).pipe(Effect.orDie),
     })
     const page = Route.define({
@@ -323,6 +328,24 @@ describe("what an entry was built from", { timeout: 30_000 }, () => {
           yield* Effect.sleep("500 millis")
           expect(t.shown(router)).toEqual({ href: "/t/a", data: "a #10" })
           expect(t.counts).toEqual({ log: 10, opened: 6 })
+        }),
+      )
+    }),
+  )
+
+  it.effect("a build that hangs after its own read is retried by the next visit, as any other", () =>
+    Effect.gen(function* () {
+      const t = opened("0 millis", 2)
+      yield* t.run((router) =>
+        Effect.gen(function* () {
+          // The build reads the log, which makes the page's key old, and then never answers:
+          // the refresh waits for it beside the visit.
+          yield* Effect.forkChild(router.navigate("/t/a?step=1"))
+          yield* Effect.sleep("12 seconds")
+          yield* Effect.forkChild(router.navigate("/t/a?step=2"))
+          yield* Effect.sleep("1 second")
+          expect(t.shown(router)).toEqual({ href: "/t/a?step=2", data: "a #3" })
+          expect(t.counts).toEqual({ log: 3, opened: 3 })
         }),
       )
     }),

@@ -28,7 +28,7 @@ import type { DataKey } from "../Ids"
 import type { Landed } from "../cache/CachePort"
 import type { LentLoad } from "../cache/CacheContract"
 import { CurrentRevalidation, covers, policyFor, replacement, type Intent } from "./Revalidation"
-import { Producing } from "./Execution"
+import { Enclosing, Producing } from "./Execution"
 import * as Hints from "./Hints"
 import * as Producers from "./Producers"
 
@@ -153,10 +153,16 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
     const fiber = yield* FiberSet.run(
       running,
       Effect.flatMap(Deferred.await(registered), (execution) =>
-        Effect.provideService(Effect.flatMap(begin, run), Producing, execution),
+        Effect.flatMap(Effect.fiber, (self) =>
+          Effect.flatMap(begin, run).pipe(
+            Effect.provideService(Producing, execution),
+            Effect.provideService(Enclosing, self),
+          ),
+        ),
       ),
     )
-    const producer = producers.install(key, fiber, starting.failureOwner, intent, at)
+    // The load its starter reads for, if any, counts as waiting for it from the start.
+    const producer = producers.install(key, fiber, starting.failureOwner, intent, at, yield* Enclosing)
     // A failed registration must leave neither a running loader nor a key
     // waiting forever for a gate its caller will never open.
     yield* Option.match(starting.onLoad, {
@@ -179,11 +185,10 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
     Effect.gen(function* () {
       const policy = yield* policyFor(key)
       const intent = { force: starting.force, policy }
-      // The load that was running, its answer not yet landed, as only a change to what
-      // it read made the key old: joined, running or landed, unless it ended with an
-      // answer the cache did not keep (one still older than a change after its reloads,
-      // or a no-store one, for its own readers). An explicit expiry forces the read, and
-      // always loads again.
+      // The load that was waiting for the very answer that made the key old: joined,
+      // running or landed, unless it ended with an answer the cache did not keep (one
+      // still older than a change after its reloads, or a no-store one, for its own
+      // readers). An explicit expiry forces the read, and always loads again.
       const answering = intent.force ? undefined : policy?.answering?.(key)
       if (answering && answers(answering)) {
         if (starting.onJoin) yield* starting.onJoin(answering)

@@ -1,11 +1,11 @@
-import { Boolean as Bool, Effect, MutableRef, Option } from "effect"
+import { Boolean as Bool, Effect, identity, MutableRef, Option } from "effect"
 import { Scope } from "effect"
 import type { DataKey } from "../Ids"
 import { cacheFailureOwner, fits, fitting } from "../cache/CacheKey"
 import { Lookup } from "../cache/Cache"
 import type { CacheSession, Landed, VersionedRead } from "../cache/Cache"
 import type { LoadSession } from "../loads/Loads"
-import { LoadAbandoned } from "../loads/Producers"
+import { LoadAbandoned, Visit } from "../loads/Producers"
 import { policyFor } from "../loads/Revalidation"
 import { markNoStore, NoStoreSeen } from "../query/ReadPolicy"
 import { LoadAttempt } from "./LoadAttempt"
@@ -75,7 +75,11 @@ export const reader = (cache: CacheSession, loads: LoadSession, knows: (key: str
       { force: options.force, failureOwner, onJoin: options.onJoin, onLoad: Option.fromUndefinedOr(options.onLoad) },
       () => cache.joinable(name),
     )
+    // A refresh that joins the load answering its expiry waits beside the readers that
+    // started it, and holds it no more than they do: a new visit still retries it.
+    const answering = (yield* policyFor(name))?.answering?.(name) === producer
     const awaited = yield* producer.await(failureOwner).pipe(
+      answering ? Effect.provideService(Visit, { replaces: Number.NEGATIVE_INFINITY }) : identity,
       Effect.map(Option.some),
       Effect.catchIf(
         (error) => error instanceof LoadAbandoned,
@@ -88,7 +92,7 @@ export const reader = (cache: CacheSession, loads: LoadSession, knows: (key: str
     // The load that answered an expiry of what it read ended with an answer the cache
     // did not keep: one still older than a change after its reloads, or a no-store one,
     // for its own readers. Read again, and that load is not joined again.
-    if (!result.keep && (yield* policyFor(name))?.answering?.(name) === producer) return yield* go(name, options)
+    if (!result.keep && answering) return yield* go(name, options)
     // The load is shared: its answer may be of another read's type.
     return yield* Bool.match(yield* fits(Option.fromUndefinedOr(options.schema), result.data), {
       onTrue: () => Effect.succeed<VersionedRead>({ ...result, source: "network" }),

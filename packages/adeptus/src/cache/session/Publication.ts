@@ -1,6 +1,6 @@
 import { Array as Arr, Context, Effect, HashMap, Layer, Match, Option, Ref, Semaphore } from "effect"
 import { DataKey } from "../../core/Ids"
-import { executionOf } from "../../core/loads/Execution"
+import { Producing } from "../../core/loads/Execution"
 import type { Producer } from "../../core/loads/Producers"
 import { dependentsOf, retainedInputs, visibleReads } from "./Dependencies"
 import { publishExpiry } from "../../core/cache/Invalidation"
@@ -61,6 +61,22 @@ const retire = (s: State, wanted: ReadonlySet<string>, keys: ReadonlyArray<strin
   ] as const
 }
 
+/** The loads among `running` that `from` delivers to, directly or through each other. */
+const reached = (
+  from: ReadonlyArray<Producer>,
+  running: ReadonlyArray<readonly [string, Producer]>,
+  found: ReadonlyMap<string, Producer>,
+): ReadonlyMap<string, Producer> => {
+  const next = running.filter(([key, load]) => !found.has(key) && from.some((source) => source.delivers(load.fiber)))
+  return next.length === 0
+    ? found
+    : reached(
+        next.map(([, load]) => load),
+        running,
+        new Map([...found, ...next]),
+      )
+}
+
 export const make = /*#__PURE__*/ Effect.gen(function* () {
   const { state, retained, readsCurrent, validBase, isOpen, whileOpen, tell } = yield* SessionEntries
   const { retireProjection } = yield* SessionStarts
@@ -92,12 +108,32 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   const simulate = (names: ReadonlyArray<string>) =>
     Effect.map(Ref.get(state), (current) => targetsOf(current, new Set(names)).sort())
 
+  /** The loads of `keys` that wait, directly or through loads in between, for the load
+   * of `writer` that is writing its answer now: each has read that answer or is about
+   * to, and checks what it read as it lands. Any other load may have read `writer`
+   * before the change. */
+  const receiving = Effect.fnUntraced(function* (writer: string, keys: ReadonlyArray<string>) {
+    const execution = yield* Producing
+    const source = Option.filter(yield* loads().inFlight(DataKey.make(writer)), (load) => load.execution === execution)
+    const running = Arr.getSomes(
+      yield* Effect.forEach(keys, (key) =>
+        Effect.map(
+          loads().inFlight(DataKey.make(key)),
+          Option.map((load) => [key, load] as const),
+        ),
+      ),
+    )
+    return reached(Option.toArray(source), running, new Map())
+  })
+
   /** The caller already owns the entire batch. Only explicit expiry restarts
-   * an in-flight load. A replacement projection checks its own input revisions. */
+   * an in-flight load. A replacement projection checks its own input revisions.
+   * `writer` is the key whose new answer made these old, if one did. */
   const expireLocked = Effect.fn("Store.expire")(function* (
     names: ReadonlyArray<string>,
     cause: Cause,
     install?: Transition,
+    writer?: string,
   ) {
     const wanted = new Set(names)
     const apply = install ?? ((s: State) => s)
@@ -150,39 +186,19 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
       if (cause === "dependency") yield* durable.afterCommit(retireProjection(name, previous, token))
     }
     return Effect.gen(function* () {
-      const [hit, before] = yield* Ref.modify(state, (s) => {
-        const before = apply(s)
-        const [hits, next] = retire(before, wanted, keys, cause)
-        if (!retention.forgetsStored) return [[hits, before], next] as const
+      const hit = yield* Ref.modify(state, (s) => {
+        const [hits, next] = retire(apply(s), wanted, keys, cause)
+        if (!retention.forgetsStored) return [hits, next] as const
         const stamped = affected.reduce(
           (acc, [key, { token }]) => withEntry(acc, key, (entry) => ({ ...entry, revision: token })),
           next,
         )
-        return [[hits, before], { ...stamped, clock: stamped.clock + 1 }] as const
+        return [hits, { ...stamped, clock: stamped.clock + 1 }] as const
       })
       const expired = [...new Set([...hit, ...keys])]
       const after = yield* Ref.get(state)
       const known = new Set(expired.filter((key) => entryOf(after, key).known))
-      // A load of a dependent still running may have read the change already: it
-      // checks what it read as it lands. One whose answer was held as this expiry came
-      // has landed already, and its answer is what the expiry makes old.
-      const landed = (key: string, load: Producer) =>
-        Option.exists(entryOf(before, key).held, (held) => executionOf(held) === load.execution)
-      const loading =
-        cause === "dependency"
-          ? new Map(
-              Arr.getSomes(
-                yield* Effect.forEach(expired, (key) =>
-                  Effect.map(loads().inFlight(DataKey.make(key)), (load) =>
-                    Option.map(
-                      Option.filter(load, (running) => !landed(key, running)),
-                      (running) => [key, running] as const,
-                    ),
-                  ),
-                ),
-              ),
-            )
-          : undefined
+      const loading = writer === undefined ? undefined : yield* receiving(writer, expired)
       yield* whileOpen(publishExpiry(batches, expired, cause, names, { before: loads().pending(), known, loading }))
       return hit
     })
@@ -244,7 +260,9 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
           obsolete.push(key)
       }
     }
-    const apply = obsolete.length ? yield* expireLocked(obsolete, "dependency", install) : Ref.update(state, install)
+    const apply = obsolete.length
+      ? yield* expireLocked(obsolete, "dependency", install, name)
+      : Ref.update(state, install)
     yield* durable.afterCommit(Effect.andThen(apply, tell(name)))
   })
 
