@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Fixed
+
+- An animation that changes an element's style on each frame no longer fills the DevTools panel's recording. The panel lists a repeated change of the same attribute on the same element once, until the router records its next event. The launcher shows `5000+` once older events have been dropped, and its tooltip says what it counts.
+
 ## [0.8.2] - 2026-12-26
 
 ### Fixed
