@@ -92,7 +92,7 @@ check, so a new one is given its outcome there. Exit 0 is a pass, 12 an invarian
 broken, 13 a property broken, for TLC and everystate alike; run time depends on the checker and the state space.
 
 The [Models workflow](../.github/workflows/models.yml) runs the same check with TLC
-v1.8.0 (`tla2tools.jar`, pinned by its SHA-256) on Java 21, every Monday, by hand,
+v1.8.0 (our copy of `tla2tools.jar`, pinned by its SHA-256) on Java 21, every Monday, by hand,
 and on every push to `main` that changes `specs/`, `tear/`, `packages/adeptus/src/core/router/` or
 `packages/adeptus/src/cache/`. A pass there still says nothing of the code: each
 counterexample of the code before its fix is replayed on the code by
