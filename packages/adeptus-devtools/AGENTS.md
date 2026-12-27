@@ -34,7 +34,7 @@ Keep the dev server on a trusted loopback host. The bridge can navigate tabs and
 ## Inspect a running app through MCP
 
 1. `list_tabs` returns the connected tabs. A single tab is selected automatically; otherwise pass its `tabId` in every later call. An app tab must be open in a browser.
-2. After a hard reload of a server-rendered URL, `get_hydration_report` says whether the client adopted the server HTML.
+2. After a hard reload of a server-rendered URL, `get_hydration_report` says whether the client accepted the server's payload. In `get_trace`, the first `dom-patch` has the `plan` "adopt" when it kept the server's HTML, and "mount" when it drew the page anew.
 3. Call `navigate` with a same-origin path in `href`, for example `{ "href": "/orders" }`. It waits for navigation to end and returns its outcome, screen and duration. `wait_for_idle` waits for late resources; `get_snapshot` asks the tab for a fresh snapshot with the pending navigation and its origin.
 4. `get_bottleneck` measures the latest completed navigation. Read `get_trace` with `view: "summary"` first, then filter by navigation, tags, route or origin; `get_chain` shows causal links. `get_console` lists errors and `get_dom` an accessible outline of the page.
 5. In a dedicated tab, `set_chaos_rule` with `match` set to a route id and `delayMillis` or `fail` checks pending and error screens. Always call `clear_chaos_rules` and `release_all_held` afterwards.

@@ -145,37 +145,50 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       onTrue: () => Effect.asSome(newRefresh([], branch.revalidateInputs)),
       onFalse: () => Effect.succeedNone,
     })
-    // A redirect declares all its levels up front. Start each explicit query
-    // once, with this navigation's lifetime. Free loaders still run independently.
-    const destinations = yield* Option.match(afterAction, {
+    // A redirect declares all its levels up front, and so does a document. Start each
+    // explicit query once, with this navigation's lifetime. Free loaders still run independently.
+    const sharing = Option.match(afterAction, {
+      // The document ships one answer per key. Its cache may keep none, and then only a
+      // read still running is joined: a second level would get an answer of its own.
+      onNone: () =>
+        Bool.match(first && !delivers, {
+          onTrue: () => Option.some({ levels: 2, force: false, start: (job: ReturnType<typeof read>) => job }),
+          onFalse: () => Option.none(),
+        }),
+      onSome: (refresh) => Option.some({ levels: 1, force: true, start: refresh.read }),
+    })
+    const destinations = yield* Option.match(sharing, {
       onNone: () => Effect.succeed([]),
-      onSome: (refresh) => {
+      onSome: ({ levels: least, force, start }) => {
         const levels = [...layouts, found].filter((level) => Option.isSome(queryAt(level)))
-        return Effect.forEach(Object.values(Arr.groupBy(levels, (level) => dataKeyOf(level, url))), (group) =>
-          Effect.gen(function* () {
-            const owner = Arr.lastNonEmpty(group)
-            const key = dataKeyOf(owner, url)
-            // Every recipient must claim its contract before a shared result can
-            // reach its typed view, even if the group never hits the cache.
-            const claims = Effect.forEach(
-              group,
-              (level) =>
-                Option.match(queryAt(level), {
-                  onNone: () => Effect.void,
-                  onSome: ({ source }) => {
-                    const codec = source.definition.success
-                    return store.claim(key, codec.ast, codec)
-                  },
-                }),
-              { discard: true },
-            )
-            const job = Effect.andThen(
-              Effect.catchCause(claims, asLoadError(owner.route.id)),
-              read(owner, url, owner === found ? branch.formData : Option.none(), true),
-            )
-            const fiber = yield* Effect.forkChild(refresh.read(job))
-            return { group, key, fiber }
-          }),
+        const groups = Object.values(Arr.groupBy(levels, (level) => dataKeyOf(level, url)))
+        return Effect.forEach(
+          groups.filter((group) => group.length >= least),
+          (group) =>
+            Effect.gen(function* () {
+              const owner = Arr.lastNonEmpty(group)
+              const key = dataKeyOf(owner, url)
+              // Every recipient must claim its contract before a shared result can
+              // reach its typed view, even if the group never hits the cache.
+              const claims = Effect.forEach(
+                group,
+                (level) =>
+                  Option.match(queryAt(level), {
+                    onNone: () => Effect.void,
+                    onSome: ({ source }) => {
+                      const codec = source.definition.success
+                      return store.claim(key, codec.ast, codec)
+                    },
+                  }),
+                { discard: true },
+              )
+              const job = Effect.andThen(
+                Effect.catchCause(claims, asLoadError(owner.route.id)),
+                read(owner, url, owner === found ? branch.formData : Option.none(), force),
+              )
+              const fiber = yield* Effect.forkChild(start(job))
+              return { group, key, fiber }
+            }),
         )
       },
     })
@@ -286,7 +299,14 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
                   ) {
                     revalidations.add(key)
                   }
-                  return startResources(at, url, answer.data, early, destination)
+                  // A document registers each resource it starts, to ship its answer: it takes none from here.
+                  return startResources(
+                    at,
+                    url,
+                    answer.data,
+                    early,
+                    Option.isSome(afterAction) ? destination : undefined,
+                  )
                 }),
               ),
           }),
