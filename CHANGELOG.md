@@ -20,7 +20,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
-- A layout and its page that read the same query share one read of the document also when the query answers at once and the server's cache keeps nothing, as `Cache.none`, the default, does. Before, such a query ran once for each level, the document shipped no answer, and the browser took the server's page away, loaded the data and drew the page again.
+- A layout and its page that read the same query share one read of the document also when the query answers at once and the server's cache keeps nothing, as `Cache.none`, the default, does. Before, such a query ran once for each level, the document shipped no answer, and the browser took the server's page away, loaded the data and drew the page again. Levels below the first that `provides` services of their own still read apart, since the query may answer otherwise with them.
 
 ## [0.8.3] - 2026-12-26
 

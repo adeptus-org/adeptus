@@ -1,6 +1,6 @@
 // A layout and its page that read the same query share one read of the document, even
 // when it answers at once and the server's cache keeps nothing: the document ships it.
-import { Effect, Schema } from "effect"
+import { Context, Effect, Layer, Schema } from "effect"
 import { describe, expect, it } from "@effect/vitest"
 import { Query, Route } from "../../src"
 import * as Caches from "../../src/cache"
@@ -47,6 +47,50 @@ describe("a layout and a page of one document that read the same query", () => {
       expect(html).toMatch(/<p[^>]*>answer 1<\/p>/)
       expect(payload.entries.map((entry) => entry.result)).toEqual([{ _tag: "Success", value: ["answer 1"] }])
     }),
+  )
+
+  // The page gives the query another service, which says how long its answer lasts.
+  it.live.each([
+    ["the layout's", "no-store", "max-age=60"],
+    ["the page's", "max-age=60", "no-store"],
+  ] as const)(
+    "read apart under services of their own, and ship nothing to reuse when %s forbids it",
+    ([, outer, inner]) =>
+      Effect.gen(function* () {
+        class Policy extends Context.Service<Policy, string>()("test/shared-first-read/Policy") {}
+        const asked: Array<string> = []
+        const Total = Query.define("test/shared-first-read/Total", {
+          success: Schema.Number,
+          freshness: "http",
+          fetch: (_, { respond }) =>
+            Effect.map(Policy, (policy) => {
+              asked.push(policy)
+              respond(new Headers({ "cache-control": policy }))
+              return 42
+            }),
+        })
+        const query = () => Route.query(Total, {})
+        const home = Page.define({
+          path: "/",
+          query,
+          provides: Layer.succeed(Policy, inner),
+          view: (page, ui) => ui.el("p", {}, page.data),
+        })
+        const shell = App.layout({
+          path: "/",
+          query,
+          provides: Layer.succeed(Policy, outer),
+          pages: [home],
+          view: (page, ui) => ui.el("div", {}, page.data, ui.outlet()),
+        })
+        const entry = createServerEntry(App.define({ pages: [shell] }), { cache: Caches.none })
+        yield* Effect.addFinalizer(() => Effect.promise(() => entry.dispose()))
+        const response = yield* Effect.promise(() => entry.render(new Request("https://app.test/"), template))
+        const html = yield* Effect.promise(() => response.text())
+        const payload = Schema.decodeUnknownSync(Schema.fromJsonString(ServerPayload))(payloadText(html))
+        expect(asked).toEqual([outer, inner])
+        expect(payload.entries).toEqual([])
+      }),
   )
 
   it.live("share a failure that comes at once", () =>
