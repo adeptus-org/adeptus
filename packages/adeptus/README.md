@@ -174,6 +174,12 @@ export const home = Page.define({
 
 `hrefSelf` keeps the active path and fields declared only by other levels of the branch. It replaces this level's search. Spread `page.search` to keep its other fields. Supply every required key. Undeclared query parameters and fragments are dropped.
 
+`hrefSelf` cannot change the path. When a page links to another page of its own kind, such as one trail to the next, put `app.href` in a helper with an explicit return type. The type ends the circular inference:
+
+```ts
+const trailHref = (name: string): string => app.href(trail, { name })
+```
+
 | Search field                        | URL without that parameter                | Link input                         |
 | ----------------------------------- | ----------------------------------------- | ---------------------------------- |
 | `Schema.String`                     | Invalid address (400)                     | Required string                    |
@@ -687,6 +693,8 @@ const Remove = Page.component(
 ```
 
 Keep the initializer pure and deterministic. Server rendering and hydration initialize separately. Use `Page.ref` for resources that need a browser element and cleanup.
+
+If the browser's first drawing differs from the server's, the browser corrects the server's elements in place: a changed text or attribute keeps its element. An element of another kind is made anew, and one more or one less can also make its later siblings be made anew. No warning says so. Draw what only the browser knows, such as a panel the reader left open, as a changed attribute.
 
 ### Own an imperative object for one element
 

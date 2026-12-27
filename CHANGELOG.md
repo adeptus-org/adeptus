@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Documentation
+
+- The guides say how a page links to another page of its own kind, when a ref runs again, how to draw a running time, how to type a helper that takes children, when a component is drawn again with its parent, that two controls taking turns need a `key`, what hydration does with a drawing that differs, how a library's route handlers share the services of `appLayer`, and which controls need JavaScript.
+
 ## [0.8.3] - 2026-12-26
 
 ### Fixed
