@@ -125,6 +125,31 @@ const property = (node: ESTree.Node) =>
     ? node.property.name
     : undefined
 
+/** What no view draws, so `on` cannot hear it. */
+const outside = new Set(["window", "document", "globalThis", "ownerDocument", "defaultView", "visualViewport"])
+
+/** The browser holds back scrolling for a listener of these that is not passive, as those of `on` are not. */
+const holdsScroll = /^(wheel|touchstart|touchmove)$/
+
+const isOutside = (node: ESTree.Node): boolean =>
+  node.type === "TSNonNullExpression"
+    ? isOutside(node.expression)
+    : outside.has((node.type === "Identifier" ? node.name : property(node)) ?? "")
+
+/** The value of an option written out in a listener's options. */
+const optionOf = (options: ESTree.Node | undefined, name: string) => {
+  if (options?.type !== "ObjectExpression") return undefined
+  const found = options.properties.find(
+    (option) => option.type === "Property" && !option.computed && nameOf(option.key) === name,
+  )
+  return found?.type === "Property" ? found.value : undefined
+}
+
+const isOn = (options: ESTree.Node | undefined, name: string) => {
+  const value = optionOf(options, name)
+  return value?.type === "Literal" && value.value === true
+}
+
 const noImperativeDom: CreateRule = {
   meta: {
     type: "problem",
@@ -144,6 +169,9 @@ const noImperativeDom: CreateRule = {
         exception("no-imperative-dom"),
       listen:
         'Hear "{{event}}" through `on` in ui.el or the @adeptus/ui control\'s callbacks, not addEventListener.' +
+        exception("no-imperative-dom"),
+      lasting:
+        'This "{{event}}" listener outlives its element. Add it in a Page.ref and pass that ref\'s `signal`: { signal }.' +
         exception("no-imperative-dom"),
     },
   },
@@ -166,8 +194,14 @@ const noImperativeDom: CreateRule = {
           return
         }
         const event = literal(node.arguments[0])
-        if (name === "addEventListener" && event !== undefined && viewEvents.test(event))
-          context.report({ node, messageId: "listen", data: { event } })
+        if (name !== "addEventListener" || event === undefined || !viewEvents.test(event)) return
+        const options = node.arguments[2]
+        // `on` hears an element that the view draws, as the event bubbles, and never passively.
+        const beyondOn =
+          isOutside(owner) || isOn(options, "capture") || (isOn(options, "passive") && holdsScroll.test(event))
+        if (!beyondOn) context.report({ node, messageId: "listen", data: { event } })
+        else if (optionOf(options, "signal") === undefined)
+          context.report({ node, messageId: "lasting", data: { event } })
       },
       AssignmentExpression(node) {
         const name = property(node.left)

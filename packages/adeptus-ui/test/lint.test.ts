@@ -48,6 +48,18 @@ new RuleTester().run("no-imperative-dom", rule("no-imperative-dom"), {
     `node.focus()`,
     `const width = node.getBoundingClientRect().width`,
     `ui.el("p", { class: open ? "open" : "closed", on: { click: toggle } })`,
+    // No view draws these, so `on` cannot hear them. The ref's signal ends them.
+    `window.addEventListener("popstate", back, { signal })`,
+    `document.addEventListener("keydown", keys, { signal: signal })`,
+    `element.ownerDocument.addEventListener("focusin", remember, { signal })`,
+    {
+      code: `element.ownerDocument.defaultView!.addEventListener("hashchange", follow, { signal })`,
+      languageOptions: { parserOptions: { lang: "ts" } },
+    },
+    `window.visualViewport?.addEventListener("scroll", fit, { passive: true, signal })`,
+    // `on` neither captures nor is passive.
+    `element.addEventListener("toggle", folded, { capture: true, signal })`,
+    `element.addEventListener("wheel", moved, { passive: true, signal })`,
   ],
   invalid: [
     { code: `document.querySelector("#view")`, errors: [{ messageId: "call" }] },
@@ -62,6 +74,13 @@ new RuleTester().run("no-imperative-dom", rule("no-imperative-dom"), {
     { code: `node.style.setProperty("--x", x)`, errors: [{ messageId: "style" }] },
     { code: `button.addEventListener("click", open)`, errors: [{ messageId: "listen" }] },
     { code: `floor.addEventListener("pointerdown", grab, abort)`, errors: [{ messageId: "listen" }] },
-    { code: `window.addEventListener("scroll", spy, { passive: true })`, errors: [{ messageId: "listen" }] },
+    { code: `button.addEventListener("click", open, { signal })`, errors: [{ messageId: "listen" }] },
+    // Passive changes nothing for an event that scrolling does not wait for.
+    { code: `button.addEventListener("click", open, { passive: true, signal })`, errors: [{ messageId: "listen" }] },
+    { code: `node.addEventListener("click", open, { capture: false, signal })`, errors: [{ messageId: "listen" }] },
+    // Nothing ends these when the element goes.
+    { code: `window.addEventListener("scroll", spy, { passive: true })`, errors: [{ messageId: "lasting" }] },
+    { code: `document.addEventListener("click", close)`, errors: [{ messageId: "lasting" }] },
+    { code: `node.addEventListener("click", first, { capture: true })`, errors: [{ messageId: "lasting" }] },
   ],
 })
