@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Fixed
+
+- An Effect returned by a handler in the `attrs.on` of an `@adeptus/ui` part runs before the control's own handler, as a plain function does and as the guide of `@ui-sdk/core` says. `event.preventDefault()` in it keeps the event from the control, up to where the Effect first waits. Before, the Effect ran after the control had acted, so it could not prevent anything. An Effect that changes what the control shows now does so before the control acts on the event.
+
 ## [0.8.3] - 2026-12-26
 
 ### Fixed
