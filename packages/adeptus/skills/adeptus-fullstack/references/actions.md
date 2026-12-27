@@ -83,6 +83,25 @@ export default [
 - `fields` lists the inputs a native form the action did not save may be given back: in the status of the page drawn again, in the payload the browser hydrates with, and on the bare 422 form page. Leave secrets out.
 - Declare `query` before `actions` and `head` so `optimistic` and the `Ready` branch of `head` infer `data` from the query.
 
+## Run an action without a form
+
+A `FormAction.define` contract can post by itself with `run`, from an event handler or a service. It gives the decoded `success`, or fails with the declared `error` or a `FormRequestError`. Each call is a request of its own, so several can run at once. It ends with the fiber that runs it, so fork it in the scope of a service when a navigation must not stop it.
+
+```ts
+// src/rename-later.ts
+import { Effect } from "effect"
+import { rename } from "./app"
+
+export const renameLater = (page: URL, title: string) =>
+  Effect.suspend(() => {
+    const formData = new FormData()
+    formData.set("title", title)
+    return rename.run({ url: page, intent: "rename", formData })
+  })
+```
+
+`url` is the address of the page that declares the action, and `intent` its name there. The router does not see this run: no status, no optimistic data, no redirect, and nothing is read again. Call `invalidate` on the queries it changed. The request stops if the document is closed.
+
 ## Show the action's progress
 
 ```ts

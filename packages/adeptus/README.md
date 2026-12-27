@@ -147,6 +147,21 @@ const trail = Page.define({
 })
 ```
 
+### Split a large app into files
+
+A component that calls `app.href` imports the app, and the app imports its pages. If a page also imports its view, the files form a circle, and which one loads first decides whether it works. Break the circle at the view:
+
+- Define the pages and the app in `app.ts`, each page with a `Page.lazy` view.
+- Put the links in `links.ts`, as functions that return `string`. Views and components import them from there.
+- Keep the services that pages name in `provides` in files of their own, without components or links.
+
+```ts
+// links.ts
+import { app, trail } from "./app"
+
+export const trailHref = (name: string): string => app.href(trail, { name })
+```
+
 ### Link to filters on the current page
 
 Use `page.hrefSelf` inside a page's own initializer. It avoids the circular inference that `page.href(home, ...)` can cause inside the declaration of `home`.
