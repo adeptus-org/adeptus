@@ -14,7 +14,7 @@ import { aborted } from "../../core/effect/signals"
 import type { ViewTools } from "../view/DomHost"
 import { whenPlaced, withLifetime } from "../view/View"
 import { voidTags } from "../Html"
-import { childSlot, slotAttributes, type SlotOwner } from "../Markers"
+import { childSlot, FOLDED, slotAttributes, type SlotOwner } from "../Markers"
 import { isElement } from "../Nodes"
 import { sameRef } from "./Description"
 import type { Description, ElementDescription, Handler, Live, Ref, TextDescription } from "./Description"
@@ -75,13 +75,9 @@ const said = (description: ElementDescription, name: string): Option.Option<stri
   Option.fromNullishOr(description.attributes[name])
 
 /** Whether the browser found text in a server's closed panel before the page ran: it took
- * `hidden="until-found"` off, and nothing heard its `beforematch`. It did if nothing else
- * differs: a panel the server drew open says so in its other attributes too. */
+ * `hidden="until-found"` off, and nothing heard its `beforematch`. */
 const foundEarly = (element: Element, next: ElementDescription): boolean =>
-  next.attributes.hidden === "until-found" &&
-  element.isConnected &&
-  !element.hasAttribute("hidden") &&
-  Object.entries(next.attributes).every(([name, value]) => name === "hidden" || element.getAttribute(name) === value)
+  next.attributes.hidden === "until-found" && element.hasAttribute(FOLDED) && !element.hasAttribute("hidden")
 
 export interface Mounted {
   readonly root: Node
@@ -281,11 +277,12 @@ export function mountDescription(
       onNone: () => element.getAttributeNames(),
       onSome: (was) => Object.keys(was.attributes),
     })
+    // Read before the server's mark goes, as any attribute that the view does not say.
+    const found = Option.isNone(old) && foundEarly(element, next)
     // Preserve user-toggled `open` on <details>/<dialog> during hydration when the template does not declare it.
     const preserveOpen = Option.isNone(old) && (element.localName === "details" || element.localName === "dialog")
     for (const name of names.filter((one) => !Object.hasOwn(next.attributes, one) && !(preserveOpen && one === "open")))
       element.removeAttribute(name)
-    const found = Option.isNone(old) && foundEarly(element, next)
     const written = Object.entries(next.attributes).filter(([name, value]) => {
       if (found && name === "hidden") return false
       // Only a still-pending server-owned region may receive an incoming server patch.

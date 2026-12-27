@@ -65,6 +65,10 @@ export const withChildSlot = <P extends object>(tools: P, slot: keyof Slots): P 
   [childSlot]: slot,
 })
 
+/** On an element the server drew with `hidden="until-found"`. The browser takes `hidden` off when
+ * it finds text in it, and this mark still says that it was closed. */
+export const FOLDED = "data-router-folded"
+
 /** Attributes on a server-rendered root that the browser's outlet can adopt.
  *
  * @since 0.1.0

@@ -26,9 +26,21 @@ const Fold = Page.component(
   },
 )
 
-const appWith = (open: () => boolean) =>
+const appWith = (side: () => "server" | "browser", open: { readonly server: boolean; readonly browser: boolean }) =>
   App.define({
-    pages: [Page.define({ path: "/", view: (_, ui) => ui.el("main", {}, Fold(ui, { open: open() })) })],
+    pages: [
+      Page.define({
+        path: "/",
+        view: (_, ui) =>
+          ui.el(
+            "main",
+            {},
+            Fold(ui, { open: open[side()] }),
+            // Only the browser folds this one: the two differ in `hidden` alone.
+            ui.el("section", side() === "browser" ? { hidden: "until-found" } : {}, "Shown by the server"),
+          ),
+      }),
+    ],
   })
 
 /** The server's page, changed by the browser before the script runs, then taken over. */
@@ -37,7 +49,7 @@ const takenOver = Effect.fnUntraced(function* (
   open: { readonly server: boolean; readonly browser: boolean } = { server: false, browser: false },
 ) {
   let side: "server" | "browser" = "server"
-  const app = appWith(() => open[side])
+  const app = appWith(() => side, open)
   const entry = createServerEntry(app)
   const html = yield* Effect.promise(() =>
     entry.render(new Request("https://app.test/"), template).then((response) => response.text()),
@@ -62,6 +74,8 @@ const takenOver = Effect.fnUntraced(function* (
   return {
     kept: now === panel,
     hidden: now.getAttribute("hidden"),
+    folded: document.querySelector("section")!.getAttribute("hidden"),
+    marks: document.querySelectorAll("[data-router-folded]").length,
     expanded: document.querySelector("button")!.getAttribute("aria-expanded"),
   }
 })
@@ -75,13 +89,19 @@ describe("a closed panel that find in page can open", () => {
         expect(panel.getAttribute("hidden")).toBe("until-found")
         panel.removeAttribute("hidden")
       })
-      expect(panel).toEqual({ kept: true, hidden: null, expanded: "true" })
+      expect(panel).toEqual({ kept: true, hidden: null, folded: "until-found", marks: 0, expanded: "true" })
     }),
   )
 
   it.live("stays closed when nothing found it", () =>
     Effect.gen(function* () {
-      expect(yield* takenOver(() => {})).toEqual({ kept: true, hidden: "until-found", expanded: "false" })
+      expect(yield* takenOver(() => {})).toEqual({
+        kept: true,
+        hidden: "until-found",
+        folded: "until-found",
+        marks: 0,
+        expanded: "false",
+      })
     }),
   )
 
@@ -90,6 +110,8 @@ describe("a closed panel that find in page can open", () => {
       expect(yield* takenOver(() => {}, { server: true, browser: false })).toEqual({
         kept: true,
         hidden: "until-found",
+        folded: "until-found",
+        marks: 0,
         expanded: "false",
       })
     }),
