@@ -60,6 +60,11 @@ new RuleTester().run("no-imperative-dom", rule("no-imperative-dom"), {
     // `on` neither captures nor is passive.
     `element.addEventListener("toggle", folded, { capture: true, signal })`,
     `element.addEventListener("wheel", moved, { passive: true, signal })`,
+    `window.document.addEventListener("keydown", keys, { ...options, signal })`,
+    {
+      code: `element.addEventListener("click", first, { capture: true, signal } as const)`,
+      languageOptions: { parserOptions: { lang: "ts" } },
+    },
   ],
   invalid: [
     { code: `document.querySelector("#view")`, errors: [{ messageId: "call" }] },
@@ -82,5 +87,15 @@ new RuleTester().run("no-imperative-dom", rule("no-imperative-dom"), {
     { code: `window.addEventListener("scroll", spy, { passive: true })`, errors: [{ messageId: "lasting" }] },
     { code: `document.addEventListener("click", close)`, errors: [{ messageId: "lasting" }] },
     { code: `node.addEventListener("click", first, { capture: true })`, errors: [{ messageId: "lasting" }] },
+    { code: `window.addEventListener("scroll", spy, { signal: undefined })`, errors: [{ messageId: "lasting" }] },
+    { code: `window.addEventListener("scroll", spy, { signal: null })`, errors: [{ messageId: "lasting" }] },
+    // A spread may set again what comes before it.
+    { code: `window.addEventListener("scroll", spy, { signal, ...options })`, errors: [{ messageId: "lasting" }] },
+    {
+      code: `node.addEventListener("click", first, { capture: true, signal, ...options })`,
+      errors: [{ messageId: "listen" }],
+    },
+    // An element that an object calls `window`.
+    { code: `refs.window.addEventListener("click", open, { signal })`, errors: [{ messageId: "listen" }] },
   ],
 })
