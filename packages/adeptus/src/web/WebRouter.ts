@@ -31,7 +31,7 @@ import type { Views as ViewsTable } from "../dom/DomView"
 import * as Page from "../screen/page/Page"
 import { define, tableOf } from "../dom/Definition"
 import { swappable } from "../screen/view/ViewRegistry"
-import { MountedTree } from "../core/route/Mount"
+import { MountedTree, standIn } from "../core/route/Mount"
 import { layoutsOf } from "../core/router/screen/State"
 import type { ScreenData } from "../core/router/screen/State"
 import type { Target } from "../core/Renderer"
@@ -471,7 +471,7 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
           return yield* installing.withPermits(1)(
             Effect.gen(function* () {
               if ((yield* Ref.get(asked)) !== ours) return "superseded" as const
-              app.tree.standIn(next.tree)
+              standIn(app.tree, next.tree)
               yield* table.replace(replaced)
               yield* drawn.redraw
               return "redrawn" as const
