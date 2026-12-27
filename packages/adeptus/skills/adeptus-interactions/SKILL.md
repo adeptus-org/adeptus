@@ -22,7 +22,7 @@ Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resol
 
 ## Draw a running time
 
-Send the server's time with the data and draw from it first, so the browser's first drawing is the same. The ref sleeps until the minute changes. Setting the state changes its props, which starts the next sleep.
+Send the server's time with the data and draw from it first, so the browser's first drawing is the same. The ref then reads the browser's clock, since the page may arrive much later than it was drawn, and again each time the minute changes.
 
 ```ts
 import { Clock, Effect } from "effect"
@@ -31,25 +31,23 @@ import { Page } from "@adeptus/core/web"
 const minute = 60_000
 
 interface Tick {
-  readonly now: number
-  readonly wait: number
+  readonly since: number
   readonly set: (now: number) => Effect.Effect<void>
 }
 
-const tick = Page.ref<HTMLElement, Tick>()((_, { wait, set }) =>
-  Effect.sleep(wait).pipe(Effect.andThen(Clock.currentTimeMillis), Effect.flatMap(set)),
+const tick = Page.ref<HTMLElement, Tick>()((_, { since, set }) =>
+  Clock.currentTimeMillis.pipe(
+    Effect.tap(set),
+    Effect.flatMap((now) => Effect.sleep(minute - ((now - since) % minute))),
+    Effect.forever,
+  ),
 )
 
 export const Elapsed = Page.component(
   { state: ({ read }: { readonly since: number; readonly read: number }) => read },
   ({ since }, _, ui) => {
-    const now = ui.state.value
-    const passed = now - since
-    return ui.el(
-      "span",
-      { ref: tick({ now, wait: minute - (passed % minute), set: ui.state.set }) },
-      `${Math.floor(passed / minute)} min`,
-    )
+    const passed = ui.state.value - since
+    return ui.el("span", { ref: tick({ since, set: ui.state.set }) }, `${Math.floor(passed / minute)} min`)
   },
 )
 ```
