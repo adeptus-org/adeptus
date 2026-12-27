@@ -60,6 +60,42 @@ it("draws another load's views over the screen, keeping what is typed, component
   }
 })
 
+it("draws another load's views in place when they link to its own pages", async () => {
+  const linking = (title: string) => {
+    const note = Page.define({
+      path: "/notes/:id",
+      params: { id: Schema.String },
+      load: ({ params }) => Effect.succeed("note " + params.id),
+      view: (page, ui) => ui.el("h1", {}, page.data),
+    })
+    const shell = App.layout({
+      path: "/",
+      view: (page, ui) => ui.el("main", {}, ui.el("a", { href: page.href(note, { id: "8" }) }, title), ui.outlet()),
+      pages: [note],
+    })
+    return App.define({ pages: [shell] })
+  }
+  document.body.innerHTML = '<div id="view"></div>'
+  const running = await start(linking("One"), {
+    root: "#view",
+    navigation: Navigation.layerMemory("https://app.test/notes/7"),
+  })
+  const link = () => [document.querySelector("a")?.textContent, document.querySelector("a")?.getAttribute("href")]
+  try {
+    await expect.poll(link).toEqual(["One", "/notes/8"])
+    // More than one edit: each load has pages of its own.
+    for (const title of ["Two", "Three"]) {
+      expect(await running.replace(linking(title))).toBe("redrawn")
+      expect(link()).toEqual([title, "/notes/8"])
+    }
+    await running.navigate("/notes/8")
+    await expect.poll(() => document.querySelector("h1")?.textContent).toBe("note 8")
+    expect(link()).toEqual(["Three", "/notes/8"])
+  } finally {
+    await running.dispose()
+  }
+})
+
 it("asks for a reload when the routes changed, or what it is given is no app", async () => {
   document.body.innerHTML = '<div id="view"></div>'
   const running = await start(load("One"), {

@@ -471,6 +471,7 @@ const layer = <Routes extends AnyRoute, Services, Reads, PR, Layouts extends Any
           return yield* installing.withPermits(1)(
             Effect.gen(function* () {
               if ((yield* Ref.get(asked)) !== ours) return "superseded" as const
+              app.tree.standIn(next.tree)
               yield* table.replace(replaced)
               yield* drawn.redraw
               return "redrawn" as const

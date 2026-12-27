@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Fixed
+
+- In development, an edit of an app whose views call `page.href` draws the new views in place. Before, the page always loaded again, with `RouteNotMounted` in the console, and lost what was typed and the scroll position.
+
 ## [0.8.3] - 2026-12-26
 
 ### Fixed

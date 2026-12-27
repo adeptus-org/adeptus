@@ -89,6 +89,16 @@ export class MountedTree {
     )
   }
 
+  /** Lets the routes of another load of the same app stand for this tree's own, found by
+   * their ids: its views link to its routes, and this tree goes on running. */
+  readonly standIn = (next: MountedTree): void => {
+    const byId = new Map(Array.from(this.#byRoute.values(), (entry) => [entry.node.id, entry]))
+    for (const [descriptor, { node }] of next.#byRoute) {
+      const own = byId.get(node.id)
+      if (own) this.#byRoute.set(descriptor, { node: own.node, mount: Object.freeze({ ...own.mount, descriptor }) })
+    }
+  }
+
   static rootsOf(this: void, tree: MountedTree): ReadonlyArray<MountedNode> {
     if (!(#roots in tree))
       throw new InvalidDeclaration({ api: "Route.tree", reason: "not-a-tree", subject: "the tree" })
