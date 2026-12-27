@@ -18,6 +18,11 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Fixed
+
+- A closed panel with `hiddenUntilFound`, such as that of a `Collapsible`, stays open when the browser found text in it before the page ran, as a link with `#:~:text=` can on a slow connection. Its control says that it is open. Before, the page folded the text away again as it started.
+- A new tag of a page's `head` enters the document with all its attributes. Before, Chrome warned that a `rel="preload"` link had an invalid `href`, three times for each link.
+
 ## [0.8.3] - 2026-12-26
 
 ### Fixed

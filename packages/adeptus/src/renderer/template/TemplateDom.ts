@@ -74,6 +74,15 @@ const attribute = (element: Option.Option<Element>, name: string): Option.Option
 const said = (description: ElementDescription, name: string): Option.Option<string> =>
   Option.fromNullishOr(description.attributes[name])
 
+/** Whether the browser found text in a server's closed panel before the page ran: it took
+ * `hidden="until-found"` off, and nothing heard its `beforematch`. It did if nothing else
+ * differs: a panel the server drew open says so in its other attributes too. */
+const foundEarly = (element: Element, next: ElementDescription): boolean =>
+  next.attributes.hidden === "until-found" &&
+  element.isConnected &&
+  !element.hasAttribute("hidden") &&
+  Object.entries(next.attributes).every(([name, value]) => name === "hidden" || element.getAttribute(name) === value)
+
 export interface Mounted {
   readonly root: Node
   readonly prior: () => Prior | undefined
@@ -276,7 +285,9 @@ export function mountDescription(
     const preserveOpen = Option.isNone(old) && (element.localName === "details" || element.localName === "dialog")
     for (const name of names.filter((one) => !Object.hasOwn(next.attributes, one) && !(preserveOpen && one === "open")))
       element.removeAttribute(name)
+    const found = Option.isNone(old) && foundEarly(element, next)
     const written = Object.entries(next.attributes).filter(([name, value]) => {
+      if (found && name === "hidden") return false
       // Only a still-pending server-owned region may receive an incoming server patch.
       const allowed = name !== "data-router-render" || pending.has(element)
       const serverSetsState = Option.isSome(state) && (name === "data-router-state" || name === "data-state")
@@ -332,6 +343,12 @@ export function mountDescription(
       Option.flatMap(old, (was) => was.ref),
       next.ref,
     )
+    // Once its ref and its listeners are there: the control opens, as when it is found later.
+    if (found)
+      queued.push(() => {
+        if (!signal.aborted && previous.get(element) === next)
+          element.dispatchEvent(new Event("beforematch", { bubbles: true }))
+      })
     // What its component follows now: the description it was just brought to says how
     // it is described again.
     if (next.live !== undefined || live.has(element)) live.follow(element, Option.fromNullishOr(next.live))
