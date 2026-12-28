@@ -74,8 +74,9 @@ const deep = "/trails/Calima"
 // change the load does not receive still makes it old, added 146 (152,006).
 // Sharing a document's reads only between levels with the same services added about 120, telling
 // the text a browser found before the page ran about 100, and letting a hot update's routes and
-// forms stand for the running ones about 180 (152,405).
-const clientBudget = 152_450
+// forms stand for the running ones about 180 (152,405). Keeping the server's page on screen
+// while its expired answer is read again added 130 (152,535).
+const clientBudget = 152_580
 
 async function exercise(project, template, mode) {
   const { createServer, preview } = await import(pathToFileURL(join(project, "node_modules/vite-plus/dist/index.js")))

@@ -88,7 +88,9 @@ interface Options<Args, Success extends NoServices, Error> {
   readonly freshness?: FreshnessMode
   /** What a read does with an entry that is stale but may still be drawn: `draw`
    * it (the default) and load it again behind it, or `wait` for that load first
-   * (a price, a permission: data that must not be seen old). */
+   * (a price, a permission: data that must not be seen old). When the answer a server
+   * drew the page with has expired as the browser starts, the server's page stays on
+   * screen until the read ends, and no view starts from the expired answer. */
   readonly whenStale?: "draw" | "wait"
   readonly tags?: (args: ArgsSchema<Args>["Type"]) => ReadonlyArray<QueryTag>
   /** Optional client-only projection from already-cached queries while `fetch` confirms in the background.

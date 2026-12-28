@@ -146,6 +146,38 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
       ),
     )
 
+  const isInitial = (initial: { readonly routeId: RouteId | null; readonly href: string }, screen: ScreenShown) =>
+    screen.routeId === initial.routeId && screen.href.split("#")[0] === initial.href.split("#")[0]
+
+  /** The Loading screen the document starts on when the answer the server drew it with
+   * has expired. Its page stays as the server wrote it, with no view mounted, until a
+   * read answers. Known by the very screen: the Loading of another session is another
+   * one, and clears what was drawn for the session before. */
+  const awaited = MutableRef.make(
+    Option.liftPredicate(
+      router.snapshot().screen,
+      (screen) =>
+        screen._tag === "Loading" &&
+        Option.exists(
+          MutableRef.get(adopting),
+          (initial) =>
+            initial.screen === "Ready" &&
+            isInitial(initial, screen) &&
+            outlet.firstElementChild?.getAttribute("data-router-render") === initial.render,
+        ),
+    ),
+  )
+  const awaits = (screen: unknown) => Option.exists(MutableRef.get(awaited), (first) => first === screen)
+
+  /** Ends the wait. The new answer may bind a region to another key than the server's
+   * did: what the server wrote in it, or still sends for it, is no longer its content. */
+  const endWait = () => {
+    if (Option.isNone(MutableRef.getAndSet(awaited, Option.none()))) return
+    for (const region of outlet.querySelectorAll("[data-router-region][data-router-render]"))
+      if (region.getAttribute("data-router-render") === options.adopt?.render)
+        region.removeAttribute("data-router-render")
+  }
+
   // Keep an adopted node connected even when the shell indents it with whitespace.
   const place = (container: HTMLElement, node: Node) => {
     if (node.parentNode === container) {
@@ -450,14 +482,11 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
     screen: ScreenData<ErrorOf<Rt>> = state.screen,
   ): Result.Result<Work, unknown> => {
     const on = MutableRef.get(shown)
+    if (awaits(screen)) return Result.succeed("keep")
+    endWait()
     MutableRef.update(
       adopting,
-      Option.filter(
-        (initial) =>
-          screen._tag === initial.screen &&
-          screen.routeId === initial.routeId &&
-          screen.href.split("#")[0] === initial.href.split("#")[0],
-      ),
+      Option.filter((initial) => screen._tag === initial.screen && isInitial(initial, screen)),
     )
     const priorRoot = Option.isSome(MutableRef.get(adopting)) ? outlet.firstElementChild : null
     const planned = plan<ErrorOf<Rt>>(on, screen, lookup, options, renderer)
@@ -515,7 +544,8 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
     const drawn = record ? record(state, draw) : draw(state)
     return Result.map(drawn, () => {
       builtin.sync(state)
-      documentHead?.sync(state.screen)
+      // The server's title and tags stay with its page.
+      if (!awaits(state.screen)) documentHead?.sync(state.screen)
       marks.follow(state)
       announcer.follow(state)
     })
@@ -554,6 +584,8 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
   ]
   const redraw = Effect.suspend(() => {
     const state = router.snapshot()
+    // Nothing is mounted yet: the read's answer is drawn with the new views.
+    if (awaits(state.screen)) return Effect.void
     const on = MutableRef.get(shown)
     const swapped = viewsNow(on, state.screen).every(
       ([own, view]) => own.swaps.length > 0 && Option.exists(view, (next) => own.swaps.every((swap) => swap(next))),
