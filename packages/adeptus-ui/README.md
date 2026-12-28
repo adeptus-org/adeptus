@@ -262,7 +262,7 @@ Text in the part, a label part such as `Select.Label`, or an `aria-label` in the
 
 ## Enforce the controls with lint
 
-`@adeptus/ui/lint` holds two lint rules for [Vite+](https://viteplus.dev). `adeptus-dom/no-raw-control` refuses a native control this package covers, such as `ui.el("button", …)`, and names the control to use. `adeptus-dom/no-imperative-dom` refuses building, querying, rewriting or wiring elements by hand, such as `querySelector` or `addEventListener("click", …)`.
+`@adeptus/ui/lint` holds two lint rules for [Vite+](https://viteplus.dev). `adeptus-dom/no-raw-control` refuses a native control this package covers, such as `ui.el("button", …)`, and names the control to use. `adeptus-dom/no-imperative-dom` refuses building, querying, rewriting or wiring elements by hand, such as `querySelector` or `addEventListener("click", …)`. It allows a listener that `on` cannot replace when its options carry a `signal`: on the window, the document or `visualViewport`, with `capture: true`, or with `passive: true` for `wheel`, `touchstart` and `touchmove`.
 
 The `app`, `spa` and `cloudflare` starters turn both on and check them with `npm run lint`. In an existing app, add them to `vite.config.ts` and run `npx vp lint src`:
 

@@ -125,6 +125,50 @@ const property = (node: ESTree.Node) =>
     ? node.property.name
     : undefined
 
+/** What no view draws, so `on` cannot hear it: by its own name, or as a property of an element or of these. */
+const outside = new Set(["window", "document", "globalThis", "ownerDocument", "defaultView", "visualViewport"])
+const ofElement = new Set(["ownerDocument", "defaultView"])
+
+/** The browser holds back scrolling for a listener of these that is not passive, as those of `on` are not. */
+const holdsScroll = /^(wheel|touchstart|touchmove)$/
+
+/** An expression without what only its types say. */
+const untyped = (node: ESTree.Node): ESTree.Node =>
+  node.type === "TSNonNullExpression" || node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression"
+    ? untyped(node.expression)
+    : node
+
+const isOutside = (typed: ESTree.Node): boolean => {
+  const node = untyped(typed)
+  if (node.type === "Identifier") return outside.has(node.name)
+  const name = property(node)
+  if (name === undefined || node.type !== "MemberExpression") return false
+  return ofElement.has(name) || (outside.has(name) && isOutside(node.object))
+}
+
+/** The value of an option written out in a listener's options. A spread or a computed name after
+ * it may set it again, so it says nothing then. */
+const optionOf = (typed: ESTree.Node | undefined, name: string) => {
+  const options = typed && untyped(typed)
+  if (options?.type !== "ObjectExpression") return undefined
+  const last = options.properties.findLast(
+    (option) => option.type !== "Property" || option.computed || nameOf(option.key) === name,
+  )
+  return last?.type === "Property" && !last.computed ? untyped(last.value) : undefined
+}
+
+/** Whether the options carry a signal: one written as `undefined` or `null` ends nothing. */
+const hasSignal = (options: ESTree.Node | undefined) => {
+  const value = optionOf(options, "signal")
+  if (value === undefined) return false
+  return !(value.type === "Identifier" && value.name === "undefined") && value.type !== "Literal"
+}
+
+const isOn = (options: ESTree.Node | undefined, name: string) => {
+  const value = optionOf(options, name)
+  return value?.type === "Literal" && value.value === true
+}
+
 const noImperativeDom: CreateRule = {
   meta: {
     type: "problem",
@@ -144,6 +188,9 @@ const noImperativeDom: CreateRule = {
         exception("no-imperative-dom"),
       listen:
         'Hear "{{event}}" through `on` in ui.el or the @adeptus/ui control\'s callbacks, not addEventListener.' +
+        exception("no-imperative-dom"),
+      lasting:
+        'This "{{event}}" listener outlives its element. Add it in a Page.ref and pass that ref\'s `signal`: { signal }.' +
         exception("no-imperative-dom"),
     },
   },
@@ -166,8 +213,13 @@ const noImperativeDom: CreateRule = {
           return
         }
         const event = literal(node.arguments[0])
-        if (name === "addEventListener" && event !== undefined && viewEvents.test(event))
-          context.report({ node, messageId: "listen", data: { event } })
+        if (name !== "addEventListener" || event === undefined || !viewEvents.test(event)) return
+        const options = node.arguments[2]
+        // `on` hears an element that the view draws, as the event bubbles, and never passively.
+        const beyondOn =
+          isOutside(owner) || isOn(options, "capture") || (isOn(options, "passive") && holdsScroll.test(event))
+        if (!beyondOn) context.report({ node, messageId: "listen", data: { event } })
+        else if (!hasSignal(options)) context.report({ node, messageId: "lasting", data: { event } })
       },
       AssignmentExpression(node) {
         const name = property(node.left)

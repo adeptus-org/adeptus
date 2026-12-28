@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Changed
+
+- `adeptus-dom/no-imperative-dom` allows the listeners that `on` cannot replace when their options carry a `signal`: those on the window, the document or `visualViewport`, those with `capture: true`, and passive `wheel`, `touchstart` and `touchmove` ones. Without a `signal`, its message asks for it.
+
 ### Documentation
 
 - The guides say how a page links to another page of its own kind, when a ref runs again, how to draw a running time, how to type a helper that takes children, when a component is drawn again with its parent, that two controls taking turns need a `key`, what hydration does with a drawing that differs, how a library's route handlers share the services of `appLayer`, which controls need JavaScript, how to split a large app into files, and how to run a form action from code.
