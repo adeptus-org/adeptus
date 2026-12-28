@@ -72,7 +72,10 @@ const deep = "/trails/Calima"
 // what a query read changed, when that load reads the very answer that changed it,
 // added 379 (151,860). Keeping that query's inputs while the load runs, so that a
 // change the load does not receive still makes it old, added 146 (152,006).
-const clientBudget = 152_050
+// Sharing a document's reads only between levels with the same services added about 120, telling
+// the text a browser found before the page ran about 100, and letting a hot update's routes and
+// forms stand for the running ones about 180 (152,405).
+const clientBudget = 152_450
 
 async function exercise(project, template, mode) {
   const { createServer, preview } = await import(pathToFileURL(join(project, "node_modules/vite-plus/dist/index.js")))
