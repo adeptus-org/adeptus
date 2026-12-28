@@ -569,7 +569,7 @@ if (import.meta.hot) import.meta.hot.dispose(() => running.dispose())`,
       {
         id: "set-freshness",
         title: "Choose what to show after expiry",
-        body: 'Setting `staleTime` controls how long a cached answer counts as fresh on the next read. It never spins up a background polling timer. Once that window passes, the default `whenStale: "draw"` can show a still-usable cached value right away while refreshing in the background. If displaying an outdated answer would confuse the user (say, a payment status), set `whenStale: "wait"` so the router holds for a fresh response.',
+        body: 'Setting `staleTime` controls how long a cached answer counts as fresh on the next read. It never spins up a background polling timer. Once that window passes, the default `whenStale: "draw"` can show a still-usable cached value right away while refreshing in the background. If displaying an outdated answer would confuse the user (say, a payment status), set `whenStale: "wait"` so the router holds for a fresh response.\n\nA server-rendered page can expire before its script starts, on a slow connection or from a CDN. The router then keeps the server’s page on screen while it reads again, and starts the view from the new answer. Links work meanwhile; controls handled by the view respond once the read ends.',
         file: "src/queries.ts · options inside ProjectById",
         code: `staleTime: "1 minute",
 whenStale: "wait",`,

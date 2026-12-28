@@ -809,7 +809,7 @@ const detail = Page.define({
 })
 ```
 
-Page screens are direct callbacks and take precedence over the matching app fallback in `App.define({ screens: { error: Page.screen(...) } })`. They can use app services. A loading screen appears during an immediate navigation that needs data. With the default `"when-ready"`, set `onLoadError: "destination"` to show a failed navigation at the destination.
+Page screens are direct callbacks and take precedence over the matching app fallback in `App.define({ screens: { error: Page.screen(...) } })`. They can use app services. A loading screen appears during an immediate navigation that needs data. It does not replace a page the server already drew: see [Choose a cache](#choose-a-cache). With the default `"when-ready"`, set `onLoadError: "destination"` to show a failed navigation at the destination.
 
 In either error view, narrow `props.error._tag` before reading `props.error.error` on `LoadFailed`. `InvalidSearch` and `InvalidRouteParams` describe a bad address (400). A `LoadDefect` stays a server error (500). Keep private exception details out of HTML. For a site-wide policy, export `options.status` from `src/app.server.ts`. It receives router state and returns `Option.some(code)` to override a page or `Option.none()` to defer to it.
 
@@ -995,7 +995,9 @@ For concurrent tabs, pass `Cache.atomic(Cache.indexedDB("trail-cache"))` as the 
 
 Adapter authors can use `store.mutations` to observe rejection separately from an atomic storage failure. For delayed hydration, reserve before fetching inside `Effect.scoped`. The reservation accepts a single `adopt` or `revoke` attempt. See the [adapter guide](https://adeptus.run/docs/extending#reservations).
 
-On reload, history can supply a placeholder until a resource arrives in the HTML or stream. A fresh server answer satisfies that read. Its age includes time spent rendering and waiting for hydration. A resource shipped with `no-cache` or `staleTime: 0` answers the initial request once and stays stale for the next visit. Within a finite stale-while-revalidate window the router can display the value while refreshing it. A `no-store` response cannot be retained in cache or history.
+On reload, history can supply a placeholder until a resource arrives in the HTML or stream. A fresh server answer satisfies that read. Its age includes time spent rendering and waiting for hydration. A resource shipped with `no-cache` or `staleTime: 0` answers the initial request once and stays stale for the next visit, unless it may not be drawn stale (`whenStale: "wait"` or `must-revalidate`): then it is read again. Within a finite stale-while-revalidate window the router can display the value while refreshing it. A `no-store` response cannot be retained in cache or history.
+
+When the answer a document was drawn with can no longer be used as the browser starts (a query that waits, a `max-age` that passed with no `stale-while-revalidate`, a page a CDN kept), the router reads it again and keeps the server's page on screen meanwhile, with its title and what was typed. No view is mounted from the expired answer, so refs and component state start from the new one. Until the read ends, links work and controls handled by the view do nothing. A form with a declared action still runs it, but the page cannot show its progress, so a second click sends it again: make such an action safe to repeat. The new answer is drawn over the server's elements, reusing those that match. A read that fails shows the error screen. The router sets no deadline: give the query one with `Effect.timeout` if a read can hang.
 
 Freshness controls reuse on reads. It does not poll the server. Invalidate affected keys after writes, or call `router.retryResource(key)` for an explicit refresh. Both can supersede a pending server answer without waiting for the stream to close.
 
