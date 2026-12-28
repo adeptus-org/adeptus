@@ -167,7 +167,7 @@ it("ships the data that decided a ready branch when another level's encoder lets
   })
 })
 
-it.effect("does not merge two one-shot revisions just because their scalar values are equal", () =>
+it.effect("reads a one-shot answer once for a layout and its page, and ships it once", () =>
   Effect.gen(function* () {
     let calls = 0
     const shared = Query.define("provenance/one-shot", {
@@ -195,9 +195,9 @@ it.effect("does not merge two one-shot revisions just because their scalar value
     )
     const { document } = parseHTML(yield* Effect.promise(() => response.text()))
     const payload = decodePayload(document.querySelector("#router-state")?.textContent)
-    expect(calls).toBe(2)
+    expect(calls).toBe(1)
     expect(document.querySelector("h1")?.textContent).toBe("42")
-    expect(payload.initialData ?? []).toEqual([])
+    expect(payload.initialData).toMatchObject([{ query: "provenance/one-shot", value: 42 }])
   }),
 )
 
