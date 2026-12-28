@@ -22,6 +22,14 @@ Adeptus is pre-1.0. Until 1.0:
 
 - The guides say how a page links to another page of its own kind, when a ref runs again, how to draw a running time, how to type a helper that takes children, when a component is drawn again with its parent, that two controls taking turns need a `key`, what hydration does with a drawing that differs, how a library's route handlers share the services of `appLayer`, which controls need JavaScript, how to split a large app into files, and how to run a form action from code.
 
+### Fixed
+
+- In development, an edit of an app whose views call `page.href` draws the new views in place. Before, the page always loaded again, with `RouteNotMounted` in the console, and lost what was typed and the scroll position. A form declared in the edited module goes on telling its status to the new views too.
+- An Effect returned by a handler in the `attrs.on` of an `@adeptus/ui` part runs before the control's own handler, as a plain function does and as the guide of `@ui-sdk/core` says. `event.preventDefault()` in it keeps the event from the control, up to where the Effect first waits. Before, the Effect ran after the control had acted, so it could not prevent anything. An Effect that changes what the control shows now does so before the control acts on the event.
+- A closed panel with `hiddenUntilFound`, such as that of a `Collapsible`, stays open when the browser found text in it before the page ran, as a link with `#:~:text=` can on a slow connection. Its control says that it is open. Before, the page folded the text away again as it started.
+- A new tag of a page's `head` enters the document with all its attributes. Before, Chrome warned that a `rel="preload"` link had an invalid `href`, three times for each link.
+- A layout and its page that read the same query share one read of the document also when the query answers at once and the server's cache keeps nothing, as `Cache.none`, the default, does. Before, such a query ran once for each level, the document shipped no answer, and the browser took the server's page away, loaded the data and drew the page again. Levels below the first that `provides` services of their own still read apart, since the query may answer otherwise with them.
+
 ## [0.8.3] - 2026-12-26
 
 ### Fixed

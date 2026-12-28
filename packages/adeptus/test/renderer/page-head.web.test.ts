@@ -280,6 +280,22 @@ it.effect.each([true, false])(
     }),
 )
 
+it("puts a new tag in the page with all its attributes, so a preload never stands there without its href", () => {
+  const head = ownDocumentHead(document)
+  const seen = new MutationObserver(() => {})
+  seen.observe(document.head, { attributes: true, childList: true, subtree: true })
+  const preload = { rel: "preload", as: "font", href: "/font.woff2" }
+  const changes = () => seen.takeRecords().map((record) => record.type)
+  head.apply({ links: [preload] })
+  expect(changes()).toEqual(["childList"])
+  // Another kind of tag takes its place, and it comes after.
+  head.apply({ meta: [{ name: "description", content: "Fonts" }], links: [preload] })
+  expect(changes()).not.toContain("attributes")
+  expect(document.head.querySelector("link[rel=preload]")?.getAttribute("href")).toBe("/font.woff2")
+  seen.disconnect()
+  head.clear()
+})
+
 it("adopts server-owned tags once without claiming another mount's live tags", () => {
   const server = document.createElement("meta")
   server.setAttribute("data-router-head", "first")

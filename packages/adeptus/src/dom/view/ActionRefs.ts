@@ -12,7 +12,7 @@ import {
   SubscriptionRef,
 } from "effect"
 import { contractOf, type ActionStatus, type AnyRoute, type FormContract, type IntentOf } from "../../core/route/Route"
-import { rootsOf, type MountedTree } from "../../core/route/Mount"
+import { drawnBy, rootsOf, type MountedTree } from "../../core/route/Mount"
 import type { MountedRoute as MountedNode } from "../../core/route/Shapes"
 import { actionKeyOf } from "../../core/router/reads/Addresses"
 import type { ActionRunData, RouterState } from "../../core/router/screen/State"
@@ -106,8 +106,9 @@ export const actionRefs = (tree: MountedTree, snapshot: () => State, base: () =>
     })
   const formWatcher = (contract: FormContract) =>
     Option.getOrElse(Option.fromUndefinedOr(forms.get(contract)), () => {
-      // The tree's routes are read only once a form is followed.
-      const entry = watch(declaredWith(nodesById(rootsOf(tree)), contract), keeping)
+      // The tree's routes are read only once a form is followed. The contract is one of the
+      // views on screen, which another load of the app may have drawn.
+      const entry = watch(declaredWith(nodesById(rootsOf(drawnBy(tree))), contract), keeping)
       forms.set(contract, entry)
       return entry
     })

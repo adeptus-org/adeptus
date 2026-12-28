@@ -36,6 +36,7 @@ import {
   formFields,
   prepareAddress,
   prepareFormAction,
+  nodeOf,
   rootsOf,
   selectRoute,
 } from "../../route/Route"
@@ -182,7 +183,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
       ByRoute:
         ({ route }) =>
         (at: DecodedAddress) =>
-          at.route.descriptor === route,
+          Option.exists(nodeOf(deps.tree, route), ({ descriptor }) => descriptor === at.route.descriptor),
     })
     return Effect.map(addressChain(routes, url), (chain) =>
       Option.flatMap(Option.flatMap(chain, branchOf), (branch) =>

@@ -11,7 +11,7 @@ import {
   takeOwnId,
   yieldToAuthor,
 } from "@ui-sdk/core/renderer"
-import { Effect, Option, Predicate } from "effect"
+import { Effect, Fiber, Option, Predicate } from "effect"
 import type {
   Attributes,
   Child,
@@ -117,6 +117,20 @@ const combineClass = (coreClass: string | undefined, userClass: unknown): string
   return `${coreClass} ${user}`
 }
 
+/**
+ * An author's Effect comes before the control's handler, as a plain function does. It starts
+ * at once, within the event, so what it prevents before it first waits is known by then. The
+ * control hears its event even if that Effect fails or ends the view.
+ */
+const beforeControl = (author: Effect.Effect<unknown>, control: () => void): Effect.Effect<unknown> =>
+  Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      const running = yield* Effect.forkChild(restore(author), { startImmediately: true })
+      control()
+      return yield* restore(Fiber.join(running))
+    }),
+  )
+
 const mergeHandlers = <E extends HTMLElement>(
   core: ReturnType<typeof partHandlers>,
   userOn: ElementEvents<E> | undefined,
@@ -137,9 +151,12 @@ const mergeHandlers = <E extends HTMLElement>(
       }
     } else {
       merged[type] = (event) => {
+        const control = () => {
+          if (!event.defaultPrevented) coreHandler(event)
+        }
         const result = userHandler(event)
-        if (!event.defaultPrevented) coreHandler(event)
-        return result
+        if (Effect.isEffect(result)) return beforeControl(result, control)
+        control()
       }
     }
   }
