@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Documentation
+
+- The guides say how a page links to another page of its own kind, when a ref runs again, how to draw a running time, how to type a helper that takes children, when a component is drawn again with its parent, that two controls taking turns need a `key`, what hydration does with a drawing that differs, how a library's route handlers share the services of `appLayer`, which controls need JavaScript, how to split a large app into files, and how to run a form action from code.
+
 ### Fixed
 
 - In development, an edit of an app whose views call `page.href` draws the new views in place. Before, the page always loaded again, with `RouteNotMounted` in the console, and lost what was typed and the scroll position. A form declared in the edited module goes on telling its status to the new views too.

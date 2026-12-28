@@ -147,6 +147,21 @@ const trail = Page.define({
 })
 ```
 
+### Split a large app into files
+
+A component that calls `app.href` imports the app, and the app imports its pages. If a page also imports its view, the files form a circle, and which one loads first decides whether it works. Break the circle at the view:
+
+- Define the pages and the app in `app.ts`, each page with a `Page.lazy` view.
+- Put the links in `links.ts`, as functions that return `string`. Views and components import them from there.
+- Keep the services that pages name in `provides` in files of their own, without components or links.
+
+```ts
+// links.ts
+import { app, trail } from "./app"
+
+export const trailHref = (name: string): string => app.href(trail, { name })
+```
+
 ### Link to filters on the current page
 
 Use `page.hrefSelf` inside a page's own initializer. It avoids the circular inference that `page.href(home, ...)` can cause inside the declaration of `home`.
@@ -173,6 +188,12 @@ export const home = Page.define({
 ```
 
 `hrefSelf` keeps the active path and fields declared only by other levels of the branch. It replaces this level's search. Spread `page.search` to keep its other fields. Supply every required key. Undeclared query parameters and fragments are dropped.
+
+`hrefSelf` cannot change the path. When a page links to another page of its own kind, such as one trail to the next, put `app.href` in a helper with an explicit return type. The type ends the circular inference:
+
+```ts
+const trailHref = (name: string): string => app.href(trail, { name })
+```
 
 | Search field                        | URL without that parameter                | Link input                         |
 | ----------------------------------- | ----------------------------------------- | ---------------------------------- |
@@ -687,6 +708,8 @@ const Remove = Page.component(
 ```
 
 Keep the initializer pure and deterministic. Server rendering and hydration initialize separately. Use `Page.ref` for resources that need a browser element and cleanup.
+
+If the browser's first drawing differs from the server's, the browser corrects the server's elements in place: a changed text or attribute keeps its element. An element of another kind is made anew, and one more or one less can also make its later siblings be made anew. No warning says so. Draw what only the browser knows, such as a panel the reader left open, as a changed attribute.
 
 ### Own an imperative object for one element
 
