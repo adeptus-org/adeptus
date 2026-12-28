@@ -1,6 +1,6 @@
 import { Option, Result } from "effect"
 import { escapeAttribute, escapeText, voidTags } from "../Html"
-import { noSlots, rootAttributes, slotAttributes, type Slots } from "../Markers"
+import { FOLDED, noSlots, rootAttributes, slotAttributes, type Slots } from "../Markers"
 import type { RenderedView, ServerViewTarget } from "../view/ViewRenderer"
 import type { Described, Description } from "./Description"
 import { InvalidTemplate } from "./errors"
@@ -15,9 +15,10 @@ const write = (root: Description, slots: Slots) => {
   }
   const visit = (node: Description): string => {
     if (node._tag === "Text") return escapeText(node.text)
+    const folded = node.attributes.hidden === "until-found" ? ` ${FOLDED}` : ""
     const open = `<${node.tag}${Object.entries(node.attributes)
       .map(([name, value]) => ` ${name}="${escapeAttribute(value)}"`)
-      .join("")}>`
+      .join("")}${folded}>`
     if (voidTags.has(node.tag)) return open
     for (const [slot, html] of remaining) {
       if (Object.hasOwn(node.attributes, slotAttributes[slot])) {

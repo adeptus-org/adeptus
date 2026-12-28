@@ -69,7 +69,7 @@ export const routes = HttpApiBuilder.layer(api).pipe(Layer.provide(handlers), La
 
 ### Read services inside the handler
 
-`appLayer` builds the shared report service once per entry. Read it with `yield* Reports` **inside** the function passed to `group.handle`. That function also sees services built for each request by `services` (or `requestLayer` in a manual entry). Reading it in the group builder or `Layer.unwrap` would require the service when registering the routes. For a dependency genuinely needed at registration, supply it to that Layer with `Layer.provide`. Never capture a viewer's identity at registration.
+`appLayer` builds the shared report service once per entry. Read it with `yield* Reports` **inside** the function passed to `group.handle`. That function also sees services built for each request by `services` (or `requestLayer` in a manual entry). Reading it in the group builder or `Layer.unwrap` would require the service when registering the routes. For a dependency genuinely needed at registration, supply it to that Layer with `Layer.provide`. A library that builds its handlers from a service needs this: `handlers.pipe(Layer.provide(appLayer))` gives them the very services the app has, built once, as long as it is the same `appLayer` value. Never capture a viewer's identity at registration.
 
 On automatic reconnect, [EventSource sends Last-Event-ID](https://html.spec.whatwg.org/multipage/server-sent-events.html#the-last-event-id-header). The server resumes after that ID. Unknown IDs replay this small public log. Use a durable cursor and a snapshot for a gap in a retained log. A new EventSource starts fresh.
 
