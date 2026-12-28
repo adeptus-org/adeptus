@@ -53,8 +53,7 @@ const productQ = Query.define("once/core/product", {
       return { slug, name: `Product ${slug}`, n: calls[side].length }
     }),
 })
-// Answers at once, a new value each read: two levels that read it one after the other
-// get two answers.
+// Answers at once, a new value each read: two reads of it would give two answers.
 let syncReads = 0
 const syncQ = Query.define("once/core/sync", {
   args: { slug: Schema.String },
@@ -255,16 +254,16 @@ describe("the server ships what it drew a no-store screen with", () => {
     ),
   )
 
-  it.live("a key two levels read with different answers is left out", () =>
+  it.live("a layout and its page share a read that answers at once too, and the browser loads nothing", () =>
     run(
       Effect.gen(function* () {
         const { html, payload } = yield* render("/x/a")
-        expect(calls.server).toEqual(["sync:a", "sync:a"])
+        expect(calls.server).toEqual(["sync:a"])
         expect(html).toContain("<h1")
-        expect(payload.initialData ?? []).toEqual([])
+        expect(payload.initialData).toHaveLength(1)
         const { router } = yield* client("/x/a", hydrateOf(payload))
         yield* router.firstScreen
-        expect(calls.client.length).toBeGreaterThan(0)
+        expect(calls.client).toEqual([])
         expect(router.snapshot().screen._tag).toBe("Ready")
       }),
     ),
