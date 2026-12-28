@@ -18,6 +18,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-28
+
 ### Fixed
 
 - A server-rendered page whose answer has expired as its script starts stays on screen, with its title and what was typed, while the query is read again. The view then starts from the new answer over the server's elements. This happens with `whenStale: "wait"`, on every load when it also has `staleTime: 0`, and with a `max-age` that passed with no `stale-while-revalidate`. Before, the router took the page away, showed the loading screen and drew the page again. A route's `loading` screen no longer replaces such a page.
@@ -403,7 +405,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 0.1.0 was published from the same integration a few hours earlier. Its differences from 0.1.1 were not recorded.
 
-[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.8.4...HEAD
+[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.8.5...HEAD
+[0.8.5]: https://github.com/adeptus-org/adeptus/compare/v0.8.4...v0.8.5
 [0.8.4]: https://github.com/adeptus-org/adeptus/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/adeptus-org/adeptus/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/adeptus-org/adeptus/compare/v0.8.1...v0.8.2
