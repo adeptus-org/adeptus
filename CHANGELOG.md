@@ -18,6 +18,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-28
+
 ### Changed
 
 - `adeptus-dom/no-imperative-dom` allows the listeners that `on` cannot replace when their options carry a `signal`: those on the window, the document or `visualViewport`, those with `capture: true`, and passive `wheel`, `touchstart` and `touchmove` ones. Without a `signal`, its message asks for it.
@@ -397,7 +399,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 0.1.0 was published from the same integration a few hours earlier. Its differences from 0.1.1 were not recorded.
 
-[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.8.3...HEAD
+[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.8.4...HEAD
+[0.8.4]: https://github.com/adeptus-org/adeptus/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/adeptus-org/adeptus/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/adeptus-org/adeptus/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/adeptus-org/adeptus/compare/v0.8.0...v0.8.1
