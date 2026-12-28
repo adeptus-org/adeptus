@@ -66,15 +66,16 @@ it.effect.each([
 )
 
 it.effect.each(["max-age=0, must-revalidate", "no-store"])(
-  "honors each reader's policy when equal scalars are shipped once (%s)",
+  "ships one answer to a layout and its page under the policy of its response (%s)",
   (policy) =>
     Effect.gen(function* () {
-      const headers = ["max-age=60, must-revalidate", policy]
+      let calls = 0
       const q = Query.define("document/shared", {
         success: Schema.Number,
         fetch: (_, { respond }) =>
           Effect.sync(() => {
-            respond(new Headers({ "cache-control": headers.shift() ?? policy }))
+            calls++
+            respond(new Headers({ "cache-control": policy }))
             return 42
           }),
       })
@@ -89,7 +90,7 @@ it.effect.each(["max-age=0, must-revalidate", "no-store"])(
       })
       const response = yield* served(ServerRouter.handler(app, {}), shell)(request()).pipe(Effect.provide(headless))
       const { entries, initialData } = decode(payloadText(yield* Effect.promise(() => response.text())))
-      expect(headers).toHaveLength(0)
+      expect(calls).toBe(1)
       if (policy === "no-store") {
         expect(entries).toEqual([])
         expect(initialData).toHaveLength(1)
