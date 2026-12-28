@@ -65,15 +65,9 @@ export const ownDocumentHead = (document: Document, render?: string) => {
 
     let index = 0
     const tag = (name: "meta" | "link" | "script", attrs: HeadTag, text?: string) => {
-      let node = tags[index]
-      if (node?.localName !== name) {
-        const created = document.createElement(name)
-        created.setAttribute("data-router-head", render ?? "")
-        group.claimed.add(created)
-        if (node === undefined) document.head.append(created)
-        else node.replaceWith(created)
-        tags[index] = node = created
-      }
+      const there = tags[index]
+      const kept = there?.localName === name
+      const node = kept ? there : document.createElement(name)
       const wanted = new Map(
         Object.entries(attrs)
           .filter(([key]) => isSafeAttrName(key) && key.toLowerCase() !== "data-router-head")
@@ -86,6 +80,14 @@ export const ownDocumentHead = (document: Document, render?: string) => {
         if (node.getAttribute(key) !== value) node.setAttribute(key, value)
       }
       if (text !== undefined && node.textContent !== text) node.textContent = text
+      // The browser acts on a tag as it enters the page: a preload with no `href` yet is an error.
+      if (!kept) {
+        node.setAttribute("data-router-head", render ?? "")
+        group.claimed.add(node)
+        if (there === undefined) document.head.append(node)
+        else there.replaceWith(node)
+        tags[index] = node
+      }
       index++
     }
     for (const meta of head.meta ?? []) tag("meta", meta)

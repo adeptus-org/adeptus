@@ -145,13 +145,38 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       onTrue: () => Effect.asSome(newRefresh([], branch.revalidateInputs)),
       onFalse: () => Effect.succeedNone,
     })
-    // A redirect declares all its levels up front. Start each explicit query
-    // once, with this navigation's lifetime. Free loaders still run independently.
-    const destinations = yield* Option.match(afterAction, {
+    /** Whether these levels, outermost first, read with the same services: no level below the
+     * first gives its own. A query may answer otherwise with others, or say otherwise how
+     * long its answer lasts. */
+    const sameServices = (group: ReadonlyArray<Found>) => {
+      const levels = [...layouts, found]
+      const reads = (level: Found) => group.includes(level)
+      const below = levels.slice(levels.findIndex(reads) + 1, levels.findLastIndex(reads) + 1)
+      return below.every((level) => Option.isNone(level.route.provides))
+    }
+    // A redirect declares all its levels up front, and so does a document. Start each
+    // explicit query once, with this navigation's lifetime. Free loaders still run independently.
+    const sharing = Option.match(afterAction, {
+      // The document ships one answer per key. Its cache may keep none, and then only a
+      // read still running is joined: a second level would get an answer of its own.
+      onNone: () =>
+        Bool.match(first && !delivers, {
+          onTrue: () =>
+            Option.some({
+              shares: (group: ReadonlyArray<Found>) => group.length > 1 && sameServices(group),
+              force: false,
+              start: (job: ReturnType<typeof read>) => job,
+            }),
+          onFalse: () => Option.none(),
+        }),
+      onSome: (refresh) => Option.some({ shares: () => true, force: true, start: refresh.read }),
+    })
+    const destinations = yield* Option.match(sharing, {
       onNone: () => Effect.succeed([]),
-      onSome: (refresh) => {
+      onSome: ({ shares, force, start }) => {
         const levels = [...layouts, found].filter((level) => Option.isSome(queryAt(level)))
-        return Effect.forEach(Object.values(Arr.groupBy(levels, (level) => dataKeyOf(level, url))), (group) =>
+        const groups = Object.values(Arr.groupBy(levels, (level) => dataKeyOf(level, url)))
+        return Effect.forEach(groups.filter(shares), (group) =>
           Effect.gen(function* () {
             const owner = Arr.lastNonEmpty(group)
             const key = dataKeyOf(owner, url)
@@ -171,9 +196,9 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
             )
             const job = Effect.andThen(
               Effect.catchCause(claims, asLoadError(owner.route.id)),
-              read(owner, url, owner === found ? branch.formData : Option.none(), true),
+              read(owner, url, owner === found ? branch.formData : Option.none(), force),
             )
-            const fiber = yield* Effect.forkChild(refresh.read(job))
+            const fiber = yield* Effect.forkChild(start(job))
             return { group, key, fiber }
           }),
         )
@@ -286,7 +311,14 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
                   ) {
                     revalidations.add(key)
                   }
-                  return startResources(at, url, answer.data, early, destination)
+                  // A document registers each resource it starts, to ship its answer: it takes none from here.
+                  return startResources(
+                    at,
+                    url,
+                    answer.data,
+                    early,
+                    Option.isSome(afterAction) ? destination : undefined,
+                  )
                 }),
               ),
           }),
