@@ -2,7 +2,7 @@
 
 Use a page resource for a value that settles once during navigation. Use a live feed for a sequence of updates after the page is usable. Here a button subscribes to an existing public report. The server and the first browser render both show "Ready". On `/report` a click opens the connection. On `/live-report` the browser starts reading as soon as the page mounts.
 
-Use [HttpApiSchema.StreamSse](https://effect.website/docs/v4/api/effect/http-api/HttpApiSchema#streamsse) from Effect for the response. Choose `data` for typed values or `events` when you need names and IDs. Here Effect encodes each event and a browser EventSource handles reconnection. An Effect HttpApi client can decode the same contract directly. Effect 4.2.1 marks this API unstable.
+Use [HttpApiSchema.StreamSse](https://effect.website/docs/v4/api/effect/http-api/HttpApiSchema#streamsse) from Effect for the response. Choose `data` for typed values or `events` when you need names and IDs. Here Effect encodes each event and a browser EventSource handles reconnection. An Effect HttpApi client can decode the same contract directly. Effect 4.2.2 marks this API unstable.
 
 ## Separate starting work from reading events
 

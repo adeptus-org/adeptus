@@ -258,9 +258,9 @@ function manifest(name, template, sources) {
   }
   if (serverCode(template)) scripts.typecheck = "adeptus sync && tsc --noEmit"
   // Vitest is the one Vite+ runs: @effect/vitest registers its tests with that copy.
-  const dependencies = { "@adeptus/core": range.core, effect: "4.2.1" }
+  const dependencies = { "@adeptus/core": range.core, effect: "4.2.2" }
   const devDependencies = {
-    "@effect/vitest": "4.2.1",
+    "@effect/vitest": "4.2.2",
     "@types/node": "^24.12.0",
     typescript: "7.0.2",
     vite: "npm:@voidzero-dev/vite-plus-core@8.4.0",

@@ -82,9 +82,9 @@
   },
   "devDependencies": {
     "@adeptus/core": "0.8.5",
-    "@effect/vitest": "4.2.1",
+    "@effect/vitest": "4.2.2",
     "@types/node": "^26.6.12",
-    "effect": "4.2.1",
+    "effect": "4.2.2",
     "happy-dom": "^21.0.4",
     "playwright": "^1.66.1",
     "tsrs": "7.1.0-beta.tsrs7",
