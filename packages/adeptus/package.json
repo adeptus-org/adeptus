@@ -129,7 +129,7 @@
     "@types/node": "^26.6.12",
     "effect": "4.2.1",
     "happy-dom": "^21.0.4",
-    "mutant-cafe": "^0.3.0",
+    "mutant-cafe": "^0.3.1",
     "tsrs": "7.1.0-beta.tsrs7",
     "typescript": "~7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
