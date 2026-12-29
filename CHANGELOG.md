@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Fixed
+
+- A streamed answer of an HTTP route, such as an SSE feed, ends when the request's signal aborts even if the host kept only the response body. Before, a garbage collection while it streamed could lose the abort, and the feed and its request services stayed open. `@adeptus/core/node` was not affected: it cancels the body when the client leaves.
+
 ### Changed
 
 - Effect is 4.2.2 in the starters, the examples and the packages' own development. The packages still accept any `~4.2.0`. The `app` starter's client grows by 835 gzipped bytes with it.

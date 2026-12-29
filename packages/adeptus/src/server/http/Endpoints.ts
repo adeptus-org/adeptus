@@ -18,6 +18,9 @@ export class HttpEndpoints extends Context.Service<HttpEndpoints, (request: Requ
   "adeptus/HttpEndpoints",
 ) {}
 
+/** The request as the host gave it, before the server's own signal joins it. */
+class Incoming extends Context.Service<Incoming, Request>()("adeptus/IncomingRequest") {}
+
 /** Compile routes once in the server scope. Effect HTTP transfers its request
  * scope to streamed response bodies, including on cancellation. */
 export const endpoints = <R, A>(
@@ -37,10 +40,19 @@ export const endpoints = <R, A>(
         Effect.sync(() => new AbortController()),
         (controller) => Effect.sync(() => controller.abort()),
       )
-      type Needs = A | ResponseHeaders | Scope.Scope | HttpServerRequest.HttpServerRequest
-      const handle = HttpEffect.toWebHandlerWith<A, Needs, ResponseHeaders>(app)(
+      // A signal follows the ones it was made from only while its request is reachable, and
+      // a host that reads a streamed body need not keep the request: the server does.
+      const open = new Set<readonly [incoming: Request, request: Request]>()
+      type Given = ResponseHeaders | Incoming
+      type Needs = A | Given | Scope.Scope | HttpServerRequest.HttpServerRequest
+      const handle = HttpEffect.toWebHandlerWith<A, Needs, Given>(app)(
         Effect.gen(function* () {
           const request = Option.getOrThrow(yield* CurrentRequest)
+          const held = [yield* Incoming, request] as const
+          yield* Effect.acquireRelease(
+            Effect.sync(() => open.add(held)),
+            () => Effect.sync(() => open.delete(held)),
+          )
           const local = yield* requestContext(request, yield* Effect.scope, memo, cache, services)
           const context = Context.merge(yield* Effect.context<Needs>(), local)
           // Built services and the application supply exactly what the request layer excludes from R.
@@ -51,6 +63,7 @@ export const endpoints = <R, A>(
         const request = new Request(incoming, { signal: AbortSignal.any([incoming.signal, shutdown.signal]) })
         const headers = yield* collectHeaders
         const context = Context.make(ResponseHeaders, headers.service).pipe(
+          Context.add(Incoming, incoming),
           Context.add(CurrentRequest, Option.some(request)),
         )
         const response = yield* Effect.promise(() => handle(request, context))
