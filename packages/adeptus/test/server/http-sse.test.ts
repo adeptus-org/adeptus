@@ -1,9 +1,15 @@
 import { Context, Effect, Layer, Schema, Stream } from "effect"
 import { HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
+import { setFlagsFromString } from "node:v8"
+import { runInNewContext } from "node:vm"
 import { expect, it, vi } from "vitest"
 import { createServerEntry } from "../../src/server"
 import { App, Page } from "../../src/web"
+
+setFlagsFromString("--expose-gc")
+// The flag above adds `gc` to every context created after it.
+const collect: () => void = runInNewContext("gc")
 
 const app = App.define({ pages: [Page.define({ path: "/", view: (_, ui) => ui.el("main", {}) })] })
 const feed = HttpApiEndpoint.get("feed", "/api/feed", {
@@ -74,6 +80,11 @@ for (const end of ["cancel", "abort", "dispose"] as const) {
       expect(body).toContain('data: {"text":"Ada41"}')
       expect(release).not.toHaveBeenCalled()
       expect(stop).not.toHaveBeenCalled()
+      // The host holds only the body now: what ends it must outlive a collection.
+      for (let pass = 0; pass < 3; pass++) {
+        collect()
+        await new Promise((done) => setTimeout(done, 1))
+      }
       if (end === "cancel") await reader.cancel()
       if (end === "abort") controller.abort()
       if (end === "dispose") await entry.dispose()
