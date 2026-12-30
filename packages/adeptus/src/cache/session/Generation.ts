@@ -108,6 +108,11 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
   return {
     claim: contracts.bind,
     isCurrent,
+    replaced: (key, version) => {
+      const entry = peekEntry(key)
+      const latest = entry.onceVersion ?? Option.getOrUndefined(entry.held)?.version
+      return latest !== undefined && latest !== version
+    },
     // A storage that cannot say leaves memory's word: refused, the answer would be read
     // again at every refresh for as long as the storage fails.
     confirm: (key, expected) =>
