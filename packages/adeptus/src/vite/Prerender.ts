@@ -96,17 +96,6 @@ export async function prerender(
       const html = await response.text()
       const policy = directivesOf(response.headers.get("cache-control") ?? "")
       if (
-        policy.has("private") ||
-        policy.has("no-store") ||
-        /(?:^|,)\s*(?:cookie|authorization|\*)\s*(?:,|$)/i.test(response.headers.get("vary") ?? "")
-      ) {
-        throw new Error(
-          "Cannot publish a private response at " +
-            pathname +
-            ". Static pages require public reads and a public cache policy in custom server entries.",
-        )
-      }
-      if (
         response.status !== (missing ? 404 : 200) ||
         response.headers.has("set-cookie") ||
         response.headers.get("content-security-policy")?.includes("nonce-")
@@ -116,7 +105,18 @@ export async function prerender(
             pathname +
             " (HTTP " +
             response.status +
-            "). Check redirects, request-specific cookies and nonces.",
+            "). Check errors logged above, redirects, request-specific cookies and nonces.",
+        )
+      }
+      if (
+        policy.has("private") ||
+        policy.has("no-store") ||
+        /(?:^|,)\s*(?:cookie|authorization|\*)\s*(?:,|$)/i.test(response.headers.get("vary") ?? "")
+      ) {
+        throw new Error(
+          "Cannot publish a private response at " +
+            pathname +
+            ". Static pages require public reads and a public cache policy in custom server entries.",
         )
       }
       const document = documentFor(pathname, html, hydrate, missing)

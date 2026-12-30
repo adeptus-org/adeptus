@@ -55,3 +55,15 @@ it("writes them beside the prerendered pages and keeps the app's own robots.txt"
   await prerender(own, entry, ["/"], false, Option.some("https://site.test"))
   expect(readFileSync(join(own, "robots.txt"), "utf8")).toBe("User-agent: *\nDisallow: /\n")
 })
+
+it("stops at a page that answered an error, and says its status", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "adeptus-prerender-")))
+  roots.push(root)
+  writeFileSync(join(root, "index.html"), "<html></html>")
+  const entry = join(root, "entry.server.mjs")
+  writeFileSync(
+    entry,
+    `export const render = () => new Response("", { status: 500, headers: { "cache-control": "private, no-store" } })`,
+  )
+  await expect(prerender(root, entry, ["/"], false, Option.none())).rejects.toThrow("Cannot publish / (HTTP 500)")
+})
