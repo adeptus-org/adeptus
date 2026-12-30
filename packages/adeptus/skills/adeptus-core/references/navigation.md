@@ -63,7 +63,7 @@ A declared failure answers a server-rendered document, a query endpoint and an a
 
 ## Follow a navigation in a component
 
-`RouterStatus` from `@adeptus/core/web` exposes `status.link(href)` (`Idle`, `Loading` or `Failed`), `status.page`, and `status.navigation` (`Idle`, or `Pending` with `href` and `phase`) for a page-wide progress bar.
+`RouterStatus` from `@adeptus/core/web` exposes `status.link(href)` (`Idle`, `Loading` or `Failed`), `status.page`, and `status.navigation` (`Idle`, or `Pending` with `href` and `phase`) for a page-wide progress bar. `status.failure` is `Idle`, or `Failed` with `href` and `error` after a navigation that failed at its origin, until the next one begins. It also covers a navigation from code, which marks no link.
 
 `status.refresh` is about data already on screen: `Idle`, or `Failed` with `failures` (each `key` and `error`) when a page or layout could not load again behind what it shows. See [Recover from a failed refresh](../../adeptus-fullstack/references/live-events.md#recover-from-a-failed-refresh).
 

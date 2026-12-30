@@ -221,6 +221,88 @@ it.live("RouterStatus.navigation shows a page-wide progress for any navigation u
   }),
 )
 
+it.live(
+  "RouterStatus.failure tells of a navigation from code that failed where it started, until the next begins",
+  () =>
+    Effect.gen(function* () {
+      const root = document.createElement("div")
+      document.body.replaceChildren(root)
+
+      const gate = yield* Deferred.make<string>()
+      const layout = Route.define({ id: "layout", load: () => Effect.succeed(null) })
+      const home = Route.define({ id: "home", load: () => Effect.succeed("Home") })
+      const slow = Route.define({ id: "slow", commit: "when-ready", load: () => Deferred.await(gate) })
+      const down = Route.define({ id: "down", commit: "when-ready", load: () => Effect.fail("offline") })
+      const moved = Route.define({
+        id: "moved",
+        commit: "when-ready",
+        onLoadError: "destination",
+        load: () => Effect.fail("closed"),
+      })
+
+      const Notice = Page.component(
+        { uses: { nav: Navigator, status: RouterStatus }, follows: ({ status }) => ({ failure: status.failure }) },
+        (_props: {}, { nav }, { el }, { failure }) =>
+          el(
+            "button",
+            { type: "button", on: { click: () => nav.go("/down") } },
+            failure._tag === "Failed" ? `${failure.href}: ${failure.error.message}` : "Idle",
+          ),
+      )
+      const app = WebRouter.define({
+        router: routerOf([
+          {
+            path: "/",
+            layout,
+            index: home,
+            children: [
+              { path: "slow", route: slow },
+              { path: "down", route: down },
+              { path: "moved", route: moved },
+            ],
+          },
+        ]),
+        pages: {
+          layout: {
+            views: {
+              ready: Page.template(layout, (_p, ui) =>
+                ui.el("div", {}, Notice(ui, {}), ui.el("main", { "data-router-outlet": "" })),
+              ),
+            },
+          },
+          home: { views: { ready: Page.template(home, (p, { el }) => el("p", {}, p.data)) } },
+          slow: { views: { ready: Page.template(slow, (p, { el }) => el("p", {}, p.data)) } },
+          down: { views: { ready: Page.template(down, (_p, { el }) => el("p", {}, "Down")) } },
+          moved: { views: { ready: Page.template(moved, (_p, { el }) => el("p", {}, "Moved")) } },
+        },
+      })
+      const mounted = yield* Effect.acquireRelease(
+        built(WebRouter.layer(app, { root }).pipe(Layer.provide(platformAt("https://app.test/")))),
+        (made) => made.close,
+      )
+      const router = routerIn(mounted.context, app.router)
+      yield* router.firstScreen
+      const notice = () => root.querySelector("button")
+      expect(notice()?.textContent).toBe("Idle")
+
+      notice()?.click()
+      yield* eventually(() => notice()?.textContent === "/down: offline")
+      expect((yield* router.state).screen.href).toBe("/")
+
+      // The next navigation clears it as it begins, before its page is ready.
+      const next = yield* Effect.forkChild(router.navigate("/slow"))
+      yield* eventually(() => notice()?.textContent === "Idle")
+      expect((yield* router.state).screen.href).toBe("/")
+      yield* Deferred.succeed(gate, "Loaded")
+      yield* Fiber.join(next)
+
+      // A failure shown at its destination is that screen's to tell.
+      yield* router.navigate("/moved")
+      expect((yield* router.state).screen._tag).toBe("Failed")
+      expect(notice()?.textContent).toBe("Idle")
+    }),
+)
+
 // When router.submit resolves, every component that follows RouterStatus.action shows
 // its result: in the same frame as the router learns it.
 it.live("RouterStatus.action tracks form submission Pending and Succeeded declaratively", () =>

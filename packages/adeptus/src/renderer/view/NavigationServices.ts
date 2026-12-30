@@ -13,6 +13,7 @@ import {
   type IntentOf,
   type LinkStatus,
 } from "../../core/route/Route"
+import { OriginError } from "../../core/router/screen/State"
 import type { LinkStateOptions, PageInfo } from "./View"
 
 /** A form as `FormAction.define` declares it, apart from any page: its contract, and the
@@ -91,6 +92,20 @@ export const NavigationStatus = /*#__PURE__*/ Schema.Union([
 export type NavigationStatus = typeof NavigationStatus.Type
 
 /**
+ * Whether the last navigation failed where it started, the screen left as it was: nothing
+ * to say (`Idle`), or `Failed` with the `href` that did not open and the `error` of its
+ * load, or of its views.
+ *
+ * @since 0.9.0
+ * @category Navigation
+ */
+export const NavigationFailure = /*#__PURE__*/ Schema.Union([
+  /*#__PURE__*/ Schema.TaggedStruct("Idle", {}),
+  /*#__PURE__*/ Schema.TaggedStruct("Failed", { href: Schema.String, error: OriginError }),
+]).pipe(/*#__PURE__*/ Schema.toTaggedUnion("_tag"))
+export type NavigationFailure = typeof NavigationFailure.Type
+
+/**
  * Whether the data on screen could be loaded again behind it: nothing to say (`Idle`),
  * or `Failed` with each query whose last refresh failed and is still drawn with what it
  * had. `key` is the query's (`Thread.keyOf(args)`), `error` what its load failed with.
@@ -151,6 +166,18 @@ export interface RouterStatusShape {
    */
   readonly navigation: SubscriptionRef.SubscriptionRef<NavigationStatus>
   /**
+   * The last navigation that failed where it started, whatever started it: `Failed` until
+   * the next one begins. The link pressed says so by itself (`data-navigation="failed"`);
+   * this also tells of a navigation from code, or of a link no longer on screen. A failure
+   * shown at its destination (`screens.error`) is not here.
+   *
+   * ```ts
+   * const Failure = Page.component({ uses: { status: RouterStatus }, follows: ({ status }) => ({ failure: status.failure }) },
+   *   (_props: {}, _services, ui, { failure }) => ui.el("p", { hidden: failure._tag === "Idle" }, "That page could not be opened."))
+   * ```
+   */
+  readonly failure: SubscriptionRef.SubscriptionRef<NavigationFailure>
+  /**
    * What the page or its layouts still show although loading it again failed (after an
    * `invalidate`, a save, or stale data checked behind a navigation). The router keeps the
    * screen and does not retry: the app invalidates again when it chooses, which clears the
@@ -171,6 +198,7 @@ const emptyPage: PageInfo = { href: "/", routeId: null, params: {} }
 export const idleNavigation: NavigationStatus = NavigationStatus.cases.Idle.make({})
 // Plain, so an app that never names the schema does not ship it.
 export const idleRefresh: RefreshStatus = { _tag: "Idle" }
+export const noFailure: NavigationFailure = { _tag: "Idle" }
 
 /** What became of a form the request posted: the route and intent it was sent to, and
  * its status, as the screen drawn in answer to it shows. */
@@ -202,6 +230,7 @@ export const staticRouterStatus = /*#__PURE__*/ Effect.fnUntraced(function* (
   const linkRef = yield* SubscriptionRef.make<LinkStatus>(idleLink)
   const pageRef = yield* SubscriptionRef.make<PageInfo>(page)
   const navigationRef = yield* SubscriptionRef.make<NavigationStatus>(idleNavigation)
+  const failureRef = yield* SubscriptionRef.make<NavigationFailure>(noFailure)
   const refreshRef = yield* SubscriptionRef.make<RefreshStatus>(idleRefresh)
   const statusOf = (route: AnyRoute, intent: string): ActionStatus<unknown, unknown> =>
     Option.match(
@@ -231,12 +260,13 @@ export const staticRouterStatus = /*#__PURE__*/ Effect.fnUntraced(function* (
     link: () => linkRef,
     page: pageRef,
     navigation: navigationRef,
+    failure: failureRef,
     refresh: refreshRef,
   }
 })
 
 /** The router's status as a service of the views: each action's and form's latest run,
- * each link's status, the page shown, the navigation under way and the refresh of what
+ * each link's status, the page shown, the navigation under way, the last that failed and the refresh of what
  * is on screen, as `SubscriptionRef`s a component follows. `WebRouter` and `ServerRouter` provide it to
  * every view; `RouterStatus.none` and `RouterStatus.forPage` are static ones.
  *

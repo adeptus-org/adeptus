@@ -40,10 +40,17 @@ const Progress = Page.component(
     }),
 )
 
+// What says that a navigation from code failed: the page on screen stays, and no link says so.
+const Failure = Page.component(
+  { uses: { status: RouterStatus }, follows: ({ status }) => ({ failure: status.failure }) },
+  (_, __, ui, { failure }) =>
+    ui.el("p", { class: "failure", hidden: failure._tag === "Idle" }, "That page could not be opened. Try again."),
+)
+
 const shell = App.layout({
   path: "/",
   pages: [home, trail],
-  view: (_, ui) => ui.el("div", {}, Progress(ui, {}), ui.outlet()),
+  view: (_, ui) => ui.el("div", {}, Progress(ui, {}), Failure(ui, {}), ui.outlet()),
 })
 
 export const app = App.define({ pages: [shell] })

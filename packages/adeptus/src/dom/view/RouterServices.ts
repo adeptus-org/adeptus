@@ -8,8 +8,8 @@ import { layoutsOf } from "../../core/router/screen/State"
 import type { RouterState, ScreenData } from "../../core/router/screen/State"
 import { Followers } from "../../renderer/view/Followers"
 import type { Told } from "../../renderer/view/Followers"
-import { idleNavigation, idleRefresh, Navigator, RouterStatus } from "../../renderer/view/NavigationServices"
-import type { NavigationStatus, RefreshStatus } from "../../renderer/view/NavigationServices"
+import { idleNavigation, idleRefresh, Navigator, noFailure, RouterStatus } from "../../renderer/view/NavigationServices"
+import type { NavigationFailure, NavigationStatus, RefreshStatus } from "../../renderer/view/NavigationServices"
 import type { LinkStateOptions, PageInfo } from "../../renderer/view/View"
 import { pageInfoOf } from "../../renderer/view/View"
 import { linkStatus } from "./ViewStatus"
@@ -47,6 +47,10 @@ const navigationOf = (state: Pick<RouterState<AnyRoute>, "origin" | "pending">):
   if (state.pending !== null) return { _tag: "Pending", href: state.pending.href, phase: "loading" }
   return idleNavigation
 }
+
+/** The last navigation that failed at its origin, until the next one. */
+const failureOf = ({ linkFailure }: Pick<RouterState<AnyRoute>, "linkFailure">): NavigationFailure =>
+  linkFailure === null ? noFailure : { _tag: "Failed", href: linkFailure.href, error: linkFailure.error }
 
 /** The refreshes that failed behind a screen: each key once, whichever parts show it. */
 const refreshOf = (screen: ScreenData): RefreshStatus => {
@@ -94,6 +98,7 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
   const pageRef = ownRef(Effect.runSync(SubscriptionRef.make<PageInfo>(pageInfoOf(initial.screen))))
   let lastPage = pageInfoOf(initial.screen)
   const navigationRef = ownRef(Effect.runSync(SubscriptionRef.make(navigationOf(initial))))
+  const failureRef = ownRef(Effect.runSync(SubscriptionRef.make(failureOf(initial))))
   const refreshRef = ownRef(Effect.runSync(SubscriptionRef.make(refreshOf(initial.screen))))
 
   const actions = actionRefs(router.tree, router.snapshot, base, {
@@ -188,6 +193,7 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
   const status = {
     page: pageRef,
     navigation: navigationRef,
+    failure: failureRef,
     refresh: refreshRef,
     action: actions.observe,
     form: actions.observeForm,
@@ -224,6 +230,8 @@ export function makeRouterServices<Rt extends AnyRoute>(router: ObservedRouter<R
     }
     const navigation = navigationOf(state)
     if (!Equal.equals(SubscriptionRef.getUnsafe(navigationRef), navigation)) setRef(navigationRef, navigation)
+    const failure = failureOf(state)
+    if (!Equal.equals(SubscriptionRef.getUnsafe(failureRef), failure)) setRef(failureRef, failure)
     const refreshed = refreshOf(state.screen)
     if (!Equal.equals(SubscriptionRef.getUnsafe(refreshRef), refreshed)) setRef(refreshRef, refreshed)
     actions.sync(state)

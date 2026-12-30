@@ -170,11 +170,27 @@ a[data-navigation="failed"]::after {
     animation: none;
   }
 }
+
+/* What says that a navigation failed, unless the link that started it already does. */
+.failure {
+  position: fixed;
+  z-index: 100;
+  inset: auto 0 env(safe-area-inset-bottom);
+  margin: 0;
+  padding: 0.75rem 1rem;
+  color: #fff;
+  background: #a12a1b;
+  text-align: center;
+  pointer-events: none;
+}
+body:has(a[data-navigation="failed"]) .failure {
+  display: none;
+}
 ```
 
 Safari on iPhone skips `:active` on a quick tap and shows its own tap highlight instead. Keep that highlight: do not set `-webkit-tap-highlight-color: transparent`.
 
-`Navigator`, Back and Forward mark no link. Draw `Progress` once in the root layout. For page motion, give `Page.define` its `transitions`:
+`Navigator`, Back and Forward mark no link. Draw `Progress` and `Failure` once in the root layout. For page motion, give `Page.define` its `transitions`:
 
 ```ts
 import { Match } from "effect"
@@ -189,6 +205,11 @@ const Progress = Page.component(
       ...Match.valueTags(navigation, { Idle: () => ({ hidden: true }), Pending: () => ({}) }),
     }),
 )
+const Failure = Page.component(
+  { uses: { status: RouterStatus }, follows: ({ status }) => ({ failure: status.failure }) },
+  (_, __, ui, { failure }) =>
+    ui.el("p", { class: "failure", hidden: failure._tag === "Idle" }, "That page could not be opened. Try again."),
+)
 const home = Page.define({
   path: "/",
   transitions: { enter: Motion.fadeIn({ duration: 160 }) },
@@ -197,7 +218,7 @@ const home = Page.define({
 const shell = App.layout({
   path: "/",
   pages: [home],
-  view: (_, ui) => ui.el("div", {}, Progress(ui, {}), ui.outlet()),
+  view: (_, ui) => ui.el("div", {}, Progress(ui, {}), Failure(ui, {}), ui.outlet()),
 })
 export const app = App.define({ pages: [shell] })
 ```
@@ -263,7 +284,7 @@ export class IssueDetail extends Query.Service<IssueDetail>()("app/IssueDetail",
 }) {}
 ```
 
-`RouterStatus` exposes the same information to components: `status.link(href)` is `Idle`, `Loading` or `Failed`, `status.form(contract)` follows a `FormAction.define` contract's latest run on the page shown (what a component drawn by that same page uses, as naming the page there would make its type refer to itself), and `status.page` is the current page, and `status.navigation` is `Idle` or `Pending` with `href` and `phase` (`loading` or `committing`), for a page-wide progress bar. `status.refresh` is `Idle`, or `Failed` with `failures` (each `key` and `error`) while the page or a layout still shows data that could not be loaded again behind it. The router does not retry: call the query's `invalidate` or `invalidateAll` again. From a live feed call `refresh` or `refreshAll` instead: they let a read under way reach the screen before reading once more, while `invalidate` rejects it, as a write needs. A resource says its failure in its own state instead. Warm a destination before it is followed with `data-router-prefetch="intent"` (or `"viewport"`) on a link, `prefetch: "intent"` in the `start`/`WebRouter.layer` options for every link, or `router.preload(href)` from code: it runs guards and fills the store without committing.
+`RouterStatus` exposes the same information to components: `status.link(href)` is `Idle`, `Loading` or `Failed`, `status.form(contract)` follows a `FormAction.define` contract's latest run on the page shown (what a component drawn by that same page uses, as naming the page there would make its type refer to itself), and `status.page` is the current page, and `status.navigation` is `Idle` or `Pending` with `href` and `phase` (`loading` or `committing`), for a page-wide progress bar. `status.failure` is `Idle`, or `Failed` with `href` and `error` after a navigation that failed at its origin, whatever started it, until the next one. `status.refresh` is `Idle`, or `Failed` with `failures` (each `key` and `error`) while the page or a layout still shows data that could not be loaded again behind it. The router does not retry: call the query's `invalidate` or `invalidateAll` again. From a live feed call `refresh` or `refreshAll` instead: they let a read under way reach the screen before reading once more, while `invalidate` rejects it, as a write needs. A resource says its failure in its own state instead. Warm a destination before it is followed with `data-router-prefetch="intent"` (or `"viewport"`) on a link, `prefetch: "intent"` in the `start`/`WebRouter.layer` options for every link, or `router.preload(href)` from code: it runs guards and fills the store without committing.
 
 Keep unsaved changes with `router.block(blocker)`, or the `block` of `Navigator` in a component or a `Page.ref`: while its scope lasts, the blocker is asked synchronously about each navigation (`Navigate` with `url`, `kind` and `document`, or `Unload` when the tab closes) and refuses the ones it returns true for. A refused `router.navigate` fails with `NavigationAborted` whose `reason` is `"blocked"`. Fragments, actions, redirects and the navigation after a saved action are never asked. See the README's "Keep unsaved changes".
 
