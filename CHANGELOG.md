@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Added
+
+- `TriggerMenu.Input` takes `as: "textarea"`, for suggestions in text of several lines. It draws an `input` as before without it. The example in `TriggerMenu`'s documentation now opens: it keeps `open` and the query in the component's state.
+
 ### Changed
 
 - `location.assign`, `location.replace`, `location.reload` and writing `location.href` load a document from the server, as they do without a router. The router took them before, so an app could not load a page from the server on purpose, as the security guide and the lint message advise after a sign-in. The same holds for `navigation.navigate(url)` and `navigation.reload()` called with no `info`, and for a `<meta http-equiv="refresh">`. To move within the app from code, use `nav.go(href)`, `tools.navigate(href)` or `router.navigate(href)`. Links, forms, `history.pushState`, Back and Forward are unchanged.
