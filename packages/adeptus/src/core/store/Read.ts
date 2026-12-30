@@ -3,6 +3,7 @@ import { Scope } from "effect"
 import type { DataKey } from "../Ids"
 import { cacheFailureOwner, fits, fitting } from "../cache/CacheKey"
 import { Lookup } from "../cache/Cache"
+import { previousOf } from "../cache/CacheLookup"
 import type { CacheSession, Landed, VersionedRead } from "../cache/Cache"
 import type { LoadSession } from "../loads/Loads"
 import { LoadAbandoned, Visit } from "../loads/Producers"
@@ -68,8 +69,10 @@ export const reader = (cache: CacheSession, loads: LoadSession, knows: (key: str
     options: ReadOptions,
   ): Effect.fn.Return<VersionedRead, unknown> {
     const failureOwner = Option.fromUndefinedOr(options[cacheFailureOwner])
-    // The cache holds no no-store answer, but knows the revision the last one made.
-    const isCurrent = ({ keep, version }: Landed) => keep || cache.isCurrent?.(name, version) === true
+    // The cache holds no no-store answer, but knows the revision the last one made. An
+    // answer that made none carries the revision its load began at, which another's may be.
+    const isCurrent = (landed: Landed) =>
+      landed.keep || (previousOf(landed) !== undefined && cache.isCurrent?.(name, landed.version) === true)
     const producer = yield* loads.acquire(
       name,
       Effect.void,

@@ -17,7 +17,7 @@ export const transition = ({ previous, token }: { readonly previous: VersionToke
   [replaced]: previous,
 })
 
-export const previousOf = (read: VersionedRead) =>
+export const previousOf = (read: object) =>
   Predicate.hasProperty(read, replaced) && typeof read[replaced] === "string" ? read[replaced] : undefined
 
 /** What a cache says of a read before anything loads: its answer, to ask again

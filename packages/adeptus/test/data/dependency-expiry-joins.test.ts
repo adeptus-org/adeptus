@@ -280,69 +280,78 @@ it.effect.each(endedLoads)(
 
 // Another tab over the same storage changes the page's input while each attempt of the joined load
 // runs. This session hears of none of it, and the load ends with an answer already old. The
-// refresh of the page still shown, whose visit left for another page, loads it again.
-it.effect.each(policies)("an answer another tab made old is not the refresh's: %s", (policy) =>
-  Effect.gen(function* () {
-    const backend = Context.get(yield* Layer.build(Cache.atomicMemory), Cache.AtomicStorage)
-    const ports = Store.ports(Cache.atomic(Layer.succeed(Cache.AtomicStorage, backend)))
-    const tab = yield* Effect.provide(Store.fromPorts, yield* Layer.build(ports))
-    const server = { version: 1 }
-    let builds = 0
-    const log = Query.define("joins/tabs/log", {
-      success: Schema.Number,
-      staleTime: 0,
-      fetch: (_, { respond }) => Effect.suspend(() => answered(policy, respond, server.version)),
-    })
-    const opened = Query.define("joins/tabs/opened", {
-      success: Schema.String,
-      staleTime: "1 second",
-      whenStale: "wait",
-      fetch: () =>
-        Effect.gen(function* () {
-          const build = ++builds
-          const built = `version ${yield* log.get({})}`
-          yield* Effect.sleep(100)
-          // The first build is the first screen's, and the next four are the joined load's.
-          if (build > 1 && build < 6) {
-            server.version++
-            yield* tab.expire([yield* log.keyOfEffect({})])
-          }
-          return built
-        }).pipe(Effect.orDie),
-    })
-    const page = Route.define({
-      id: "p",
-      search: Schema.Struct({ s: Schema.optional(Schema.String) }),
-      query: () => Route.query(opened, {}),
-    })
-    const slow = Route.define({ id: "slow", load: () => Effect.as(Effect.sleep("5 seconds"), "slow") })
-    yield* Effect.gen(function* () {
-      const router = yield* Router.make({
-        routes: Route.tree([
-          { path: "/", route: page },
-          { path: "/slow", route: slow },
-        ]),
+// refresh of the page still shown, whose visit left for another page, loads it again, or
+// draws what the app wrote meanwhile.
+const outdated = policies.flatMap((policy) => [false, true].map((edited) => ({ policy, edited })))
+it.effect.each(outdated)(
+  "an answer another tab made old is not the refresh's: $policy, edited $edited",
+  ({ policy, edited }) =>
+    Effect.gen(function* () {
+      const backend = Context.get(yield* Layer.build(Cache.atomicMemory), Cache.AtomicStorage)
+      const ports = Store.ports(Cache.atomic(Layer.succeed(Cache.AtomicStorage, backend)))
+      const tab = yield* Effect.provide(Store.fromPorts, yield* Layer.build(ports))
+      const server = { version: 1 }
+      let builds = 0
+      const log = Query.define("joins/tabs/log", {
+        success: Schema.Number,
+        staleTime: 0,
+        fetch: (_, { respond }) => Effect.suspend(() => answered(policy, respond, server.version)),
       })
-      yield* Effect.forkChild(router.firstScreen)
-      yield* settled(2000)
-      yield* Effect.forkChild(router.navigate("/?s=2"))
-      yield* settled(50)
-      yield* Effect.forkChild(router.navigate("/slow"))
-      yield* settled(3000)
-      const { screen } = router.snapshot()
-      expect({ data: screen._tag === "Ready" && screen.data, href: screen.href, builds }).toEqual({
-        data: "version 5",
-        href: "/",
-        builds: 6,
+      const opened = Query.define("joins/tabs/opened", {
+        success: Schema.String,
+        staleTime: "1 second",
+        whenStale: "wait",
+        fetch: () =>
+          Effect.gen(function* () {
+            const build = ++builds
+            const built = `version ${yield* log.get({})}`
+            const attempt = yield* LoadAttempt
+            if (edited && build === 2 && attempt) {
+              const store = yield* Store.Store
+              yield* Scope.addFinalizer(attempt.scope, store.set(Store.key(attempt.key, Schema.String), "edited"))
+            }
+            yield* Effect.sleep(100)
+            // The first build is the first screen's, and the next four are the joined load's.
+            if (build > 1 && build < 6) {
+              server.version++
+              yield* tab.expire([yield* log.keyOfEffect({})])
+            }
+            return built
+          }).pipe(Effect.orDie),
       })
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          Store.layer.pipe(Layer.provideMerge(ports)),
-          headless,
-          Navigation.layerMemory("https://app.test/"),
+      const page = Route.define({
+        id: "p",
+        search: Schema.Struct({ s: Schema.optional(Schema.String) }),
+        query: () => Route.query(opened, {}),
+      })
+      const slow = Route.define({ id: "slow", load: () => Effect.as(Effect.sleep("5 seconds"), "slow") })
+      yield* Effect.gen(function* () {
+        const router = yield* Router.make({
+          routes: Route.tree([
+            { path: "/", route: page },
+            { path: "/slow", route: slow },
+          ]),
+        })
+        yield* Effect.forkChild(router.firstScreen)
+        yield* settled(2000)
+        yield* Effect.forkChild(router.navigate("/?s=2"))
+        yield* settled(50)
+        yield* Effect.forkChild(router.navigate("/slow"))
+        yield* settled(3000)
+        const { screen } = router.snapshot()
+        expect({ data: screen._tag === "Ready" && screen.data, href: screen.href, builds }).toEqual({
+          data: edited ? "edited" : "version 5",
+          href: "/",
+          builds: edited ? 5 : 6,
+        })
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Store.layer.pipe(Layer.provideMerge(ports)),
+            headless,
+            Navigation.layerMemory("https://app.test/"),
+          ),
         ),
-      ),
-    )
-  }),
+      )
+    }),
 )
