@@ -1,7 +1,7 @@
 // A page's load that read an input before it changed is no answer to that change: the
 // refresh loads the page again, whatever becomes of that load (it fails, is interrupted,
 // hangs, or lands and its held value is edited as it ends).
-import { Effect, Layer, Match, Schema, Scope } from "effect"
+import { Context, Effect, Layer, Match, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
@@ -106,22 +106,29 @@ it.effect.each(endings)("the page follows an input that changed while its load r
 // that input still loads the page again, in memory and over an atomic store, whatever
 // becomes of the joined load.
 const atomicStore = Store.layer.pipe(Layer.provideMerge(Store.ports(Cache.atomic(Cache.atomicMemory))))
-const laterChanges = (["fail", "interrupt", "hang"] as const).flatMap((ending) =>
+/** What the input's server says of keeping it: nothing over its `staleTime: 0`, or that nobody may. */
+const policies = ["never fresh", "no-store"] as const
+const answered = (policy: (typeof policies)[number], respond: (headers: Headers) => void, version: number) =>
+  Effect.sync(() => {
+    if (policy === "no-store") respond(new Headers({ "cache-control": policy }))
+    return version
+  })
+const laterChanges = (["land", "fail", "interrupt", "hang"] as const).flatMap((ending) =>
   (["invalidate", "get"] as const).flatMap((change) =>
-    (["memory", "atomic"] as const).map((store) => ({ ending, change, store })),
+    (["memory", "atomic"] as const).flatMap((store) => policies.map((policy) => ({ ending, change, store, policy }))),
   ),
 )
 
 it.effect.each(laterChanges)(
-  "a change after the joined load read its input loads the page again: $ending, $change, $store",
-  ({ ending, change, store }) =>
+  "a change after the joined load read its input loads the page again: $ending, $change, $store, $policy",
+  ({ ending, change, store, policy }) =>
     Effect.gen(function* () {
       const server = { version: 1 }
       let builds = 0
       const log = Query.define("joins/log", {
         success: Schema.Number,
         staleTime: 0,
-        fetch: () => Effect.sync(() => server.version),
+        fetch: (_, { respond }) => Effect.suspend(() => answered(policy, respond, server.version)),
       })
       // Its second build reads the log, then ends as `ending` says, 1.5 seconds later.
       const opened = Query.define("joins/opened", {
@@ -136,6 +143,7 @@ it.effect.each(laterChanges)(
             if (builds !== 2) return built
             yield* Effect.sleep(1500)
             return yield* Match.value(ending).pipe(
+              Match.when("land", () => Effect.succeed(built)),
               Match.when("hang", () => Effect.never),
               Match.when("interrupt", () => Effect.interrupt),
               Match.orElse(() => Effect.fail("obsolete request failed")),
@@ -197,20 +205,20 @@ const settled = (millis: number) =>
   )
 const endedLoads = (["fail", "interrupt"] as const).flatMap((ending) =>
   (["invalidate", "get", "refresh", "refresh while it runs"] as const).flatMap((change) =>
-    (["memory", "atomic"] as const).map((store) => ({ ending, change, store })),
+    (["memory", "atomic"] as const).flatMap((store) => policies.map((policy) => ({ ending, change, store, policy }))),
   ),
 )
 
 it.effect.each(endedLoads)(
-  "the page follows its input after the joined load ended without an answer: $ending, $change, $store",
-  ({ ending, change, store }) =>
+  "the page follows its input after the joined load ended without an answer: $ending, $change, $store, $policy",
+  ({ ending, change, store, policy }) =>
     Effect.gen(function* () {
       const server = { version: 1 }
       let builds = 0
       const log = Query.define("joins/ended/log", {
         success: Schema.Number,
         staleTime: 0,
-        fetch: () => Effect.sync(() => server.version),
+        fetch: (_, { respond }) => Effect.suspend(() => answered(policy, respond, server.version)),
       })
       const changeLog = Match.value(change).pipe(
         Match.when("invalidate", () => log.invalidate({})),
@@ -268,4 +276,73 @@ it.effect.each(endedLoads)(
         ),
       ),
     ),
+)
+
+// Another tab over the same storage changes the page's input while each attempt of the joined load
+// runs. This session hears of none of it, and the load ends with an answer already old. The
+// refresh of the page still shown, whose visit left for another page, loads it again.
+it.effect.each(policies)("an answer another tab made old is not the refresh's: %s", (policy) =>
+  Effect.gen(function* () {
+    const backend = Context.get(yield* Layer.build(Cache.atomicMemory), Cache.AtomicStorage)
+    const ports = Store.ports(Cache.atomic(Layer.succeed(Cache.AtomicStorage, backend)))
+    const tab = yield* Effect.provide(Store.fromPorts, yield* Layer.build(ports))
+    const server = { version: 1 }
+    let builds = 0
+    const log = Query.define("joins/tabs/log", {
+      success: Schema.Number,
+      staleTime: 0,
+      fetch: (_, { respond }) => Effect.suspend(() => answered(policy, respond, server.version)),
+    })
+    const opened = Query.define("joins/tabs/opened", {
+      success: Schema.String,
+      staleTime: "1 second",
+      whenStale: "wait",
+      fetch: () =>
+        Effect.gen(function* () {
+          const build = ++builds
+          const built = `version ${yield* log.get({})}`
+          yield* Effect.sleep(100)
+          // The first build is the first screen's, and the next four are the joined load's.
+          if (build > 1 && build < 6) {
+            server.version++
+            yield* tab.expire([yield* log.keyOfEffect({})])
+          }
+          return built
+        }).pipe(Effect.orDie),
+    })
+    const page = Route.define({
+      id: "p",
+      search: Schema.Struct({ s: Schema.optional(Schema.String) }),
+      query: () => Route.query(opened, {}),
+    })
+    const slow = Route.define({ id: "slow", load: () => Effect.as(Effect.sleep("5 seconds"), "slow") })
+    yield* Effect.gen(function* () {
+      const router = yield* Router.make({
+        routes: Route.tree([
+          { path: "/", route: page },
+          { path: "/slow", route: slow },
+        ]),
+      })
+      yield* Effect.forkChild(router.firstScreen)
+      yield* settled(2000)
+      yield* Effect.forkChild(router.navigate("/?s=2"))
+      yield* settled(50)
+      yield* Effect.forkChild(router.navigate("/slow"))
+      yield* settled(3000)
+      const { screen } = router.snapshot()
+      expect({ data: screen._tag === "Ready" && screen.data, href: screen.href, builds }).toEqual({
+        data: "version 5",
+        href: "/",
+        builds: 6,
+      })
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Store.layer.pipe(Layer.provideMerge(ports)),
+          headless,
+          Navigation.layerMemory("https://app.test/"),
+        ),
+      ),
+    )
+  }),
 )

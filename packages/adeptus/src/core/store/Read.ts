@@ -68,11 +68,19 @@ export const reader = (cache: CacheSession, loads: LoadSession, knows: (key: str
     options: ReadOptions,
   ): Effect.fn.Return<VersionedRead, unknown> {
     const failureOwner = Option.fromUndefinedOr(options[cacheFailureOwner])
+    // The cache holds no no-store answer, but knows the revision the last one made.
+    const isCurrent = ({ keep, version }: Landed) => keep || cache.isCurrent?.(name, version) === true
     const producer = yield* loads.acquire(
       name,
       Effect.void,
       (_, force) => load(name, { ...options, force }),
-      { force: options.force, failureOwner, onJoin: options.onJoin, onLoad: Option.fromUndefinedOr(options.onLoad) },
+      {
+        force: options.force,
+        failureOwner,
+        isCurrent,
+        onJoin: options.onJoin,
+        onLoad: Option.fromUndefinedOr(options.onLoad),
+      },
       () => cache.joinable(name),
     )
     // A refresh that joins the load answering its expiry waits beside the readers that
@@ -89,10 +97,11 @@ export const reader = (cache: CacheSession, loads: LoadSession, knows: (key: str
     // The load it joined ended with the read that started it: read the key again.
     if (Option.isNone(awaited)) return yield* go(name, options)
     const result = awaited.value
-    // The load that answered an expiry of what it read ended with an answer the cache
-    // did not keep: one still older than a change after its reloads, or a no-store one,
-    // for its own readers. Read again, and that load is not joined again.
-    if (!result.keep && answering) return yield* go(name, options)
+    // The load that answered an expiry of what it read ended with an answer that is not
+    // its key's: one still older than a change after its reloads, or a no-store one
+    // something replaced since. Read again, and that load is not joined again. A no-store
+    // answer still current is this reader's too: it waited for it as the load's own did.
+    if (answering && !isCurrent(result)) return yield* go(name, options)
     // The load is shared: its answer may be of another read's type.
     return yield* Bool.match(yield* fits(Option.fromUndefinedOr(options.schema), result.data), {
       onTrue: () => Effect.succeed<VersionedRead>({ ...result, source: "network" }),

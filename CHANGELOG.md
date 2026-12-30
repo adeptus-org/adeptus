@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Fixed
+
+- A page whose query is built from a `no-store` one no longer loads both again without end after a second navigation to it, such as a link that changes only the search. The screen now takes the answer of the load that read the new `no-store` one, as it already did for a query that is never fresh. That answer is still kept by no one: it is taken only while nothing has replaced it, a later change loads the page again, and so does the next visit. One case still loads again without end: two parts of a screen that read the same never-fresh or `no-store` query.
+
 ## [0.8.7] - 2026-12-30
 
 ### Security
