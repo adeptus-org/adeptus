@@ -47,9 +47,21 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const timing = yield* RouterTiming.make
   const releasing = release(publishWith)
 
+  /** A defect of the drawing itself, drawn as the route's failure at its address while its
+   * navigation still has the screen. Without the layouts, one of which may be what threw. */
+  const drawDefect: CommitService["drawDefect"] = (id, url, at, cause) =>
+    Effect.andThen(
+      publishScreen(id, "failed", () =>
+        Option.some({
+          screen: failed(url, at, new LoadDefect({ routeId: at.route.id, cause }), []),
+        }),
+      ).pipe(Effect.ignoreCause),
+      mountBranches([], id).pipe(Effect.ignoreCause),
+    )
+
   /** `page` is the route the address leads to, if it leads to one, and `branch` the
    * levels of it that load. */
-  return (
+  const commits = (
     request: NavigationRequest,
     id: NavigationId,
     page: Option.Option<Match>,
@@ -137,15 +149,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         const mine = (yield* lastShown) === id
         yield* Effect.forEach(
           Option.toArray(Option.filter(page, () => mine)),
-          (at) =>
-            Effect.andThen(
-              publishScreen(id, "failed", () =>
-                Option.some({
-                  screen: failed(request.url, at, new LoadDefect({ routeId: at.route.id, cause }), []),
-                }),
-              ).pipe(Effect.ignoreCause),
-              mountBranches([], id).pipe(Effect.ignoreCause),
-            ),
+          (at) => drawDefect(id, request.url, at, cause),
           { discard: true },
         )
         yield* breakOperation(request.info, cause)
@@ -174,6 +178,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       abandon: releasing(id).pipe(Effect.ensuring(abortAttempt(request.info, href))),
     })
   }
+  return CommitSteps.of({ commits, drawDefect })
 })
 
 /** How one navigation commits a screen and the work that follows it: given what
@@ -189,8 +194,15 @@ export type Commits = (
   branch: ReadonlyArray<Found>,
 ) => Committing
 
+interface CommitService {
+  readonly commits: Commits
+  /** Draws what the renderer threw as the failure of the route `at`. */
+  readonly drawDefect: (id: NavigationId, url: URL, at: Match, cause: Cause.Cause<never>) => Effect.Effect<void>
+}
+
 /** How each navigation commits, for the decisions that end in one. */
-export class CommitSteps extends /*#__PURE__*/ Context.Service<CommitSteps, Commits>()("adeptus/router/CommitSteps") {}
+export class CommitSteps
+  extends /*#__PURE__*/ Context.Service<CommitSteps, CommitService>()("adeptus/router/CommitSteps") {}
 
 export const piece = /*#__PURE__*/ Wiring.piece(CommitSteps, make())
 
