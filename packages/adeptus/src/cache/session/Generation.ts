@@ -100,13 +100,23 @@ export const open = /*#__PURE__*/ Effect.fnUntraced(function* (
   const { commit: commitLoad } = Context.get(session, Landings.SessionLandings)
   const { lookup } = Context.get(session, Lookups.SessionLookups)
   const mutations = Context.get(session, Mutations.SessionMutations)
+  const isCurrent = (key: string, expected: string) => {
+    const entry = peekEntry(key)
+    return entry.onceVersion === expected || Option.exists(entry.held, (held) => held.version === expected)
+  }
 
   return {
     claim: contracts.bind,
-    isCurrent: (key, expected) => {
-      const entry = peekEntry(key)
-      return entry.onceVersion === expected || Option.exists(entry.held, (held) => held.version === expected)
-    },
+    isCurrent,
+    // A storage that cannot say leaves memory's word: refused, the answer would be read
+    // again at every refresh for as long as the storage fails.
+    confirm: (key, expected) =>
+      durable
+        .transact(durable.storedReadsCurrent([[key, expected]], ""), () => false)
+        .pipe(
+          Effect.orElseSucceed(() => true),
+          Effect.map((stored) => stored && isCurrent(key, expected)),
+        ),
     lookup,
     begin: Context.get(session, Starts.SessionStarts).begin,
     joinable: (name) => {

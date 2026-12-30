@@ -13,6 +13,11 @@ export const Enclosing = /*#__PURE__*/ Context.Reference<Fiber.Fiber<unknown, un
   { defaultValue: () => undefined },
 )
 
+/** Whether a router reads for a screen of its own: not a `get` in the app, nor a preload. */
+export const ForScreen = /*#__PURE__*/ Context.Reference<boolean>("adeptus/Loads/ForScreen", {
+  defaultValue: () => false,
+})
+
 const marker = Symbol("adeptus/Loads/Execution")
 export const stamp = <A extends object>(value: A, execution: symbol | undefined) =>
   execution === undefined ? value : Object.defineProperty(value, marker, { value: execution })

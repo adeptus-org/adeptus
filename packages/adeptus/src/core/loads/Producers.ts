@@ -32,6 +32,8 @@ export const Visit = /*#__PURE__*/ Context.Reference<{ readonly replaces: number
 export interface Producer extends LentLoad {
   readonly intent: Intent
   readonly fiber: Fiber.Fiber<Landed, unknown>
+  /** Whether a screen's read started it (`ForScreen`). */
+  readonly forScreen: boolean
   /** Waits for its answer. The load the reader reads for (`Enclosing`), if any, is told by
    * `delivers` while the reader waits. */
   readonly await: (owner: Option.Option<object>) => Effect.Effect<Landed, unknown>
@@ -77,6 +79,7 @@ export const make = (accepting: () => boolean, abandon: Abandon, ended: () => vo
     owner: Option.Option<object>,
     intent: Intent,
     at: number,
+    forScreen: boolean,
     within?: Fiber.Fiber<unknown, unknown>,
   ): Producer => {
     const previous = get(key)
@@ -121,6 +124,7 @@ export const make = (accepting: () => boolean, abandon: Abandon, ended: () => vo
     const producer: Active = {
       fiber,
       intent,
+      forScreen,
       // A replacement inherits exactly the identity its waiting readers follow.
       execution: Option.isSome(previous) ? previous.value.execution : Symbol(),
       replace: (next) => {
