@@ -433,6 +433,58 @@ it.live("checks a menu's radio item from its group's value at first opening, as 
   }),
 )
 
+it.live("keeps a menu's radio groups apart when their items share values, each with its own indicator", () =>
+  Effect.gen(function* () {
+    const chosen = yield* SubscriptionRef.make({ sort: "date", group: "date" })
+    const View = Page.component(
+      { state: () => ({ open: false, menu: Menu.local({ id: "view" }) }), follows: () => ({ chosen }) },
+      (_: {}, __, ui, now) => {
+        const { open, menu } = ui.state.value
+        const group = (name: "sort" | "group") =>
+          Menu.RadioGroup(
+            ui,
+            menu,
+            {
+              slotProps: {
+                name,
+                value: now.chosen[name],
+                onValueChange: (next: string) => SubscriptionRef.update(chosen, (all) => ({ ...all, [name]: next })),
+              },
+            },
+            ...["name", "date"].map((value) =>
+              Menu.RadioItem(
+                ui,
+                menu,
+                { slotProps: { value } },
+                value,
+                Menu.ItemIndicator(ui, menu, { slotProps: { item: "radio-item", itemKey: value } }, "*"),
+              ),
+            ),
+          )
+        return menu.render({ open, onOpenChange: (next) => ui.state.update((s) => ({ ...s, open: next })) }, () =>
+          ui.el(
+            "section",
+            {},
+            Menu.Trigger(ui, menu, {}, "View"),
+            Menu.Content(ui, menu, {}, group("sort"), group("group")),
+          ),
+        )
+      },
+    )
+    const root = yield* mount((ui) => ui.el("main", {}, View(ui, {})))
+    const trigger = () => root.querySelector<HTMLElement>("#view-trigger")
+    yield* Effect.promise(() => expect.poll(trigger).not.toBeNull())
+    const items = () => Array.from(root.querySelectorAll<HTMLElement>('[role="menuitemradio"]'))
+    const shown = () => items().map((item) => `${item.textContent} ${item.getAttribute("aria-checked")}`)
+    trigger()?.click()
+    yield* Effect.promise(() => expect.poll(shown).toEqual(["name false", "date* true", "name false", "date* true"]))
+    items()[0]?.click()
+    yield* Effect.promise(() => expect.poll(shown).toEqual(["name* true", "date false", "name false", "date* true"]))
+    items()[2]?.click()
+    yield* Effect.promise(() => expect.poll(shown).toEqual(["name* true", "date false", "name* true", "date false"]))
+  }),
+)
+
 it.live("draws a local popup as the sheet it opens as", () =>
   Effect.gen(function* () {
     // A sheet cancels its animation as it leaves, which happy-dom reports as an unhandled rejection.
