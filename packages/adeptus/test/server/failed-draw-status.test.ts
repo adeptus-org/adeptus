@@ -56,13 +56,22 @@ const app = App.define({
   screens: { notFound: Page.screen(broken) },
 })
 
+const shared = "public, max-age=60"
 const open = async (path: string, shell: typeof marked, status = () => Option.none<number>()) => {
-  const render = served(ServerRouter.handler(app, { cache: testCache, status }), shell)
+  const render = served(
+    ServerRouter.handler(app, { cache: testCache, status, headers: () => ({ "cache-control": shared }) }),
+    shell,
+  )
   const response = await Effect.runPromise(
     render(new Request("https://app.test" + path)).pipe(Effect.provide(headless)),
   )
   const html = await response.text()
-  return { status: response.status, html, payload: payload(payloadText(html)) }
+  return {
+    status: response.status,
+    cache: response.headers.get("cache-control"),
+    html,
+    payload: payload(payloadText(html)),
+  }
 }
 
 describe.each([
@@ -73,7 +82,7 @@ describe.each([
     "answers %s with 500, for the browser to draw",
     async (path) => {
       const document = await open(path, shell)
-      expect(document.status).toBe(500)
+      expect(document).toMatchObject({ status: 500, cache: "private, no-store" })
       expect(document.payload).toMatchObject({ status: 500, rendered: false })
       expect(document.payload.entries.length).toBeGreaterThan(0)
       expect(document.html).toContain(script)
@@ -88,11 +97,15 @@ describe.each([
 
   it("leaves a page that draws at 200", async () => {
     const document = await open("/", shell)
-    expect(document).toMatchObject({ status: 200, payload: { status: 200, rendered: true } })
+    expect(document).toMatchObject({ status: 200, cache: shared, payload: { status: 200, rendered: true } })
   })
 })
 
 it("answers an address of no route with 500 when its screen throws", async () => {
   const document = await open("/nowhere", marked)
-  expect(document).toMatchObject({ status: 500, payload: { status: 500, screen: "NotFound" } })
+  expect(document).toMatchObject({
+    status: 500,
+    cache: "private, no-store",
+    payload: { status: 500, screen: "NotFound" },
+  })
 })

@@ -61,7 +61,7 @@ import * as defaults from "../../dom/defaults"
 import { complete, DEFAULT_STREAM_TIMEOUT, done, streaming } from "./DocumentResponse"
 import type { Pending } from "./LateRead"
 import { lateChunks } from "./LateChunk"
-import type { Reply } from "./DocumentResponse"
+import type { Personal, Reply } from "./DocumentResponse"
 import {
   branchEntry,
   onceAnswers,
@@ -98,6 +98,13 @@ const threwDrawing: Attempt<never> = { drawn: Option.none(), threw: true }
 /** A document left blank by a view that threw is the server's error, whatever its
  * screen or the app's `status` say. Its script stays, and the client draws the screen. */
 const drawnStatus = (threw: boolean, status: number) => Bool.match(threw, { onTrue: () => 500, onFalse: () => status })
+
+/** Nobody keeps that document: its error may last one request. */
+const drawnPersonal = (threw: boolean, routeId: RouteId | null, personal: Option.Option<Personal>) =>
+  Bool.match(threw, {
+    onTrue: () => Option.some<Personal>({ routeId, reason: "a view that threw" }),
+    onFalse: () => personal,
+  })
 
 /**
  * The page for a request, run in the request's scope, with its history and its store.
@@ -222,7 +229,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
                   nonce,
                 ),
                 answered,
-                Option.none(),
+                drawnPersonal(threw, routeId, Option.none()),
               )
             },
           ),
@@ -603,6 +610,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
             return {
               regions,
               status: answered,
+              personal: drawnPersonal(threw, screen.routeId, personal),
               drawn: Option.isSome(drawn),
               parts: Shell.write(
                 marked,
@@ -654,6 +662,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
             return {
               regions: Arr.empty<RouteRegion>(),
               status: answered,
+              personal: drawnPersonal(threw, screen.routeId, personal),
               drawn: Option.isSome(html),
               parts: Shell.writeParsed(
                 dom,
@@ -669,7 +678,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       // A refused form whose page could not be drawn here answers with its form page.
       if (Option.isSome(rejected) && !written.drawn) return done(rejected.value.fallback, personal)
       return yield* Arr.match(late, {
-        onEmpty: () => Effect.succeed(complete(written.parts, written.status, personal)),
+        onEmpty: () => Effect.succeed(complete(written.parts, written.status, written.personal)),
         onNonEmpty: (pending) =>
           streaming({
             routeId: screen.routeId,

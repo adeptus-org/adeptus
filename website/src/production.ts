@@ -213,7 +213,7 @@ curl -NsS http://localhost:5174/`,
             ],
             [
               "Document: a view throws while the server draws it",
-              "`500`, with the script: the browser draws the screen",
+              "`500`, `private, no-store`, with the script: the browser tries to draw the screen",
             ],
             ["Document: the first screen takes longer than `firstScreenTimeout` (30 s)", "`504`"],
             [

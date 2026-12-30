@@ -21,7 +21,7 @@ Adeptus is pre-1.0. Until 1.0:
 ### Fixed
 
 - A streamed answer of an HTTP route, such as an SSE feed, ends when the request's signal aborts even if the host kept only the response body. Before, a garbage collection while it streamed could lose the abort, and the feed and its request services stayed open. `@adeptus/core/node` was not affected: it cancels the body when the client leaves.
-- A page whose view, layout or error screen throws while the server draws it answers 500, logs an error and is no longer kept by `keepDocuments`. Before, it answered 200 with an empty page. The document keeps its script and data, so the browser still draws the screen. A page that only draws in the browser because its view reads `window` or `document` answers 500 as well: move that code to a `Page.ref` or an event handler. A static build stops at such a page instead of publishing it blank.
+- A page whose view, layout or error screen throws while the server draws it answers 500, logs an error and is sent `private, no-store`, whatever its `headers` say. Before, the empty page went with the screen's own status, 200 for a page that loaded, and with the app's cache headers. The document keeps its script and data, so the browser tries to draw the screen. A refused form still answers with its form page. A page that only draws in the browser because its view reads `window` or `document` answers 500 as well: move that code to a `Page.ref` or an event handler. A static build stops at such a page instead of publishing it blank.
 
 ### Changed
 
