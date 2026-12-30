@@ -170,7 +170,7 @@ import { Session } from "@adeptus/core"`,
       {
         id: "server",
         title: "HTTP rendering",
-        body: "Server-side rendering uses Web `Request` and `Response`. Unknown routes return `404` and invalid addresses return `400`. A declared failure uses its schema's `httpApiStatus`, or `422` without one. Undeclared failures and defects return `500`. The `status` callback can override a document's status.",
+        body: "Server-side rendering uses Web `Request` and `Response`. Unknown routes return `404` and invalid addresses return `400`. A declared failure uses its schema's `httpApiStatus`, or `422` without one. Undeclared failures, defects and views that throw while the server draws them return `500`. The `status` callback can override a document's status, except for a view that threw.",
         table: {
           headers: ["Export", "What it does"],
           rows: [
