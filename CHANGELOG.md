@@ -33,6 +33,8 @@ Adeptus is pre-1.0. Until 1.0:
 - A page with `commit: "immediate"` whose view throws once its data is in draws its `screens.error` with a `LoadDefect`, and the error is logged, as with the default `commit`. Before, it stayed on its loading view for good and nothing said why.
 - A page no longer draws an outdated answer when another tab changes its data just after its load got that answer. The page's refresh now asks the storage, not only this tab, before it takes the answer of a load already running.
 - A page's refresh no longer takes the answer of a read the app made itself, with `get` or `router.preload`, when that read is what made the page old. That read may have run with other services, such as another user's. The page now reads again for itself, which costs one more read. An answer that is still fresh is shared through the cache as before.
+- The same holds for a query with the default `whenStale`, whose refresh took what the app's read left in the cache, stale already. And when the app's read fails, the page reads again for itself instead of showing that failure as its `refreshError`.
+- A visit to the data a page already shows, such as a link that changes only the search, no longer keeps an outdated answer when the page's refresh read a newer one meanwhile. This happened with data nobody keeps: the page followed the newer answer, and the visit put the older one back until the next change.
 
 ## [0.8.7] - 2026-12-30
 
