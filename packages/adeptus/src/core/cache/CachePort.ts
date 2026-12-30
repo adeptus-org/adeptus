@@ -52,6 +52,11 @@ export interface CacheSession {
    * @since 0.3.0
    */
   readonly isCurrent?: (key: string, version: string) => boolean
+  /** The same, asking the storage too: another tab may have changed the key, or what it
+   * was built from, and this session has not heard of it.
+   * @since 0.8.8
+   */
+  readonly confirm?: (key: string, version: string) => Effect.Effect<boolean>
   /** What the cache answers without loading, after claiming the reader's contract.
    * `loading`: whether a load of the key is in flight. */
   readonly lookup: (key: string, options: ReadOptions, loading: boolean) => Effect.Effect<Lookup, unknown>

@@ -1,5 +1,6 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, Match as Matching, Option, Schema } from "effect"
 import * as FetchStatus from "../../inspector/FetchStatus"
+import { ForScreen } from "../../loads/Execution"
 import { readPlan } from "../../loads/Plan"
 import { planAt } from "./Plan"
 import { fromPorts } from "../../store/Store"
@@ -24,13 +25,15 @@ import * as Wiring from "../../effect/Wiring"
 interface ReadOptions {
   readonly observe?: (execution: symbol) => void
   readonly initial?: ReadContract | undefined
+  /** Warms the store for a screen nobody asked for yet. */
+  readonly preload?: boolean
 }
 
 /** How the engine reads a key or an address through the store. */
 export interface Loads {
   /** Reads a key through the store, with the loader's services and an abort signal for
    * it, and its failures as the route's typed load errors. */
-  readonly readKey: (read: KeyRead, force: boolean) => Effect.Effect<VersionedRead, LoadErrorData>
+  readonly readKey: (read: KeyRead, force: boolean, preload?: boolean) => Effect.Effect<VersionedRead, LoadErrorData>
   /** Reads a match's own data at an address (with a form's fields, for an action's
    * reload), forced past what the store holds or not. */
   readonly read: (
@@ -54,10 +57,10 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
   const chaos = yield* RouterChaos
   /** Reads a key through the store, with the loader's services and an abort
    * signal for it, and its failures as the route's typed load errors. */
-  const readKey = (read: KeyRead, force: boolean): ReturnType<typeof readMade> =>
+  const readKey = (read: KeyRead, force: boolean, preload = false): ReturnType<typeof readMade> =>
     Option.match(read.keyError, {
       onSome: Effect.fail,
-      onNone: () => readMade(read, force),
+      onNone: () => Effect.provideService(readMade(read, force), ForScreen, !preload),
     })
   const readMade = (read: KeyRead, force: boolean) => {
     const found = read.owner
@@ -81,7 +84,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
     url: URL,
     formData: Option.Option<FormData>,
     force: boolean,
-    { observe, initial }: ReadOptions = {},
+    { observe, initial, preload }: ReadOptions = {},
   ): Effect.Effect<CacheRead, LoadErrorData> => {
     const plan = planAt(store, found, url, formData)
     const { key } = plan
@@ -138,6 +141,7 @@ export const make = /*#__PURE__*/ Effect.gen(function* () {
         },
       },
       force,
+      preload,
     ).pipe(
       Effect.tap((answer) => {
         if (answer.source === "network") return Effect.void

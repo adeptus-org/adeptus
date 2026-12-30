@@ -20,7 +20,9 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
-- A page whose query is built from a `no-store` one no longer loads both again without end after a second navigation to it, such as a link that changes only the search. The screen now takes the answer of the load that read the new `no-store` one, as it already did for a query that is never fresh. That answer is still kept by no one: the screen takes it only while nothing in this tab has replaced it, a later change loads the page again, and so does the next visit. One case still loads again without end: two parts of a screen that read the same never-fresh or `no-store` query.
+- A page whose query is built from a `no-store` one no longer loads both again without end after a second navigation to it, such as a link that changes only the search. The screen now takes the answer of the load that read the new `no-store` one, as it already did for a query that is never fresh. That answer is still kept by no one: the screen takes it only while nothing has replaced it, a later change loads the page again, and so does the next visit. One case still loads again without end: two parts of a screen that read the same never-fresh or `no-store` query.
+- A page no longer draws an outdated answer when another tab changes its data just after its load got that answer. The page's refresh now asks the storage, not only this tab, before it takes the answer of a load already running.
+- A page's refresh no longer takes the answer of a read the app made itself, with `get` or `router.preload`, when that read is what made the page old. That read may have run with other services, such as another user's. The page now reads again for itself, which costs one more read. An answer that is still fresh is shared through the cache as before.
 
 ## [0.8.7] - 2026-12-30
 

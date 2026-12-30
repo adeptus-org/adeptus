@@ -53,7 +53,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
           if (outcome._tag !== "Open") return
           yield* Effect.all(
             [
-              Effect.forEach(branch, (at) => Effect.ignore(read(at, url, Option.none(), false)), {
+              Effect.forEach(branch, (at) => Effect.ignore(read(at, url, Option.none(), false, { preload: true })), {
                 concurrency: "unbounded",
                 discard: true,
               }),
