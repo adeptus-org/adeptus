@@ -36,6 +36,19 @@ export const linkKeyOf = (source: Element | null): Option.Option<string> =>
 /** `data-router-link` of the element that started a navigation. */
 export const sourceKey = (event: NavigateEvent): Option.Option<string> => linkKeyOf(event.sourceElement)
 
+/**
+ * Whether a script asks the browser itself for a document: `location.reload()`,
+ * `location.assign(url)`, or `navigation.navigate(url)` and `navigation.reload()` with no
+ * `info`. Links and forms tell the element that started them, `history.pushState` stays in
+ * the document, and the router's own navigations carry its envelope. A browser that does not
+ * tell the element leaves it undefined: its links look the same, so none is told apart.
+ */
+export const asksForDocument = (event: NavigateEvent): boolean =>
+  event.navigationType !== "traverse" &&
+  event.sourceElement === null &&
+  event.info === undefined &&
+  !event.destination.sameDocument
+
 const hasAttributeReader = (value: unknown): value is Pick<Element, "getAttribute"> =>
   Predicate.isObject(value) && typeof value.getAttribute === "function"
 

@@ -25,6 +25,10 @@ export type Inheritance =
 export const inheritances = (slots: object | undefined, slot: string): ReadonlyArray<Inheritance> => {
   const props = slotSchema(slots, slot)
   if (!Predicate.isObject(props)) return []
+  // The SDK has no `from` for an indicator told by hand which item it is in (`itemKey`). It
+  // shows what that item is given, and a radio item names its group.
+  if (Predicate.hasProperty(props, "itemKey"))
+    return ["checkbox-item", "radio-item"].map((from) => ({ _tag: "Slot", prop: "group", from, as: "group" }))
   return Object.entries(props).flatMap(([prop, spec]): ReadonlyArray<Inheritance> => {
     if (!Predicate.hasProperty(spec, "from") || !Predicate.isString(spec.from)) return []
     const [from = "", as = prop] = spec.from.split(".")
@@ -119,9 +123,12 @@ const taken =
 
 const given = (giver: Giver) => (waiting: Heir) => {
   const props = waiting.needs.flatMap(taken(giver, waiting))
-  return props.length === 0
+  const own = waiting.owner === giver.owner
+  // A part it waits for may give it no prop, and still says what is around it.
+  const inside = own && waiting.needs.some((need) => need._tag === "Slot" && need.from === giver.slot)
+  return props.length === 0 && !inside
     ? undefined
-    : waiting.redraw(Object.fromEntries(props), waiting.owner === giver.owner ? giver.around : {}, false)
+    : waiting.redraw(Object.fromEntries(props), own ? giver.around : {}, false)
 }
 
 /**
@@ -142,10 +149,13 @@ const isNode = (value: unknown): value is TemplateNode<unknown, unknown> =>
 /**
  * What a control's `render` draws, with every part of the control still waiting for a prop
  * of its own control drawn with what it has: no part around it gives more. A part keeps
- * waiting for what another control around the whole draw gives.
+ * waiting for what another control around the whole draw gives. A draw may return several
+ * nodes in an array.
  */
-export const settle = <A>(owner: object, drawn: A): A =>
-  isNode(drawn)
+export const settle = <A>(owner: object, drawn: A): A => {
+  // Each node of the array keeps its type, as below.
+  if (Array.isArray(drawn)) return drawn.map((node: unknown) => settle(owner, node)) as A
+  return isNode(drawn)
     ? // Settling draws each waiting part as it would have been drawn, so the node keeps its type.
       (redrawn(drawn, (waiting) =>
         waiting.owner === owner && waiting.needs.some((need) => need._tag === "Slot")
@@ -153,3 +163,4 @@ export const settle = <A>(owner: object, drawn: A): A =>
           : undefined,
       ) as A)
     : drawn
+}

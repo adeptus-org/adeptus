@@ -52,6 +52,11 @@ export interface CacheSession {
    * @since 0.3.0
    */
   readonly isCurrent?: (key: string, version: string) => boolean
+  /** Whether a later answer took the place of this one. Not so for a key made old or
+   * forgotten since, which has none.
+   * @since 0.8.8
+   */
+  readonly replaced?: (key: string, version: string) => boolean
   /** The same, asking the storage too: another tab may have changed the key, or what it
    * was built from, and this session has not heard of it.
    * @since 0.8.8

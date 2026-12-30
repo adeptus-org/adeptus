@@ -7,7 +7,7 @@ import type { CommitMode } from "./BrowserMode"
 import * as CommitDrawing from "./CommitDrawing"
 import { drawingOf } from "../DrawingNavigation"
 import * as Emulated from "./Emulated"
-import { envelopeOf, linkKeyOf, sourceKey, sourceReplaces } from "./Envelope"
+import { asksForDocument, envelopeOf, linkKeyOf, sourceKey, sourceReplaces } from "./Envelope"
 import type { Claims } from "./Envelope"
 import { listening, listeningIn } from "./Handlers"
 import * as Inputs from "./Inputs"
@@ -120,6 +120,8 @@ export const listen =
         const resumed = attempts.resumedBy(event.info)
         const fragment = event.hashChange && event.destination.sameDocument
         const interceptable = event.canIntercept && event.downloadRequest === null && !event.defaultPrevented
+        // Not another app's address, nor a document a script asks for on purpose.
+        const claimed = interceptable && handler.claims(url) && !asksForDocument(event)
         // A fragment of the same document is the browser's, its scroll too: the page stays.
         // Pressed, what was waiting goes on; Back or Forward to it leaves it behind, the
         // decision under way too (emulated, its event was cancelled: no navigation of the
@@ -131,10 +133,9 @@ export const listen =
         }
         // A form the router runs as an action: the URL and the history stay as they are.
         const acted =
-          interceptable &&
+          claimed &&
           event.formData !== null &&
           event.cancelable &&
-          handler.claims(url) &&
           actsNow(url, event.formData, sourceKey(event), event.sourceElement ?? null)
         if (acted) {
           attempts.resumeWaiting()
@@ -158,7 +159,7 @@ export const listen =
             NavigationAttempt.cases.Navigate.make({
               url,
               kind: event.navigationType,
-              document: !interceptable || !handler.claims(url),
+              document: !claimed,
             }),
           )
         ) {
@@ -167,7 +168,7 @@ export const listen =
         }
         attempts.replaced()
         // Not the router's: left to the browser, and nothing of the router's goes on.
-        if (!interceptable || !handler.claims(url)) {
+        if (!claimed) {
           if (Option.isSome(resumed)) attempts.discard(resumed.value)
           return void runner.cancel()
         }

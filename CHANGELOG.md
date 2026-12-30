@@ -22,13 +22,23 @@ Adeptus is pre-1.0. Until 1.0:
 
 - `TriggerMenu.Input` takes `as: "textarea"`, for suggestions in text of several lines. It draws an `input` as before without it. The example in `TriggerMenu`'s documentation now opens: it keeps `open` and the query in the component's state.
 
+### Changed
+
+- `location.assign`, `location.replace`, `location.reload` and writing `location.href` load a document from the server, as they do without a router. The router took them before, so an app could not load a page from the server on purpose, as the security guide and the lint message advise after a sign-in. The same holds for `navigation.navigate(url)` and `navigation.reload()` called with no `info`, and for a `<meta http-equiv="refresh">`. To move within the app from code, use `nav.go(href)`, `tools.navigate(href)` or `router.navigate(href)`. Links, forms, `history.pushState`, Back and Forward are unchanged.
+
 ### Fixed
 
 - A `Menu.RadioItem` is checked from its group's `value` the first time the menu opens, on the server too, and as soon as the value changes. Before, a `Menu.RadioGroup` with only a `name` never checked an item from its `value` or `defaultValue` and never ran its `onValueChange`; with an `id` as well, its items showed the value of the draw before. Other parts that show what the part around them is given had the same delay, such as an accordion trigger whose item becomes disabled.
+- Two `Menu.RadioGroup`s in one menu may have items of the same value. Before, choosing an item of the first group changed the second. A radio item's generated element `id` now names its group twice, as in `view-item-sort-sort:date`.
+- `Menu.ItemIndicator` shows the first time its menu opens, and moves as soon as the checked item changes.
+- `render` may return an array of nodes, for every part. Before, a part that takes a prop from the part around it, such as a `Select.Item` or a nested `Tree.Item`, was drawn as an empty element there.
 - A `local` popup that opens as a sheet is drawn as one: `Menu`, `Popover`, `Select` and the other controls with a `presentation` get `data-presentation="sheet"` and their `Viewport` as they open. With `"auto"`, or with `"sheet"` given only as it opened, they kept `"popover"` until the next draw.
 - A page whose query is built from a `no-store` one no longer loads both again without end after a second navigation to it, such as a link that changes only the search. The screen now takes the answer of the load that read the new `no-store` one, as it already did for a query that is never fresh. That answer is still kept by no one: the screen takes it only while nothing has replaced it, a later change loads the page again, and so does the next visit. One case still loads again without end: two parts of a screen that read the same never-fresh or `no-store` query.
+- A page with `commit: "immediate"` whose view throws once its data is in draws its `screens.error` with a `LoadDefect`, and the error is logged, as with the default `commit`. Before, it stayed on its loading view for good and nothing said why.
 - A page no longer draws an outdated answer when another tab changes its data just after its load got that answer. The page's refresh now asks the storage, not only this tab, before it takes the answer of a load already running.
 - A page's refresh no longer takes the answer of a read the app made itself, with `get` or `router.preload`, when that read is what made the page old. That read may have run with other services, such as another user's. The page now reads again for itself, which costs one more read. An answer that is still fresh is shared through the cache as before.
+- The same holds for a query with the default `whenStale`, whose refresh took what the app's read left in the cache, stale already. And when the app's read fails, the page reads again for itself instead of showing that failure as its `refreshError`.
+- A visit to the data a page already shows, such as a link that changes only the search, no longer keeps an outdated answer when the page's refresh read a newer one meanwhile. This happened with data nobody keeps: the page followed the newer answer, and the visit put the older one back until the next change.
 
 ## [0.8.7] - 2026-12-30
 

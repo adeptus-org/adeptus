@@ -260,6 +260,59 @@ describe("props a part takes from the part it sits in", () => {
         Accordion.Trigger(recorder, faq, { slotProps: { value: "shipping" } }, "Shipping"),
       ])
       expect(markup(slotted(drawn[0], "accordion-trigger")[0])?.attrs["aria-expanded"]).toBe("true")
+      const files = yield* Tree.make({ id: "files", defaultExpanded: ["src"] })
+      const trees = files.render({}, () => [
+        Tree.Root(
+          recorder,
+          files,
+          {},
+          Tree.Item(
+            recorder,
+            files,
+            { slotProps: { value: "src", branch: true } },
+            Tree.Item(recorder, files, { slotProps: { value: "main.ts" } }),
+          ),
+        ),
+      ])
+      expect(slotted(trees[0], "tree-item").map((item) => item.attrs?.["aria-level"])).toEqual(["1", "2"])
+    }),
+  )
+
+  it.effect("finds a menu's indicator by the item it is told it is in, with or without its group", () =>
+    Effect.gen(function* () {
+      const menu = yield* Menu.make({ id: "sort", defaultOpen: true })
+      const indicators = (told: boolean) =>
+        slotted(
+          menu.render({}, () =>
+            Menu.RadioGroup(
+              recorder,
+              menu,
+              { slotProps: { name: "by", value: "date" } },
+              ...["name", "date"].map((value) =>
+                Menu.RadioItem(
+                  recorder,
+                  menu,
+                  { slotProps: { value } },
+                  Menu.ItemIndicator(recorder, menu, {
+                    slotProps: { item: "radio-item", itemKey: value, ...(told ? { group: "by" } : {}) },
+                  }),
+                ),
+              ),
+            ),
+          ),
+          "menu-item-indicator",
+        )
+      expect(indicators(true)).toHaveLength(1)
+      expect(indicators(false)).toHaveLength(1)
+      const checkbox = menu.render({}, () =>
+        Menu.CheckboxItem(
+          recorder,
+          menu,
+          { slotProps: { value: "wrap", checked: true } },
+          Menu.ItemIndicator(recorder, menu, { slotProps: { item: "checkbox-item", itemKey: "wrap" } }),
+        ),
+      )
+      expect(slotted(checkbox, "menu-item-indicator")).toHaveLength(1)
     }),
   )
 

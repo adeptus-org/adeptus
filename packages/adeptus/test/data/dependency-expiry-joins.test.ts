@@ -372,41 +372,160 @@ it.effect.each(outdated)(
 // The app reads the page's query, or preloads it, with services of its own, and that load's
 // input makes the page old: the page reads for itself, once, and the app's read keeps its answer.
 const Reader = Context.Reference<string>("test/joins/Reader", { defaultValue: () => "screen" })
-const askedByApp = policies.flatMap((policy) => (["get", "preload"] as const).map((asked) => ({ policy, asked })))
-it.effect.each(askedByApp)("a page does not take the answer the app asked for: $policy, $asked", ({ policy, asked }) =>
+const askedByApp = policies.flatMap((policy) => [
+  { policy, asked: "get", whenStale: "wait" } as const,
+  { policy, asked: "preload", whenStale: "wait" } as const,
+  // The cache answers the refresh with what the app's read just left there, stale at once.
+  { policy, asked: "get", whenStale: "draw" } as const,
+])
+it.effect.each(askedByApp)(
+  "a page does not take the answer the app asked for: $policy, $asked, $whenStale",
+  ({ policy, asked, whenStale }) =>
+    Effect.gen(function* () {
+      let reads = 0
+      const log = Query.define("joins/private/log", {
+        success: Schema.String,
+        staleTime: 0,
+        fetch: (_, { respond }) =>
+          Effect.gen(function* () {
+            const read = ++reads
+            yield* Effect.sleep(30)
+            return `${yield* Reader} ${yield* answered(policy, respond, read)}`
+          }),
+      })
+      const opened = Query.define("joins/private/opened", {
+        success: Schema.String,
+        ...(whenStale === "wait" ? { whenStale } : {}),
+        fetch: () => Effect.orDie(log.get({})),
+      })
+      const page = Route.define({
+        id: "p",
+        search: Schema.Struct({ s: Schema.optional(Schema.String) }),
+        query: () => Route.query(opened, {}),
+      })
+      const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
+      yield* Effect.forkChild(router.firstScreen)
+      yield* settled(500)
+      const ask = asked === "get" ? opened.get({}) : Effect.as(router.preload("/?s=2"), "app 2")
+      const app = yield* Effect.forkChild(Effect.provideService(ask, Reader, "app"))
+      yield* settled(5000)
+      const { screen } = router.snapshot()
+      expect({ data: screen._tag === "Ready" && screen.data, reads, app: yield* Fiber.join(app) }).toEqual({
+        data: "screen 3",
+        reads: 3,
+        app: "app 2",
+      })
+    }).pipe(Effect.provide(platform)),
+)
+
+const failures = [
+  { policy: "never fresh", change: "invalidate" },
+  { policy: "never fresh", change: "get" },
+  { policy: "no-store", change: "get" },
+] as const
+it.effect.each(failures)("a failure of the app's own read is not the page's: $policy, $change", ({ policy, change }) =>
   Effect.gen(function* () {
     let reads = 0
-    const log = Query.define("joins/private/log", {
-      success: Schema.String,
+    const log = Query.define("joins/failing/log", {
+      success: Schema.Number,
       staleTime: 0,
-      fetch: (_, { respond }) =>
+      fetch: (_, { respond }) => Effect.suspend(() => answered(policy, respond, ++reads)),
+    })
+    const opened = Query.define("joins/failing/opened", {
+      success: Schema.String,
+      error: Schema.String,
+      whenStale: "wait",
+      fetch: () =>
         Effect.gen(function* () {
-          const read = ++reads
-          yield* Effect.sleep(30)
-          return `${yield* Reader} ${yield* answered(policy, respond, read)}`
+          const read = yield* Effect.orDie(log.get({}))
+          yield* Effect.sleep(100)
+          return yield* (yield* Reader) === "app" ? Effect.fail("the app may not") : Effect.succeed(`screen ${read}`)
         }),
     })
-    const opened = Query.define("joins/private/opened", {
-      success: Schema.String,
-      whenStale: "wait",
-      fetch: () => Effect.orDie(log.get({})),
-    })
-    const page = Route.define({
-      id: "p",
-      search: Schema.Struct({ s: Schema.optional(Schema.String) }),
-      query: () => Route.query(opened, {}),
-    })
+    const page = Route.define({ id: "p", query: () => Route.query(opened, {}) })
     const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
     yield* Effect.forkChild(router.firstScreen)
     yield* settled(500)
-    const ask = asked === "get" ? opened.get({}) : Effect.as(router.preload("/?s=2"), "app 2")
-    const app = yield* Effect.forkChild(Effect.provideService(ask, Reader, "app"))
-    yield* settled(5000)
+    const asks = Effect.andThen(change === "invalidate" ? opened.invalidate({}) : Effect.void, opened.get({}))
+    const app = yield* Effect.forkChild(Effect.flip(Effect.provideService(asks, Reader, "app")))
+    yield* settled(3000)
     const { screen } = router.snapshot()
-    expect({ data: screen._tag === "Ready" && screen.data, reads, app: yield* Fiber.join(app) }).toEqual({
-      data: "screen 3",
-      reads: 3,
-      app: "app 2",
-    })
+    expect({
+      data: screen._tag === "Ready" && screen.data,
+      refreshError: screen._tag === "Ready" && screen.refreshError,
+      app: yield* Fiber.join(app),
+    }).toEqual({ data: "screen 3", refreshError: undefined, app: "the app may not" })
   }).pipe(Effect.provide(platform)),
+)
+
+// The refresh reads again for the page it began on, while a visit to the same data draws the
+// answer it refused: before the refresh ends, or after it, once a slower layout is in.
+const visits = policies.flatMap((policy) => (["before", "after"] as const).map((drawn) => ({ policy, drawn })))
+it.effect.each(visits)(
+  "a visit drawn $drawn the refresh ends shows what the refresh read: $policy",
+  ({ policy, drawn }) =>
+    Effect.gen(function* () {
+      const backend = Context.get(yield* Layer.build(Cache.atomicMemory), Cache.AtomicStorage)
+      const ports = Store.ports(Cache.atomic(Layer.succeed(Cache.AtomicStorage, backend)))
+      const tab = yield* Effect.provide(Store.fromPorts, yield* Layer.build(ports))
+      const server = { version: 1 }
+      let builds = 0
+      const log = Query.define("joins/visits/log", {
+        success: Schema.Number,
+        staleTime: 0,
+        fetch: (_, { respond }) => Effect.suspend(() => answered(policy, respond, server.version)),
+      })
+      const opened = Query.define("joins/visits/opened", {
+        success: Schema.String,
+        staleTime: "1 second",
+        whenStale: "wait",
+        fetch: () =>
+          Effect.gen(function* () {
+            const build = ++builds
+            const built = `version ${yield* log.get({})}`
+            const attempt = yield* LoadAttempt
+            // Another tab changes the log as the visit's build lands.
+            const changed = Effect.gen(function* () {
+              server.version++
+              yield* tab.expire([yield* log.keyOfEffect({})])
+            }).pipe(Effect.orDie)
+            if (build === 2 && attempt)
+              yield* Scope.addFinalizer(attempt.scope, Effect.andThen(changed, Effect.sleep(100)))
+            yield* Effect.sleep(100)
+            return built
+          }).pipe(Effect.orDie),
+      })
+      const side = Query.define("joins/visits/side", {
+        args: { s: Schema.String },
+        success: Schema.String,
+        fetch: ({ s }) => Effect.as(Effect.sleep(drawn === "after" ? 1000 : 0), s),
+      })
+      const search = Schema.Struct({ s: Schema.optional(Schema.String) })
+      const layout = Route.define({
+        id: "l",
+        search,
+        query: ({ search }) => Route.query(side, { s: search.s ?? "" }),
+      })
+      const page = Route.define({ id: "p", search, query: () => Route.query(opened, {}) })
+      yield* Effect.gen(function* () {
+        const router = yield* Router.make({ routes: Route.tree([{ path: "/", layout, index: page }]) })
+        yield* Effect.forkChild(router.firstScreen)
+        yield* settled(3000)
+        yield* Effect.forkChild(router.navigate("/?s=2"))
+        yield* settled(5000)
+        const { screen } = router.snapshot()
+        expect({ data: screen._tag === "Ready" && screen.data, href: screen.href }).toEqual({
+          data: "version 2",
+          href: "/?s=2",
+        })
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Store.layer.pipe(Layer.provideMerge(ports)),
+            headless,
+            Navigation.layerMemory("https://app.test/"),
+          ),
+        ),
+      )
+    }),
 )

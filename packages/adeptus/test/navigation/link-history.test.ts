@@ -35,7 +35,12 @@ const browser = () => {
   }
   const dispatch = (
     url: string,
-    more: { readonly info?: unknown; readonly sourceElement?: unknown; readonly navigationType?: string },
+    more: {
+      readonly info?: unknown
+      readonly sourceElement?: unknown
+      readonly navigationType?: string
+      readonly sameDocument?: boolean
+    },
   ) => {
     const event = {
       canIntercept: true,
@@ -44,10 +49,15 @@ const browser = () => {
       formData: null,
       cancelable: true,
       defaultPrevented: false,
-      destination: { url: new URL(url, entry.url).href, key: "k1", sameDocument: true, getState: () => undefined },
+      destination: {
+        url: new URL(url, entry.url).href,
+        key: "k1",
+        sameDocument: more.sameDocument ?? false,
+        getState: () => undefined,
+      },
       info: more.info,
       navigationType: more.navigationType ?? "push",
-      sourceElement: more.sourceElement ?? null,
+      sourceElement: "sourceElement" in more ? more.sourceElement : null,
       hasUAVisualTransition: false,
       signal: new AbortController().signal,
       intercept: (given: { handler?: () => Promise<void>; precommitHandler?: () => Promise<void> }) => {
@@ -102,7 +112,7 @@ const browser = () => {
   /** A link of the page is pressed. */
   const press = (href: string, attributes: Record<string, string>) =>
     dispatch(href, { sourceElement: { getAttribute: (name: string) => attributes[name] ?? null } })
-  return { press, key, navigated, prevented, handlers }
+  return { press, dispatch, key, navigated, prevented, handlers }
 }
 
 const home = Route.define({ id: "home", load: () => Effect.succeed(0) })
@@ -164,3 +174,25 @@ it.live("emulated: Escape stops a navigation still being decided, and the URL st
     expect(router.snapshot().pending).toBeNull()
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
 )
+
+for (const mode of ["native", "emulated"] as const) {
+  it.live(`${mode}: a document a script asks the browser for is left to it, and nothing else is`, () =>
+    Effect.gen(function* () {
+      const page = browser()
+      const router = yield* Router.make({ routes }).pipe(Effect.provide(Navigation.layerBrowser(mode)))
+      yield* Effect.promise(() => expect.poll(() => router.snapshot().screen._tag).toBe("Ready"))
+      const taken = (...event: Parameters<typeof page.dispatch>) => {
+        const before = page.handlers.length + page.prevented.length
+        page.dispatch(...event)
+        return page.handlers.length + page.prevented.length > before
+      }
+      // location.assign, location.replace and location.reload.
+      for (const navigationType of ["push", "replace", "reload"])
+        expect(taken("/sizes", { navigationType })).toBe(false)
+      // history.pushState, info of the app's own, and a browser that does not tell what started it.
+      expect(taken("/sizes", { sameDocument: true })).toBe(true)
+      expect(taken("/sizes", { info: "mine" })).toBe(true)
+      expect(taken("/sizes", { sourceElement: undefined })).toBe(true)
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerMemory, headless))),
+  )
+}

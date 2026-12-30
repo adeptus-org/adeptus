@@ -91,7 +91,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { nextNavigation, counted } = underway
   const drawing = yield* ScreenDrawing
   const moves = yield* HistoryMoves
-  const commits = yield* CommitSteps
+  const { commits } = yield* CommitSteps
   const { firstRedirect } = yield* Redirects.Redirecting
   const decideFound = yield* DestinationDecisions
   const journal = yield* JournalWriter
@@ -351,9 +351,9 @@ export const wire = <A, E, R>(self: Wiring.Wiring<A, E, R>) =>
     Wiring.add(Moves.piece),
     Wiring.add(Drawing.piece),
     Wiring.add(BranchReads.piece),
+    Wiring.add(Commits.piece),
     Wiring.add(Arrivals.piece),
     Wiring.add(Redirects.piece),
-    Wiring.add(Commits.piece),
     Wiring.add(Destinations.piece),
     Wiring.add(navigations),
     Wiring.add(Preloads.piece),

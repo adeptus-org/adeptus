@@ -25,7 +25,7 @@ import { sameMatch } from "../screen/Matches"
 import { levelRead } from "../reads/BranchReads"
 import type { ChainLoaded } from "../reads/BranchReads"
 import { Revalidation, type BranchAnswer } from "../reads/Shapes"
-import type { Committing } from "./Commits"
+import { CommitSteps, type Committing } from "./Commits"
 import type { Restored } from "../history/EntryRetention"
 import type { Expiries } from "./Expiries"
 import { others } from "./Holds"
@@ -44,6 +44,7 @@ import { Refresh, Refreshing } from "../resources/Refresh"
 import { ResourceRevalidation } from "../resources/ResourceRevalidation"
 import { LevelAvailability } from "../reads/Availability"
 import { ScreenNames } from "../screen/ScreenNames"
+import { fromPorts } from "../../store/Store"
 import * as Wiring from "../../effect/Wiring"
 
 // A navigation whose guards let it open: when it moves the URL, what it waits for,
@@ -117,11 +118,13 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { loading, failed, nextScreen } = yield* ScreenNames
   const { prepare, show } = yield* ScreenDrawing
   const { settle } = yield* NavigationOperations
+  const { drawDefect } = yield* CommitSteps
   const { readyScreen } = yield* ScreenResources
   const { hold } = yield* MatchHolds
   const { refreshBehind } = yield* Refreshing
   const { revalidate } = yield* ResourceRevalidation
   const { fromRender } = yield* LevelAvailability
+  const store = yield* fromPorts
   const timing = yield* RouterTiming.make
   const scope = yield* Scope.Scope
   // The newest navigation that has marked its pending and origin: which one may mark
@@ -210,11 +213,25 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       ),
     )
 
-  const behindPage = (to: Destination, chain: ChainLoaded, screenId: ScreenId, source: Source) =>
-    Bool.match(loadedAgain[source] || (to.reloads && source === "cache" && !fromRender(to.found, to.url, to.first)), {
-      onTrue: () => recheck(to, chain, to.found, to.pageKey, Option.some(screenId), source),
-      onFalse: () => Effect.void,
-    })
+  /** Whether another read replaced the page's answer before it was drawn, and the cache
+   * cannot give what that one brought: what it can reaches the screen as any change does. */
+  const replaced = (key: DataKey, { version }: BranchAnswer) =>
+    version !== undefined &&
+    store.ports.cache.current().replaced?.(key, version) === true &&
+    Option.isNone(store.peek(key))
+
+  const behindPage = (to: Destination, chain: ChainLoaded, screenId: ScreenId, source: Source, answer: BranchAnswer) =>
+    Effect.suspend(() =>
+      Bool.match(
+        loadedAgain[source] ||
+          (to.reloads && source === "cache" && !fromRender(to.found, to.url, to.first)) ||
+          replaced(to.pageKey, answer),
+        {
+          onTrue: () => recheck(to, chain, to.found, to.pageKey, Option.some(screenId), source),
+          onFalse: () => Effect.void,
+        },
+      ),
+    )
 
   /** An immediate commit moves the URL now and loads in place. It loads what a
    * deferred one would: its layouts and its page, side by side. */
@@ -288,7 +305,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
                       Effect.andThen(
                         ready.start,
                         Effect.andThen(
-                          behindPage(to, chain, ready.screen.screenId, answer.source),
+                          behindPage(to, chain, ready.screen.screenId, answer.source, answer),
                           to.expiries.catchExpired,
                         ),
                       ),
@@ -315,7 +332,15 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
             held,
             Effect.andThen(to.expiries.listen(), Effect.andThen(to.retainInputs(), arrive(screen.screenId))),
           )
-          return { patch: { screen }, reason: "loading", after: behindScreen(Effect.scoped(work)) }
+          // Nobody waits for an arrival: what it could not draw is drawn as the page's
+          // failure, as when the commit waits for the data.
+          const watched = Effect.catchCause(Effect.scoped(work), (cause) =>
+            Bool.match(Cause.hasInterruptsOnly(cause), {
+              onTrue: () => Effect.failCause(cause),
+              onFalse: () => drawDefect(to.id, url, found, cause),
+            }),
+          )
+          return { patch: { screen }, reason: "loading", after: behindScreen(watched) }
         }),
       )
     })
@@ -479,7 +504,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
             startLayouts(to, chain),
             Effect.andThen(
               ready.start,
-              Effect.andThen(behindPage(to, chain, screenId, source), to.expiries.catchExpired),
+              Effect.andThen(behindPage(to, chain, screenId, source, answer), to.expiries.catchExpired),
             ),
           ),
           "resources-start",

@@ -269,6 +269,10 @@ export const app = App.define({ pages: [home, shell] })`,
               "The server's HTML. Without server rendering, the app's loading screen until the first screen is ready.",
             ],
             [
+              "`location.assign`, `location.reload`, or `navigation.navigate` with no `info`",
+              "Left to the browser: a new document from the server. The app starts again.",
+            ],
+            [
               "A `#fragment` of the page on display",
               "Left to the browser: no load, no new screen, the browser scrolls.",
             ],
@@ -323,7 +327,7 @@ export const Progress = Page.component({
       {
         id: "navigate-from-code",
         title: "Navigate from code",
-        body: 'Inside a component, use the `Navigator` service: return `nav.go(href)`, `nav.go(href, { history: "replace" })`, `nav.back` or `nav.forward` from an event handler. Outside the app, create `src/entry.client.ts`, restart Vite, and hold onto the handle returned by `start`.\n\n`navigate` resolves with `Committed` once the destination\'s screen is committed, or `DocumentLoad` when the address is not the app\'s and the browser loads it as a document. It rejects with `NavigationAborted` when a newer navigation or Stop replaces it, `InvalidHref` for an address it cannot read, or the load\'s error when it fails at the origin. A destination committed with its error screen (`onLoadError: "destination"`) resolves too: read `router.state` to see what is on screen. `history` is `"auto"` by default: a new entry, or the current one replaced when the address is the one on display. Pass `"push"` or `"replace"` to choose. In Effect code, `router.navigate` is interruptible: interrupting it (a timeout, a fiber that ends) gives the navigation up while it is being decided, as Stop does.',
+        body: 'Inside a component, use the `Navigator` service: return `nav.go(href)`, `nav.go(href, { history: "replace" })`, `nav.back` or `nav.forward` from an event handler. Outside the app, create `src/entry.client.ts`, restart Vite, and hold onto the handle returned by `start`.\n\nTo load a document from the server on purpose, as after a sign-in or a new release, call `location.assign(href)` or `location.reload()`: the router leaves both to the browser. To read only the page\'s data again, keep the document and refresh its query with `refresh(args)`.\n\n`navigate` resolves with `Committed` once the destination\'s screen is committed, or `DocumentLoad` when the address is not the app\'s and the browser loads it as a document. It rejects with `NavigationAborted` when a newer navigation or Stop replaces it, `InvalidHref` for an address it cannot read, or the load\'s error when it fails at the origin. A destination committed with its error screen (`onLoadError: "destination"`) resolves too: read `router.state` to see what is on screen. `history` is `"auto"` by default: a new entry, or the current one replaced when the address is the one on display. Pass `"push"` or `"replace"` to choose. In Effect code, `router.navigate` is interruptible: interrupting it (a timeout, a fiber that ends) gives the navigation up while it is being decided, as Stop does.',
         file: "src/entry.client.ts · optional custom entry",
         code: `import { start } from "@adeptus/core/web"
 import { app } from "./app"

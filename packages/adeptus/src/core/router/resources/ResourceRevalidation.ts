@@ -8,9 +8,11 @@ import { keepShown, reportDrawFailure } from "../Background"
 import { dataKeyOf } from "../reads/Addresses"
 import { KeyReads } from "../reads/Loads"
 import { Revalidation } from "../reads/Shapes"
-import { isScreen, partAt, withPart } from "../screen/Parts"
+import { sameMatch } from "../screen/Matches"
+import { isScreen, pageOf, partAt, withPart } from "../screen/Parts"
 import { ScreenState } from "../screen/Screens"
-import type { Found, LoadErrorData } from "../screen/State"
+import { layoutsOf } from "../screen/State"
+import type { Found, LoadErrorData, Part } from "../screen/State"
 import { Lifetimes } from "../session/Generations"
 import { Owners } from "../session/Owners"
 import { drawnThenRetained, EntryHistory } from "../history/EntryRetention"
@@ -95,9 +97,26 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       const screen = now().screen
       yield* arrived(key)
       const data = yield* shownOver(key, answer.data)
+      // A visit may have drawn the same key since this read began, from the answer this one
+      // replaces: it follows too. An answer nobody keeps is told to no screen otherwise.
+      const at = new URL(screen.href, url)
+      const parts: ReadonlyArray<Part> = [...layoutsOf(screen), ...Option.toArray(pageOf(screen))]
+      const arrivals = parts
+        .filter((part) => part.key === key && !mounted.some(({ found }) => sameMatch(found, part)))
+        .flatMap((part) =>
+          Option.toArray(liveOwner(part)).map((owner) => ({
+            found: owner.found,
+            page: Option.map(
+              Option.liftPredicate(part, (level) => "screenId" in level),
+              (level) => level.screenId,
+            ),
+            owner,
+            url: at,
+          })),
+        )
       yield* Effect.forEach(
-        mounted,
-        ({ found, page, owner }) =>
+        [...mounted.map((target) => ({ ...target, url })), ...arrivals],
+        ({ found, page, owner, url }) =>
           Effect.gen(function* () {
             const part = partAt(screen, found, page)
             if (Option.isNone(part)) return
