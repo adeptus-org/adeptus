@@ -1,7 +1,7 @@
 // A page's load that read an input before it changed is no answer to that change: the
 // refresh loads the page again, whatever becomes of that load (it fails, is interrupted,
 // hangs, or lands and its held value is edited as it ends).
-import { Context, Effect, Layer, Match, Schema, Scope } from "effect"
+import { Context, Effect, Fiber, Layer, Match, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "@effect/vitest"
 import { Query, Route, Router } from "../../src"
@@ -279,13 +279,21 @@ it.effect.each(endedLoads)(
 )
 
 // Another tab over the same storage changes the page's input while each attempt of the joined load
-// runs. This session hears of none of it, and the load ends with an answer already old. The
-// refresh of the page still shown, whose visit left for another page, loads it again, or
-// draws what the app wrote meanwhile.
-const outdated = policies.flatMap((policy) => [false, true].map((edited) => ({ policy, edited })))
+// runs, or once its answer landed and the load still ends. This session hears of none of it, and
+// the load ends with an answer already old. The refresh of the page still shown, whose visit left
+// for another page, loads it again, or draws what the app wrote meanwhile.
+const outdated = policies.flatMap((policy) =>
+  (
+    [
+      { change: "each attempt", data: "version 5", builds: 6 },
+      { change: "each attempt, edited here", data: "edited", builds: 5 },
+      { change: "landed", data: "version 2", builds: 3 },
+    ] as const
+  ).map((outcome) => ({ policy, ...outcome })),
+)
 it.effect.each(outdated)(
-  "an answer another tab made old is not the refresh's: $policy, edited $edited",
-  ({ policy, edited }) =>
+  "an answer another tab made old is not the refresh's: $policy, $change",
+  ({ policy, change, data, builds: expected }) =>
     Effect.gen(function* () {
       const backend = Context.get(yield* Layer.build(Cache.atomicMemory), Cache.AtomicStorage)
       const ports = Store.ports(Cache.atomic(Layer.succeed(Cache.AtomicStorage, backend)))
@@ -306,16 +314,21 @@ it.effect.each(outdated)(
             const build = ++builds
             const built = `version ${yield* log.get({})}`
             const attempt = yield* LoadAttempt
-            if (edited && build === 2 && attempt) {
-              const store = yield* Store.Store
-              yield* Scope.addFinalizer(attempt.scope, store.set(Store.key(attempt.key, Schema.String), "edited"))
-            }
-            yield* Effect.sleep(100)
-            // The first build is the first screen's, and the next four are the joined load's.
-            if (build > 1 && build < 6) {
+            const store = yield* Store.Store
+            const changed = Effect.gen(function* () {
               server.version++
               yield* tab.expire([yield* log.keyOfEffect({})])
-            }
+            }).pipe(Effect.orDie)
+            if (build === 2 && attempt && change !== "each attempt")
+              yield* Scope.addFinalizer(
+                attempt.scope,
+                change === "landed"
+                  ? Effect.andThen(changed, Effect.sleep(100))
+                  : store.set(Store.key(attempt.key, Schema.String), "edited"),
+              )
+            yield* Effect.sleep(100)
+            // The first build is the first screen's, and the next four are the joined load's.
+            if (change !== "landed" && build > 1 && build < 6) yield* changed
             return built
           }).pipe(Effect.orDie),
       })
@@ -340,9 +353,9 @@ it.effect.each(outdated)(
         yield* settled(3000)
         const { screen } = router.snapshot()
         expect({ data: screen._tag === "Ready" && screen.data, href: screen.href, builds }).toEqual({
-          data: edited ? "edited" : "version 5",
+          data,
           href: "/",
-          builds: edited ? 5 : 6,
+          builds: expected,
         })
       }).pipe(
         Effect.provide(
@@ -354,4 +367,46 @@ it.effect.each(outdated)(
         ),
       )
     }),
+)
+
+// The app reads the page's query, or preloads it, with services of its own, and that load's
+// input makes the page old: the page reads for itself, once, and the app's read keeps its answer.
+const Reader = Context.Reference<string>("test/joins/Reader", { defaultValue: () => "screen" })
+const askedByApp = policies.flatMap((policy) => (["get", "preload"] as const).map((asked) => ({ policy, asked })))
+it.effect.each(askedByApp)("a page does not take the answer the app asked for: $policy, $asked", ({ policy, asked }) =>
+  Effect.gen(function* () {
+    let reads = 0
+    const log = Query.define("joins/private/log", {
+      success: Schema.String,
+      staleTime: 0,
+      fetch: (_, { respond }) =>
+        Effect.gen(function* () {
+          const read = ++reads
+          yield* Effect.sleep(30)
+          return `${yield* Reader} ${yield* answered(policy, respond, read)}`
+        }),
+    })
+    const opened = Query.define("joins/private/opened", {
+      success: Schema.String,
+      whenStale: "wait",
+      fetch: () => Effect.orDie(log.get({})),
+    })
+    const page = Route.define({
+      id: "p",
+      search: Schema.Struct({ s: Schema.optional(Schema.String) }),
+      query: () => Route.query(opened, {}),
+    })
+    const router = yield* Router.make({ routes: Route.tree([{ path: "/", route: page }]) })
+    yield* Effect.forkChild(router.firstScreen)
+    yield* settled(500)
+    const ask = asked === "get" ? opened.get({}) : Effect.as(router.preload("/?s=2"), "app 2")
+    const app = yield* Effect.forkChild(Effect.provideService(ask, Reader, "app"))
+    yield* settled(5000)
+    const { screen } = router.snapshot()
+    expect({ data: screen._tag === "Ready" && screen.data, reads, app: yield* Fiber.join(app) }).toEqual({
+      data: "screen 3",
+      reads: 3,
+      app: "app 2",
+    })
+  }).pipe(Effect.provide(platform)),
 )

@@ -49,6 +49,21 @@ export const revalidation = (session: LoadSession, roots: ReadonlySet<string> = 
   }
 }
 
+/** The policy with something else said of it, also for each key it was the policy of. */
+const revised = (policy: Revalidation, change: Partial<Omit<Revalidation, "forKey">>) => {
+  const next: Revalidation = {
+    ...policy,
+    ...change,
+    forKey: (key) => (policy.forKey(key) === policy ? next : policy.forKey(key)),
+  }
+  return next
+}
+
+/** The same policy, whose expiry of `key` no load answers any more: its reader refused
+ * that answer, and reads the key again. */
+export const unanswered = (policy: Revalidation, key: string) =>
+  revised(policy, { answering: (other) => (other === key ? undefined : policy.answering?.(other)) })
+
 export const policyFor = (key: string) => Effect.map(CurrentRevalidation, (policy) => policy?.forKey(key))
 
 export const forceInput = (key: DataKey) =>
@@ -66,15 +81,8 @@ export const replacement = (policy: Revalidation | undefined, prior: Intent) => 
   const previous = prior.policy?.inputs
   if (!previous || policy.inputs === "all" || coversInputs(policy.inputs, previous)) return policy
   const inputs = previous === "all" ? "all" : new Set([...policy.inputs, ...previous])
-  const combined: Revalidation = {
-    ...policy,
-    inputs,
-    // It also answers for the inputs of the load it replaces, which no expiry of its own names.
-    renewed: undefined,
-    answering: undefined,
-    forKey: (key) => (policy.forKey(key) === policy ? combined : policy.forKey(key)),
-  }
-  return combined
+  // It also answers for the inputs of the load it replaces, which no expiry of its own names.
+  return revised(policy, { inputs, renewed: undefined, answering: undefined })
 }
 
 export const covers = (active: Intent, needed: Intent) =>

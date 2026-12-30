@@ -28,7 +28,7 @@ import type { DataKey } from "../Ids"
 import type { Landed } from "../cache/CachePort"
 import type { LentLoad } from "../cache/CacheContract"
 import { CurrentRevalidation, covers, policyFor, replacement, type Intent } from "./Revalidation"
-import { Enclosing, Producing } from "./Execution"
+import { Enclosing, ForScreen, Producing } from "./Execution"
 import * as Hints from "./Hints"
 import * as Producers from "./Producers"
 
@@ -90,14 +90,7 @@ export interface LoadSession {
     key: DataKey,
     begin: Effect.Effect<A>,
     run: (begun: A, force: boolean) => Effect.Effect<Landed, unknown>,
-    starting: Starting & {
-      readonly force: boolean
-      /** Whether an answer that already landed is still the key's, for a reader the load
-       * answers after the fact. Without it, only one the cache kept is.
-       * @since 0.8.8
-       */
-      readonly isCurrent?: ((landed: Landed) => boolean) | undefined
-    },
+    starting: Starting & { readonly force: boolean },
     current: () => boolean,
   ) => Effect.Effect<Producers.Producer>
   /** What a live feed asked to read again, and the work it waits for.
@@ -109,12 +102,9 @@ export interface LoadSession {
   readonly interruptAll: Effect.Effect<void>
 }
 
-/** Whether a load still answers its readers: running, or ended with an answer that is still its key's. */
-const answers = (load: Producers.Producer, isCurrent: (landed: Landed) => boolean = ({ keep }) => keep) =>
-  Option.match(Option.fromUndefinedOr(load.fiber.pollUnsafe()), {
-    onNone: () => true,
-    onSome: (exit) => Exit.isSuccess(exit) && isCurrent(exit.value),
-  })
+/** Whether a load has an answer for its readers, or may still have one. */
+const answers = (load: Producers.Producer) =>
+  Option.match(Option.fromUndefinedOr(load.fiber.pollUnsafe()), { onNone: () => true, onSome: Exit.isSuccess })
 
 /** The loads of one session, for as long as the scope lasts: closing it ends them.
  *
@@ -169,7 +159,15 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
       ),
     )
     // The load its starter reads for, if any, counts as waiting for it from the start.
-    const producer = producers.install(key, fiber, starting.failureOwner, intent, at, yield* Enclosing)
+    const producer = producers.install(
+      key,
+      fiber,
+      starting.failureOwner,
+      intent,
+      at,
+      yield* ForScreen,
+      yield* Enclosing,
+    )
     // A failed registration must leave neither a running loader nor a key
     // waiting forever for a gate its caller will never open.
     yield* Option.match(starting.onLoad, {
@@ -193,11 +191,10 @@ export const session: Effect.Effect<LoadSession, never, Scope.Scope> = /*#__PURE
       const policy = yield* policyFor(key)
       const intent = { force: starting.force, policy }
       // The load that was waiting for the very answer that made the key old: joined,
-      // running or landed, unless it ended with an answer that is not its key's (one still
-      // older than a change after its reloads, or a no-store one something replaced
-      // since). An explicit expiry forces the read, and always loads again.
+      // running or landed. Its reader refuses an answer that is not its own, and reads
+      // again without it. An explicit expiry forces the read, and always loads again.
       const answering = intent.force ? undefined : policy?.answering?.(key)
-      if (answering && answers(answering, starting.isCurrent)) {
+      if (answering && answers(answering)) {
         if (starting.onJoin) yield* starting.onJoin(answering)
         return answering
       }
