@@ -263,8 +263,8 @@ function manifest(name, template, sources) {
     "@effect/vitest": "4.2.2",
     "@types/node": "^24.12.0",
     typescript: "7.0.2",
-    vite: "npm:@voidzero-dev/vite-plus-core@8.4.0",
-    "vite-plus": "1.9.0",
+    vite: "npm:@voidzero-dev/vite-plus-core@8.4.5000",
+    "vite-plus": "1.12.0",
     vitest: "5.1.2",
   }
   if (inspected(template)) {

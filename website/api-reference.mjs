@@ -174,14 +174,12 @@ function makeReader(checker, files) {
   })
   /** A module re-exported as a namespace (`export * as Bridge from "./Bridge"`) has no
    * comment of its own: the comment at the top of its module describes it, tags included.
-   * The declaration bundler writes that namespace as `declare namespace Bridge_d_exports`. */
+   * Its symbol is the module's, which the compiler names by its quoted path. */
   const namespaceDocOf = (symbol) => {
     const own = docOf(symbol)
     const handle = symbol.declarations[0]
     const reexported =
-      symbol.flags & SymbolFlags.ValueModule &&
-      !(symbol.flags & SymbolFlags.Variable) &&
-      symbol.name.endsWith("_d_exports")
+      symbol.flags & SymbolFlags.ValueModule && !(symbol.flags & SymbolFlags.Variable) && symbol.name.startsWith('"')
     if (own.doc || !reexported || !handle) return own
     const lines = moduleComment(textOf(String(handle.path))).split("\n")
     const start = lines.findIndex((line) => line.startsWith("@"))
