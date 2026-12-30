@@ -1,6 +1,6 @@
 {
   "name": "@adeptus/core",
-  "version": "0.8.6",
+  "version": "0.8.7",
   "description": "A full-stack router for Effect with typed routes, queries, SSR and browser navigation.",
   "keywords": [
     "adeptus",
