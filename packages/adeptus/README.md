@@ -112,13 +112,13 @@ The browser router runs on the Navigation API: Chromium-based browsers, Safari 2
 
 ### Share a layout
 
-Group pages under a common path. Each page keeps its full URL. In the [Trail notes starter](https://github.com/adeptus-org/adeptus/tree/main/packages/create-adeptus/templates/src), replace the final `App.define` with the following code.
+Group pages under a common path. Each page keeps its full URL. The [Trail notes starter](https://github.com/adeptus-org/adeptus/tree/main/packages/create-adeptus/templates/src) already has a layout, which draws its `Progress` line. Add a header to it:
 
 ```ts
 const shell = App.layout({
   path: "/",
   pages: [home, trail],
-  view: (_, { el, outlet }) => el("section", {}, el("header", {}, "Trail guide"), outlet()),
+  view: (_, ui) => ui.el("div", {}, Progress(ui, {}), ui.el("header", {}, "Trail guide"), ui.outlet()),
 })
 
 export const app = App.define({ pages: [shell] })

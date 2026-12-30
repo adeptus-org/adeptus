@@ -72,7 +72,101 @@ export const app = App.define({ pages: [home, trail] })
 | `onLoadError: "origin"` (default) | A failed `"when-ready"` load keeps the current screen. The link gets `data-navigation="failed"`. |
 | `onLoadError: "destination"`      | The failure moves to the new URL and shows `screens.error`.                                      |
 
-Style `[data-navigation="pending"]` and `[data-navigation="failed"]` on links. Read [references/navigation.md](references/navigation.md) for the error screens, a function `onLoadError`, `RouterStatus` and a test.
+**`"when-ready"` shows nothing by itself. A page that loads data isn't finished until a tap shows that it worked.** If you replace the starter's CSS, keep these rules and adapt their look:
+
+```css
+/* A press shows at once. After it, the 120 ms delay holds the look until the router marks the link at 100 ms. */
+a,
+button {
+  transition: opacity 150ms ease 120ms;
+}
+:is(a, button):active:not(:disabled, [aria-disabled="true"]),
+:is(a, button):is([data-navigation="pending"], [data-navigation="committing"], [aria-busy="true"]) {
+  opacity: 0.6;
+  transition: none;
+}
+[data-navigation="pending"],
+[data-navigation="committing"],
+[aria-busy="true"] {
+  cursor: progress;
+}
+a[data-navigation="failed"]::after {
+  content: " (could not open, try again)";
+  font-size: 0.875em;
+}
+
+/* One line at the top, for every navigation that takes longer than 100 ms. */
+.progress {
+  position: fixed;
+  z-index: 100;
+  inset: env(safe-area-inset-top) 0 auto;
+  height: 3px;
+  overflow: hidden;
+  pointer-events: none;
+  animation: progress-in 150ms ease 100ms both;
+}
+.progress::after {
+  content: "";
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: currentColor;
+  animation: progress-move 1.1s ease-in-out infinite;
+}
+@keyframes progress-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes progress-move {
+  from {
+    translate: -100%;
+  }
+  to {
+    translate: 250%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress::after {
+    width: 100%;
+    animation: none;
+  }
+}
+```
+
+Safari on iPhone skips `:active` on a quick tap and shows its own tap highlight instead. Keep that highlight: do not set `-webkit-tap-highlight-color: transparent`.
+
+`Navigator`, Back and Forward mark no link. Draw `Progress` once in the root layout. For page motion, give `Page.define` its `transitions`:
+
+```ts
+import { Match } from "effect"
+import { App, Motion, Page, RouterStatus } from "@adeptus/core/web"
+
+const Progress = Page.component(
+  { uses: { status: RouterStatus }, follows: ({ status }) => ({ navigation: status.navigation }) },
+  (_, __, ui, { navigation }) =>
+    ui.el("div", {
+      class: "progress",
+      "aria-hidden": "true",
+      ...Match.valueTags(navigation, { Idle: () => ({ hidden: true }), Pending: () => ({}) }),
+    }),
+)
+const home = Page.define({
+  path: "/",
+  transitions: { enter: Motion.fadeIn({ duration: 160 }) },
+  view: (_, { el }) => el("h1", {}, "Home"),
+})
+const shell = App.layout({
+  path: "/",
+  pages: [home],
+  view: (_, ui) => ui.el("div", {}, Progress(ui, {}), ui.outlet()),
+})
+export const app = App.define({ pages: [shell] })
+```
+
+Before you finish, delay a load by 800 ms and tap every kind of link, button and menu item that opens a page. Each must change visibly before the data arrives.
+
+Read [references/navigation.md](references/navigation.md) for the error screens, a function `onLoadError`, `RouterStatus` and a test.
 
 ## 4. Draw and interact
 

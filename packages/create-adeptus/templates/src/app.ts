@@ -1,5 +1,5 @@
-import { Effect, Schema } from "effect"
-import { App, Page } from "@adeptus/core/web"
+import { Effect, Match, Schema } from "effect"
+import { App, Page, RouterStatus } from "@adeptus/core/web"
 
 const trails = ["Calima", "Dapa", "Pance", "Farallones"]
 
@@ -28,4 +28,22 @@ const home = Page.define({
     ),
 })
 
-export const app = App.define({ pages: [home, trail] })
+// The line at the top while a page loads, also after Back or a navigation from code,
+// which mark no link. Its look is `.progress` in style.css.
+const Progress = Page.component(
+  { uses: { status: RouterStatus }, follows: ({ status }) => ({ navigation: status.navigation }) },
+  (_, __, ui, { navigation }) =>
+    ui.el("div", {
+      class: "progress",
+      "aria-hidden": "true",
+      ...Match.valueTags(navigation, { Idle: () => ({ hidden: true }), Pending: () => ({}) }),
+    }),
+)
+
+const shell = App.layout({
+  path: "/",
+  pages: [home, trail],
+  view: (_, ui) => ui.el("div", {}, Progress(ui, {}), ui.outlet()),
+})
+
+export const app = App.define({ pages: [shell] })
