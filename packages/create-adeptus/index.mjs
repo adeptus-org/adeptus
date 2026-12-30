@@ -96,7 +96,7 @@ function agentGuide(template) {
   ]
   const files = [
     "- `src/app.ts`: the pages. `App.define` and `Page.define` from `@adeptus/core/web` declare URLs, data and views.",
-    "- `src/style.css`: global styles, included automatically.",
+    "- `src/style.css`: global styles, included automatically. If you replace it, keep the `data-navigation` and `.progress` rules: they show that a tap worked while a page loads.",
     "- `src/app.test.ts`: a navigation test with `Testing.router` from `@adeptus/core/testing`. Add tests next to it.",
     ...(template === "spa"
       ? []

@@ -51,7 +51,7 @@ Use `Route.define`, `Route.tree` and `Router.Service` from `@adeptus/core` with 
 | fetch on component mount                          | A page `load`, `query` or `resources`                                                                                                                |
 | Shareable tab or filter in `ui.state`             | A `search` schema and typed links                                                                                                                    |
 | Mock `window.history` or happy-dom for navigation | `Testing.router` and `TestClock`                                                                                                                     |
-| A loading spinner component                       | `commit: "immediate"` with `screens.loading`, or the default `"when-ready"`                                                                          |
+| A spinner component for each page                 | `"when-ready"` with a styled `data-navigation` and one `Progress` bar, or `commit: "immediate"` with `screens.loading`                               |
 | Mutate the store for instant feedback             | `action({ ...form, optimistic })` with the form bound by `ServerActions.bind`                                                                        |
 | `querySelector` plus `addEventListener` on render | `on` handlers in `ui.el` attrs and state the view draws, or the `@adeptus/ui` control's callbacks                                                    |
 | A hand-styled `<button>` or `<dialog>`            | `Button`, `Dialog` and the other `@adeptus/ui` controls                                                                                              |
@@ -108,7 +108,101 @@ export const app = App.define({ pages: [home, project] })
 
 ## Decide what stays visible during a navigation
 
-With the default `commit: "when-ready"`, the current screen stays interactive while the next page loads. The URL and the view change together once the data is ready. The link that started the navigation carries `data-navigation="pending"` after a short delay, then `"committing"`, or `"failed"` if the load fails. Style those states in CSS.
+With the default `commit: "when-ready"`, the current screen stays interactive while the next page loads. The URL and the view change together once the data is ready. The link that started the navigation carries `data-navigation="pending"` after a short delay, then `"committing"`, or `"failed"` if the load fails.
+
+**`"when-ready"` shows nothing by itself. A page that loads data isn't finished until a tap shows that it worked.** If you replace the starter's CSS, keep these rules and adapt their look:
+
+```css
+/* A press shows at once. After it, the 120 ms delay holds the look until the router marks the link at 100 ms. */
+a,
+button {
+  transition: opacity 150ms ease 120ms;
+}
+:is(a, button):active:not(:disabled, [aria-disabled="true"]),
+:is(a, button):is([data-navigation="pending"], [data-navigation="committing"], [aria-busy="true"]) {
+  opacity: 0.6;
+  transition: none;
+}
+[data-navigation="pending"],
+[data-navigation="committing"],
+[aria-busy="true"] {
+  cursor: progress;
+}
+a[data-navigation="failed"]::after {
+  content: " (could not open, try again)";
+  font-size: 0.875em;
+}
+
+/* One line at the top, for every navigation that takes longer than 100 ms. */
+.progress {
+  position: fixed;
+  z-index: 100;
+  inset: env(safe-area-inset-top) 0 auto;
+  height: 3px;
+  overflow: hidden;
+  pointer-events: none;
+  animation: progress-in 150ms ease 100ms both;
+}
+.progress::after {
+  content: "";
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: currentColor;
+  animation: progress-move 1.1s ease-in-out infinite;
+}
+@keyframes progress-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes progress-move {
+  from {
+    translate: -100%;
+  }
+  to {
+    translate: 250%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress::after {
+    width: 100%;
+    animation: none;
+  }
+}
+```
+
+Safari on iPhone skips `:active` on a quick tap and shows its own tap highlight instead. Keep that highlight: do not set `-webkit-tap-highlight-color: transparent`.
+
+`Navigator`, Back and Forward mark no link. Draw `Progress` once in the root layout. For page motion, give `Page.define` its `transitions`:
+
+```ts
+import { Match } from "effect"
+import { App, Motion, Page, RouterStatus } from "@adeptus/core/web"
+
+const Progress = Page.component(
+  { uses: { status: RouterStatus }, follows: ({ status }) => ({ navigation: status.navigation }) },
+  (_, __, ui, { navigation }) =>
+    ui.el("div", {
+      class: "progress",
+      "aria-hidden": "true",
+      ...Match.valueTags(navigation, { Idle: () => ({ hidden: true }), Pending: () => ({}) }),
+    }),
+)
+const home = Page.define({
+  path: "/",
+  transitions: { enter: Motion.fadeIn({ duration: 160 }) },
+  view: (_, { el }) => el("h1", {}, "Home"),
+})
+const shell = App.layout({
+  path: "/",
+  pages: [home],
+  view: (_, ui) => ui.el("div", {}, Progress(ui, {}), ui.outlet()),
+})
+export const app = App.define({ pages: [shell] })
+```
+
+Before you finish, delay a load by 800 ms and tap every kind of link, button and menu item that opens a page. Each must change visibly before the data arrives.
 
 `onLoadError` decides where a failed `"when-ready"` load is shown. `"origin"` (the default) keeps the current screen and marks the link failed. `"destination"` moves to the new URL and shows its error screen. A function chooses per error. In `Page.define`, annotate its parameter with the loader's error type when the loader reads `params`. With `commit: "immediate"`, the URL changes at once and `screens.loading` shows until the data arrives. Its failures always show at the destination.
 

@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Added
+
+- New apps show that a tap worked. A pressed link or button dims at once and stays dim until its page opens, and a line at the top shows while any page loads, also after Back or a navigation from code. The line is the `Progress` component of `src/app.ts`, in a root layout. The agent guides have the same rules, for apps that replace the starter's stylesheet.
+
 ### Changed
 
 - `location.assign`, `location.replace`, `location.reload` and writing `location.href` load a document from the server, as they do without a router. The router took them before, so an app could not load a page from the server on purpose, as the security guide and the lint message advise after a sign-in. The same holds for `navigation.navigate(url)` and `navigation.reload()` called with no `info`, and for a `<meta http-equiv="refresh">`. To move within the app from code, use `nav.go(href)`, `tools.navigate(href)` or `router.navigate(href)`. Links, forms, `history.pushState`, Back and Forward are unchanged.

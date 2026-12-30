@@ -55,26 +55,67 @@ a:hover {
   outline-offset: 0.2em;
 }
 
-/* The link that started a navigation says how it goes while the current page
-   stays on screen: "pending" while the next page loads, "committing" while it
-   is drawn, and "failed" if its data could not be loaded. */
-a[data-navigation="pending"],
-a[data-navigation="committing"] {
-  cursor: progress;
-  opacity: 0.6;
-}
+/* What shows that a tap worked, while the current page stays on screen. The router
+   marks the link that started a navigation: "pending" while the next page loads,
+   "committing" while it is drawn, and "failed" if its data could not be loaded. */
 
+/* A press shows at once. After it, the 120 ms delay holds the look until the router marks the link at 100 ms. */
+a,
+button {
+  transition: opacity 150ms ease 120ms;
+}
+:is(a, button):active:not(:disabled, [aria-disabled="true"]),
+:is(a, button):is([data-navigation="pending"], [data-navigation="committing"], [aria-busy="true"]) {
+  opacity: 0.6;
+  transition: none;
+}
+[data-navigation="pending"],
+[data-navigation="committing"],
+[aria-busy="true"] {
+  cursor: progress;
+}
 a[data-navigation="failed"] {
   color: #a12a1b;
 }
-
 a[data-navigation="failed"]::after {
   content: " (could not open, try again)";
   font-size: 0.875em;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  a[data-navigation] {
-    transition: opacity 150ms ease;
+/* One line at the top, for every navigation that takes longer than 100 ms. */
+.progress {
+  position: fixed;
+  z-index: 100;
+  inset: env(safe-area-inset-top) 0 auto;
+  height: 3px;
+  overflow: hidden;
+  pointer-events: none;
+  animation: progress-in 150ms ease 100ms both;
+}
+.progress::after {
+  content: "";
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: currentColor;
+  animation: progress-move 1.1s ease-in-out infinite;
+}
+@keyframes progress-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes progress-move {
+  from {
+    translate: -100%;
+  }
+  to {
+    translate: 250%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress::after {
+    width: 100%;
+    animation: none;
   }
 }
