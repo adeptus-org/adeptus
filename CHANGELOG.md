@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Changed
+
+- `location.assign`, `location.replace`, `location.reload` and writing `location.href` load a document from the server, as they do without a router. The router took them before, so an app could not load a page from the server on purpose, as the security guide and the lint message advise after a sign-in. The same holds for `navigation.navigate(url)` and `navigation.reload()` called with no `info`, and for a `<meta http-equiv="refresh">`. To move within the app from code, use `nav.go(href)`, `tools.navigate(href)` or `router.navigate(href)`. Links, forms, `history.pushState`, Back and Forward are unchanged.
+
 ### Fixed
 
 - A `Menu.RadioItem` is checked from its group's `value` the first time the menu opens, on the server too, and as soon as the value changes. Before, a `Menu.RadioGroup` with only a `name` never checked an item from its `value` or `defaultValue` and never ran its `onValueChange`; with an `id` as well, its items showed the value of the draw before. Other parts that show what the part around them is given had the same delay, such as an accordion trigger whose item becomes disabled.

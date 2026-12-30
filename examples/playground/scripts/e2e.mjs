@@ -160,19 +160,23 @@ async function scenario(type, mode) {
   await settled(page, "Atlas")
   check("jumping to an anchor keeps the pending request alive", (await read(page)).path === ATLAS, await read(page))
 
-  // 6. Every way to navigate goes through the navigate event, with no document load.
-  await press(page, "#via-navigation")
+  // 6. A script that asks the browser itself gets a document; the router's API does not.
+  await Promise.all([page.waitForEvent("load"), press(page, "#via-navigation")])
   await settled(page, "Orbit")
-  await press(page, "#via-location")
+  const navigated = await read(page)
+  await page.evaluate(() => (window.__sameDocument = true))
+  await Promise.all([page.waitForEvent("load"), press(page, "#via-location")])
   await settled(page, "Prism")
+  const located = await read(page)
+  check("navigation.navigate and location.href load a new document", !navigated.marker && !located.marker, {
+    navigated,
+    located,
+  })
+  await page.evaluate(() => (window.__sameDocument = true))
   await press(page, "#via-router")
   await until(page, () => document.querySelector("#navigate-result").textContent.includes("Committed"))
   const routed = await read(page)
-  check(
-    "navigation.navigate, location.href and router.navigate reuse the current document",
-    routed.path === ATLAS && routed.marker,
-    routed,
-  )
+  check("router.navigate reuses the current document", routed.path === ATLAS && routed.marker, routed)
 
   // 7. An action: a POST form with an intent. Shown at once, sent to the server, and
   // the URL and the history stay as they are.
@@ -320,11 +324,7 @@ async function scenario(type, mode) {
   )
 
   // 7b. A link to the address on screen does not add an entry either.
-  await page.evaluate((href) => {
-    const move = navigation.navigate(href)
-    move.committed.catch(() => undefined)
-    move.finished.catch(() => undefined)
-  }, ATLAS)
+  await page.evaluate((href) => Object.assign(document.createElement("a"), { href }).click(), ATLAS)
   await page.waitForTimeout(400)
   check(
     "navigating to the current URL keeps a single history entry",

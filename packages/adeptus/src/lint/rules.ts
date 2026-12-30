@@ -168,7 +168,7 @@ const noBrowserNavigation: CreateRule = {
         '`{{name}}` moves the address without the router. Use the Navigator service: nav.go(href), nav.go(href, { history: "replace" }), nav.back or nav.forward; in a ref, tools.navigate(href).' +
         exception("no-browser-navigation"),
       location:
-        "Writing `{{name}}` loads a new document and drops the app's state. Use nav.go(href) from the Navigator service, or tools.navigate(href) in a ref. To load a document on purpose, as after a sign-in, call location.assign(href)." +
+        "Writing `{{name}}` loads a new document and drops the app's state. Use nav.go(href) from the Navigator service, or tools.navigate(href) in a ref. To load a document on purpose, as after a sign-in, call location.assign(href), which the router leaves to the browser." +
         exception("no-browser-navigation"),
     },
   },

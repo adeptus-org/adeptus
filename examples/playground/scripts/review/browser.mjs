@@ -36,8 +36,7 @@ async function atHome(t, init) {
 test("focus stays on the destination when the page replaces the loading view", async (t) => {
   const page = await atHome(t)
   await page.evaluate(() => {
-    const move = navigation.navigate("/activity")
-    void Promise.allSettled([move.committed, move.finished])
+    Object.assign(document.createElement("a"), { href: "/activity" }).click()
   })
   await page.locator(".activity-list li").first().waitFor()
   const active = await page.evaluate(() => [
@@ -111,8 +110,7 @@ test("Back restores the horizontal scroll position", async (t) => {
   await page.evaluate(() => window.scrollTo({ left: 350, top: 0, behavior: "instant" }))
   assert.equal(await page.evaluate(() => scrollX), 350)
   await page.evaluate(() => {
-    const move = navigation.navigate("/projects/abc")
-    void Promise.allSettled([move.committed, move.finished])
+    Object.assign(document.createElement("a"), { href: "/projects/abc" }).click()
   })
   await page.waitForURL(base + "/projects/abc")
   await page.locator("#view h1").waitFor()

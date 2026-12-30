@@ -427,7 +427,7 @@ export const panel = (host: () => Option.Option<Element>) =>
         location.reload()
       }),
       viaNavigation: Effect.sync(() => {
-        // Not the router's API: the browser's own, which the router hears like any other.
+        // Not the router's API: the browser's own, which loads a document.
         const move = window.navigation.navigate(AppRouter.tree.href(project, { id: orbitId }))
         move.committed?.catch(() => undefined)
         move.finished?.catch(() => undefined)
