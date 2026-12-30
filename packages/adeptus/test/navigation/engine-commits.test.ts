@@ -87,7 +87,7 @@ const run = <A, E>(body: (log: Queue.Queue<string>) => Effect.Effect<A, E, Commi
 it.effect("draws a commit, then mounts its levels, catches its keys up, then its pending changes, then tells it", () =>
   run((log) =>
     Effect.gen(function* () {
-      const commits = yield* CommitSteps
+      const { commits } = yield* CommitSteps
       const { now } = yield* ScreenState
       const { notFound } = yield* ScreenNames
       const id = NavigationId.make(1)
@@ -107,7 +107,7 @@ it.effect("draws a commit, then mounts its levels, catches its keys up, then its
 it.effect("draws nothing for a commit a newer navigation overtook, and tells it it was stopped", () =>
   run((log) =>
     Effect.gen(function* () {
-      const commits = yield* CommitSteps
+      const { commits } = yield* CommitSteps
       const { now, claimScreen } = yield* ScreenState
       const { notFound } = yield* ScreenNames
       const before = now().screen
@@ -128,7 +128,7 @@ it.effect("draws nothing for a commit a newer navigation overtook, and tells it 
 it.effect("tells a commit the history never made that it was stopped, and draws nothing", () =>
   run((log) =>
     Effect.gen(function* () {
-      const commits = yield* CommitSteps
+      const { commits } = yield* CommitSteps
       const { now } = yield* ScreenState
       const { notFound } = yield* ScreenNames
       const before = now().screen

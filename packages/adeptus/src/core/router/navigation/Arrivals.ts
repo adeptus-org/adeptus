@@ -25,7 +25,7 @@ import { sameMatch } from "../screen/Matches"
 import { levelRead } from "../reads/BranchReads"
 import type { ChainLoaded } from "../reads/BranchReads"
 import { Revalidation, type BranchAnswer } from "../reads/Shapes"
-import type { Committing } from "./Commits"
+import { CommitSteps, type Committing } from "./Commits"
 import type { Restored } from "../history/EntryRetention"
 import type { Expiries } from "./Expiries"
 import { others } from "./Holds"
@@ -117,6 +117,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const { loading, failed, nextScreen } = yield* ScreenNames
   const { prepare, show } = yield* ScreenDrawing
   const { settle } = yield* NavigationOperations
+  const { drawDefect } = yield* CommitSteps
   const { readyScreen } = yield* ScreenResources
   const { hold } = yield* MatchHolds
   const { refreshBehind } = yield* Refreshing
@@ -315,7 +316,15 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
             held,
             Effect.andThen(to.expiries.listen(), Effect.andThen(to.retainInputs(), arrive(screen.screenId))),
           )
-          return { patch: { screen }, reason: "loading", after: behindScreen(Effect.scoped(work)) }
+          // Nobody waits for an arrival: what it could not draw is drawn as the page's
+          // failure, as when the commit waits for the data.
+          const watched = Effect.catchCause(Effect.scoped(work), (cause) =>
+            Bool.match(Cause.hasInterruptsOnly(cause), {
+              onTrue: () => Effect.failCause(cause),
+              onFalse: () => drawDefect(to.id, url, found, cause),
+            }),
+          )
+          return { patch: { screen }, reason: "loading", after: behindScreen(watched) }
         }),
       )
     })
