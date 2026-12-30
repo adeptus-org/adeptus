@@ -223,7 +223,7 @@ it.effect("navigates in memory", () =>
       {
         id: "embedded-and-multi-router",
         title: "Beyond full-page browser apps",
-        body: "For a widget with its own history, pass a navigation layer to `start` or `WebRouter.platform`. The initial URL selects the first route. Navigating in memory leaves the host page's address bar and history alone. When you supply `navigation`, the router ignores `navigationMode`.",
+        body: "For a widget with its own history, pass a navigation layer to `start` or `WebRouter.platform`. The initial URL selects the first route. Navigating in memory leaves the host page's address bar and history alone. When you supply `navigation`, the router ignores `navigationMode`.\n\nAn in-memory history moves only when code asks it to. Call `running.navigate(href)` from the host, or return `nav.go(href)` from an event handler with the `Navigator` service. It doesn't hear links or forms: the browser, or the host's own Adeptus router, follows an `<a href>` or submits a `<form>` in the widget. Use buttons to navigate inside the widget, and keep links for addresses of the host page.\n\nThe widget still shares the document. A page's `head` takes the host's title while it is on screen, so leave `head` out of the widget's pages. An address no page matches, or a page that fails to load, sets a title too. After a navigation, the focus goes to the first `[data-router-focus]` of the whole document: pass `focus`, as below, to look only inside the widget.\n\nAdeptus has no history that keeps a widget's address in the host's URL. When a widget needs links, forms and a title of its own, put it in an iframe.",
         file: "src/entry.client.ts · in-memory history",
         check: "compile",
         code: `import { layerMemory } from "@adeptus/core/navigation"
@@ -233,6 +233,7 @@ import { app } from "./app"
 const running = await start(app, {
   root: "#view",
   navigation: layerMemory("https://app.test/"),
+  focus: () => document.querySelector<HTMLElement>("#view [data-router-focus]"),
 })
 if (import.meta.hot) import.meta.hot.dispose(() => running.dispose())`,
       },
