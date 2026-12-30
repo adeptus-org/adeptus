@@ -61,7 +61,7 @@ import * as defaults from "../../dom/defaults"
 import { complete, DEFAULT_STREAM_TIMEOUT, done, streaming } from "./DocumentResponse"
 import type { Pending } from "./LateRead"
 import { lateChunks } from "./LateChunk"
-import type { Reply } from "./DocumentResponse"
+import type { Personal, Reply } from "./DocumentResponse"
 import {
   branchEntry,
   onceAnswers,
@@ -85,6 +85,26 @@ import type { BuiltPayload } from "./PublicJournal"
 import * as Shell from "./Shell"
 import { DocumentShell } from "./Shell"
 import { Beyond, failedScreen, failureAt, nothingMore, sameKey, statusOf } from "./ScreenOutcome"
+
+/** What drawing a screen here gave: its HTML, or none, for the client to draw. A view
+ * with nothing to draw on the server is not one that threw. */
+interface Attempt<A> {
+  readonly drawn: Option.Option<A>
+  readonly threw: boolean
+}
+const notTried: Attempt<never> = { drawn: Option.none(), threw: false }
+const threwDrawing: Attempt<never> = { drawn: Option.none(), threw: true }
+
+/** A document left blank by a view that threw is the server's error, whatever its
+ * screen or the app's `status` say. Its script stays, and the client draws the screen. */
+const drawnStatus = (threw: boolean, status: number) => Bool.match(threw, { onTrue: () => 500, onFalse: () => status })
+
+/** Nobody keeps that document: its error may last one request. */
+const drawnPersonal = (threw: boolean, routeId: RouteId | null, personal: Option.Option<Personal>) =>
+  Bool.match(threw, {
+    onTrue: () => Option.some<Personal>({ routeId, reason: "a view that threw" }),
+    onFalse: () => personal,
+  })
 
 /**
  * The page for a request, run in the request's scope, with its history and its store.
@@ -150,9 +170,13 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
     }
     const drawViews = (screen: AppScreen, mounted: Option.Option<MountedViews>) =>
       writeScreen(renderer, screen, lookup, fallbacks, tools, render, mounted).pipe(
+        Effect.map((drawn): Attempt<Drawn> => ({ drawn, threw: false })),
         Effect.catchCause(
           unlessInterrupted((cause) =>
-            Effect.as(Effect.logWarning("The view could not be drawn on the server.", cause), Option.none<Drawn>()),
+            Effect.as(
+              Effect.logError("The view could not be drawn on the server; the client draws it.", cause),
+              threwDrawing,
+            ),
           ),
         ),
       )
@@ -184,11 +208,12 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Marked: (marked) =>
           Effect.map(
             Option.match(initial, {
-              onNone: () => Effect.succeedNone,
+              onNone: () => Effect.succeed(notTried),
               onSome: (first) => drawViews(first, Option.none()),
             }),
-            (drawn) =>
-              complete(
+            ({ drawn, threw }) => {
+              const answered = drawnStatus(threw, status)
+              return complete(
                 Shell.write(
                   marked,
                   {
@@ -196,16 +221,17 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
                       Option.map(drawn, (one) => one.html),
                       () => "",
                     ),
-                    payload: serializePayload({ ...payload, rendered: Option.isSome(drawn) }),
+                    payload: serializePayload({ ...payload, status: answered, rendered: Option.isSome(drawn) }),
                     tail: "None",
                     render,
                     head,
                   },
                   nonce,
                 ),
-                status,
-                Option.none(),
-              ),
+                answered,
+                drawnPersonal(threw, routeId, Option.none()),
+              )
+            },
           ),
         Parsed: (parsed) =>
           Effect.map(parsed.parse, (dom) =>
@@ -515,7 +541,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
         Option.liftPredicate(screenReads, (reads) => reads.some((read) => !read.storable)),
         { routeId: screen.routeId, reason: "a no-store read" as const },
       ).pipe(Option.orElse(() => Option.as(rejected, { routeId: screen.routeId, reason: "a posted form" as const })))
-      const payloadFor = Effect.fnUntraced(function* (rendered: boolean) {
+      const payloadFor = Effect.fnUntraced(function* (rendered: boolean, status: number) {
         const reusable = yield* Effect.when(
           options.reusable,
           Effect.succeed(Option.isNone(personal) && late.length === 0),
@@ -536,6 +562,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
           ...payload,
           ...withJournal,
           ...withAction,
+          status,
           entries,
           rendered,
           ...(Option.contains(reusable, true) && { sentAt: now }),
@@ -570,8 +597,8 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       const written = yield* Match.valueTags(shell, {
         Marked: (marked) =>
           Effect.gen(function* () {
-            const drawn = yield* Option.match(drawable, {
-              onNone: () => Effect.succeedNone,
+            const { drawn, threw } = yield* Option.match(drawable, {
+              onNone: () => Effect.succeed(notTried),
               onSome: (states) =>
                 drawViews(
                   screen,
@@ -579,8 +606,11 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
                 ),
             })
             const regions = Option.match(drawn, { onNone: () => [], onSome: (one) => one.regions })
+            const answered = drawnStatus(threw, status)
             return {
               regions,
+              status: answered,
+              personal: drawnPersonal(threw, screen.routeId, personal),
               drawn: Option.isSome(drawn),
               parts: Shell.write(
                 marked,
@@ -589,7 +619,7 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
                     Option.map(drawn, (one) => one.html),
                     () => "",
                   ),
-                  payload: yield* payloadFor(Option.isSome(drawn)),
+                  payload: yield* payloadFor(Option.isSome(drawn), answered),
                   tail: Shell.tailOf(late.length > 0, regions.length > 0),
                   render,
                   head,
@@ -612,28 +642,31 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
                 Effect.map(Outlet.mount(router, into, views, { ...fallbacks, head: false }), () => into.innerHTML),
               ).pipe(Effect.provide(Dom.layer({ document: dom.document, base: () => url })))
             // The router draws a parsed shell with its own state, which holds no posted form.
-            const html = yield* Option.match(
+            const { drawn: html, threw } = yield* Option.match(
               Option.filter(root, () => Option.isSome(drawable) && Option.isNone(rejected)),
               {
-                onNone: () => Effect.succeedNone,
+                onNone: () => Effect.succeed(notTried),
                 onSome: (into) =>
                   Effect.matchCauseEffect(draw(into), {
-                    onSuccess: (html) => Effect.succeedSome(html),
+                    onSuccess: (html) => Effect.succeed<Attempt<string>>({ drawn: Option.some(html), threw: false }),
                     onFailure: (cause) =>
                       Effect.as(
-                        Effect.logWarning("The screen could not be drawn on the server; the client draws it.", cause),
-                        Option.none<string>(),
+                        Effect.logError("The screen could not be drawn on the server; the client draws it.", cause),
+                        threwDrawing,
                       ),
                   }),
               },
             )
             if (Option.isSome(root)) root.value.innerHTML = Option.getOrElse(html, () => "")
+            const answered = drawnStatus(threw, status)
             return {
               regions: Arr.empty<RouteRegion>(),
+              status: answered,
+              personal: drawnPersonal(threw, screen.routeId, personal),
               drawn: Option.isSome(html),
               parts: Shell.writeParsed(
                 dom,
-                yield* payloadFor(Option.isSome(html)),
+                yield* payloadFor(Option.isSome(html), answered),
                 late.length > 0,
                 nonce,
                 head,
@@ -645,11 +678,11 @@ export const respond = <Routes extends AnyRoute, Services, Reads, PR, Layouts ex
       // A refused form whose page could not be drawn here answers with its form page.
       if (Option.isSome(rejected) && !written.drawn) return done(rejected.value.fallback, personal)
       return yield* Arr.match(late, {
-        onEmpty: () => Effect.succeed(complete(written.parts, status, personal)),
+        onEmpty: () => Effect.succeed(complete(written.parts, written.status, written.personal)),
         onNonEmpty: (pending) =>
           streaming({
             routeId: screen.routeId,
-            status,
+            status: written.status,
             document: written.parts,
             chunks: lateChunks(payload, pending, written.regions, router.store, nonce),
             timeout: options.streamTimeout ?? DEFAULT_STREAM_TIMEOUT,

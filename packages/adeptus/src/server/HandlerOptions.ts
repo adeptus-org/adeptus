@@ -26,7 +26,8 @@ export interface HandlerOptions<Routes extends AnyRoute, CacheError = never, Cac
   /** The HTTP status of a screen the server loaded (one of routes that read a query),
    * typed by the routes (a failure's own error), or none for the default: 200,
    * Failed 500. An address no route has is 404, one that does not decode 400, and
-   * one whose data the server does not load 200, before anything loads. */
+   * one whose data the server does not load 200, before anything loads. A view that
+   * throws while the server draws it answers 500 whatever this says. */
   readonly status?: (state: RouterState<Routes>) => Option.Option<number>
   /** How long, from the first screen, the response waits for its late entries (60
    * seconds by default). One still loading then is not sent: the document ends, and

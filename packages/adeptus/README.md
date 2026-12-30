@@ -773,7 +773,7 @@ On Cloudflare Workers each isolate keeps its own memory, so leave `keepDocuments
 
 ### Show a page error and return the right HTTP status
 
-An unmatched URL goes to `screens.notFound` with status 404. A matched page can fail while loading its data. A failure its query (or `load.error`) declares answers the document with the `httpApiStatus` annotation of its schema, 422 without one; any other failure is a 500. The same status answers the query endpoint, and a form action's declared `error` its refusal. A status outside 400 to 599 throws `InvalidDeclaration` where the schema is declared. A page's error view receives a wrapper.
+An unmatched URL goes to `screens.notFound` with status 404. A matched page can fail while loading its data. A failure its query (or `load.error`) declares answers the document with the `httpApiStatus` annotation of its schema, 422 without one; any other failure is a 500. A view that throws while the server draws it answers 500 too, whatever `options.status` says: the document is blank and nobody may cache it, its script stays, and the browser tries to draw the screen. Put code that needs the browser in a `Page.ref` or an event handler. The same status answers the query endpoint, and a form action's declared `error` its refusal. A status outside 400 to 599 throws `InvalidDeclaration` where the schema is declared. A page's error view receives a wrapper.
 
 ```ts
 class IssueNotFound extends Schema.TaggedError<IssueNotFound>()(

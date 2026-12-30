@@ -199,7 +199,7 @@ curl -NsS http://localhost:5174/`,
       {
         id: "status-codes",
         title: "Status codes",
-        body: "Each kind of request answers with its own codes. A document's status comes from its screen, and `options.status` in `src/app.server.ts` (or the `status` option of `ServerRouter.handler`) overrides any screen: it returns `Option.some(code)` or `Option.none()` to keep the page's. A declared error says its own status: the `httpApiStatus` annotation of its schema (a query's `error`, a route's `load.error`, a form's `error`), such as `Schema.TaggedError<NotFound>()(\"NotFound\", { id: Schema.String }, { httpApiStatus: 404 })`, answers the document, the query endpoint and the action alike, and 422 without one. Effect's `HttpApiError` classes and `HttpApiSchema.status` set the same key, and a status outside 400 to 599 throws where the schema is declared. A failure the schema does not declare is a 500.",
+        body: "Each kind of request answers with its own codes. A document's status comes from its screen, and `options.status` in `src/app.server.ts` (or the `status` option of `ServerRouter.handler`) overrides the status of a screen whose data the server loaded, unless its first draw threw: it returns `Option.some(code)` or `Option.none()` to keep the page's. A declared error says its own status: the `httpApiStatus` annotation of its schema (a query's `error`, a route's `load.error`, a form's `error`), such as `Schema.TaggedError<NotFound>()(\"NotFound\", { id: Schema.String }, { httpApiStatus: 404 })`, answers the document, the query endpoint and the action alike, and 422 without one. Effect's `HttpApiError` classes and `HttpApiSchema.status` set the same key, and a status outside 400 to 599 throws where the schema is declared. A failure the schema does not declare is a 500.",
         table: {
           headers: ["Request and outcome", "Status"],
           rows: [
@@ -210,6 +210,10 @@ curl -NsS http://localhost:5174/`,
             [
               "Document: a load fails with a declared error / with anything else",
               "its schema's `httpApiStatus`, else `422` / `500`",
+            ],
+            [
+              "Document: a view throws while the server draws it",
+              "`500`, `private, no-store`, with the script: the browser tries to draw the screen",
             ],
             ["Document: the first screen takes longer than `firstScreenTimeout` (30 s)", "`504`"],
             [

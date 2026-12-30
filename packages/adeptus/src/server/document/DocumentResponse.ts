@@ -13,11 +13,11 @@ export const DEFAULT_STREAM_TIMEOUT: Duration.Input = "60 seconds"
 export const DEFAULT_FIRST_SCREEN_TIMEOUT: Duration.Input = "30 seconds"
 
 /** Why a document may be kept by nobody, whatever the app's headers say: a read it was
- * drawn with said `no-store`, entries follow it whose responses nobody knows yet, or it
- * answers a form posted to it. */
+ * drawn with said `no-store`, entries follow it whose responses nobody knows yet, it
+ * answers a form posted to it, or a view threw, which the next request may not see. */
 export interface Personal {
   readonly routeId: RouteId | null
-  readonly reason: "a no-store read" | "late entries" | "a posted form"
+  readonly reason: "a no-store read" | "late entries" | "a posted form" | "a view that threw"
 }
 
 /** A response made whole, or a first screen whose late entries follow it. */
