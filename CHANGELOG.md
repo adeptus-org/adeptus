@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Added
+
+- `TriggerMenu.Input` takes `as: "textarea"`, for suggestions in text of several lines. It draws an `input` as before without it. The example in `TriggerMenu`'s documentation now opens: it keeps `open` and the query in the component's state.
+
 ### Fixed
 
 - A `Menu.RadioItem` is checked from its group's `value` the first time the menu opens, on the server too, and as soon as the value changes. Before, a `Menu.RadioGroup` with only a `name` never checked an item from its `value` or `defaultValue` and never ran its `onValueChange`; with an `id` as well, its items showed the value of the draw before. Other parts that show what the part around them is given had the same delay, such as an accordion trigger whose item becomes disabled.
