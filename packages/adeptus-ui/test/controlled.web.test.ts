@@ -7,7 +7,7 @@ import type { TemplateElement } from "@adeptus/core/renderer/template"
 import * as Cache from "@adeptus/core/cache"
 import { App, Page, WebRouter, start } from "@adeptus/core/web"
 import { expect, it, vi } from "@effect/vitest"
-import { Dialog, Drawer, HoverCard, SegmentedControl, Switch, resolvePart } from "../src/index"
+import { Dialog, Drawer, HoverCard, Menu, Popover, SegmentedControl, Select, Switch, resolvePart } from "../src/index"
 
 const home = Route.define({ id: "home", load: () => Effect.void })
 class Site extends Router.Service<Site>()("test/ui/Controlled", Route.tree([{ path: "/", route: home }])) {}
@@ -381,6 +381,91 @@ it.live("draws a local drawer's data-side from the side given to render, as it c
     yield* Effect.promise(() => expect.poll(sides).toEqual(["top", "top"]))
     yield* SubscriptionRef.set(side, "end")
     yield* Effect.promise(() => expect.poll(sides).toEqual(["right", "right"]))
+  }),
+)
+
+it.live("checks a menu's radio item from its group's value at first opening, as it changes and as one is chosen", () =>
+  Effect.gen(function* () {
+    const order = yield* SubscriptionRef.make("date")
+    const Sort = Page.component(
+      { state: () => ({ open: false, menu: Menu.local({ id: "sort" }) }), follows: () => ({ order }) },
+      (_: {}, __, ui, now) => {
+        const { open, menu } = ui.state.value
+        const group = {
+          name: "by",
+          value: now.order,
+          onValueChange: (next: string) => SubscriptionRef.set(order, next),
+        }
+        return menu.render({ open, onOpenChange: (next) => ui.state.update((s) => ({ ...s, open: next })) }, () =>
+          ui.el(
+            "section",
+            {},
+            Menu.Trigger(ui, menu, {}, "Sort"),
+            Menu.Content(
+              ui,
+              menu,
+              {},
+              Menu.RadioGroup(
+                ui,
+                menu,
+                { slotProps: group },
+                Menu.RadioItem(ui, menu, { slotProps: { value: "name" } }, "name"),
+                // An item may also name its group itself.
+                Menu.RadioItem(ui, menu, { slotProps: { value: "date", group: "by" } }, "date"),
+              ),
+            ),
+          ),
+        )
+      },
+    )
+    const root = yield* mount((ui) => ui.el("main", {}, Sort(ui, {})))
+    const trigger = () => root.querySelector<HTMLElement>("#sort-trigger")
+    yield* Effect.promise(() => expect.poll(trigger).not.toBeNull())
+    const items = () => Array.from(root.querySelectorAll<HTMLElement>('[role="menuitemradio"]'))
+    const checked = () => items().map((item) => item.getAttribute("aria-checked"))
+    trigger()?.click()
+    yield* Effect.promise(() => expect.poll(checked).toEqual(["false", "true"]))
+    yield* SubscriptionRef.set(order, "name")
+    yield* Effect.promise(() => expect.poll(checked).toEqual(["true", "false"]))
+    items()[1]?.click()
+    yield* Effect.promise(() => expect.poll(checked).toEqual(["false", "true"]))
+    expect(yield* SubscriptionRef.get(order)).toBe("date")
+  }),
+)
+
+it.live("draws a local popup as the sheet it opens as", () =>
+  Effect.gen(function* () {
+    // A sheet cancels its animation as it leaves, which happy-dom reports as an unhandled rejection.
+    const cancel = vi.spyOn(Animation.prototype, "cancel").mockImplementation(() => {})
+    yield* Effect.addFinalizer(() => Effect.sync(() => cancel.mockRestore()))
+    const layout = yield* SubscriptionRef.make<"closed" | "sheet">("closed")
+    const Popups = Page.component(
+      {
+        state: () => ({
+          menu: Menu.local({ id: "menu" }),
+          popover: Popover.local({ id: "popover" }),
+          select: Select.local({ id: "select" }),
+        }),
+        follows: () => ({ layout }),
+      },
+      (_: {}, __, ui, now) => {
+        const { menu, popover, select } = ui.state.value
+        const next = now.layout === "closed" ? { open: false } : ({ open: true, presentation: now.layout } as const)
+        return ui.el(
+          "section",
+          {},
+          menu.render(next, () => Menu.Content(ui, menu, {}, "Menu")),
+          popover.render(next, () => Popover.Content(ui, popover, {}, "Popover")),
+          select.render(next, () => Select.Content(ui, select, {}, "Select")),
+        )
+      },
+    )
+    const root = yield* mount((ui) => ui.el("main", {}, Popups(ui, {})))
+    yield* Effect.promise(() => expect.poll(() => root.querySelector("section")).not.toBeNull())
+    const drawn = () =>
+      Array.from(root.querySelectorAll("[data-presentation]"), (el) => el.getAttribute("data-presentation"))
+    yield* SubscriptionRef.set(layout, "sheet")
+    yield* Effect.promise(() => expect.poll(drawn).toEqual(["sheet", "sheet", "sheet"]))
   }),
 )
 

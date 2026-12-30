@@ -20,6 +20,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- A `Menu.RadioItem` is checked from its group's `value` the first time the menu opens, on the server too, and as soon as the value changes. Before, a `Menu.RadioGroup` with only a `name` never checked an item from its `value` or `defaultValue` and never ran its `onValueChange`; with an `id` as well, its items showed the value of the draw before. Other parts that show what the part around them is given had the same delay, such as an accordion trigger whose item becomes disabled.
+- A `local` popup that opens as a sheet is drawn as one: `Menu`, `Popover`, `Select` and the other controls with a `presentation` get `data-presentation="sheet"` and their `Viewport` as they open. With `"auto"`, or with `"sheet"` given only as it opened, they kept `"popover"` until the next draw.
 - A page whose query is built from a `no-store` one no longer loads both again without end after a second navigation to it, such as a link that changes only the search. The screen now takes the answer of the load that read the new `no-store` one, as it already did for a query that is never fresh. That answer is still kept by no one: the screen takes it only while nothing in this tab has replaced it, a later change loads the page again, and so does the next visit. One case still loads again without end: two parts of a screen that read the same never-fresh or `no-store` query.
 
 ## [0.8.7] - 2026-12-30

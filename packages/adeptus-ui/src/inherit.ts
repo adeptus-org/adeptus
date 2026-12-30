@@ -45,6 +45,9 @@ export const gives = (slots: object | undefined, slot: string): boolean =>
 
 export type Props = Readonly<Record<string, unknown>>
 
+/** The props of the parts of one control around a part, by slot. */
+export type Around = Readonly<Record<string, Props>>
+
 /** The author's props, with inherited ones where the author left them out. */
 export const withInherited = (given: object | undefined, inherited: Props): Props => {
   const own: Props = { ...given }
@@ -52,12 +55,12 @@ export const withInherited = (given: object | undefined, inherited: Props): Prop
 }
 
 /** What a part that still lacks inherited props carries: the control it belongs to, what it
- * lacks, and how to draw it again with more, or with what it has once its control will give
- * no more. */
+ * lacks, and how to draw it again with more and with the parts now known around it, or with what
+ * it has once its control will give no more. */
 export interface Heir {
   readonly owner: object
   readonly needs: ReadonlyArray<Inheritance>
-  readonly redraw: (inherited: Props, last: boolean) => TemplateNode<unknown, unknown>
+  readonly redraw: (inherited: Props, around: Around, last: boolean) => TemplateNode<unknown, unknown>
 }
 
 const heir = Symbol("adeptus-ui/heir")
@@ -90,13 +93,14 @@ const redrawn = (
   return children.every((child, index) => child === drawn.children[index]) ? drawn : { ...drawn, children }
 }
 
-/** A part that gives props: its control, by identity and by the SDK's name for it, its slot
- * and the props it gives. */
+/** A part that gives props: its control, by identity and by the SDK's name for it, its slot,
+ * the props it gives and the parts around what is inside it, itself included. */
 interface Giver {
   readonly owner: object
   readonly control: string
   readonly slot: string
   readonly props: Props
+  readonly around: Around
 }
 
 type Taken = ReadonlyArray<readonly [prop: string, value: unknown]>
@@ -115,7 +119,9 @@ const taken =
 
 const given = (giver: Giver) => (waiting: Heir) => {
   const props = waiting.needs.flatMap(taken(giver, waiting))
-  return props.length === 0 ? undefined : waiting.redraw(Object.fromEntries(props), false)
+  return props.length === 0
+    ? undefined
+    : waiting.redraw(Object.fromEntries(props), waiting.owner === giver.owner ? giver.around : {}, false)
 }
 
 /**
@@ -143,7 +149,7 @@ export const settle = <A>(owner: object, drawn: A): A =>
     ? // Settling draws each waiting part as it would have been drawn, so the node keeps its type.
       (redrawn(drawn, (waiting) =>
         waiting.owner === owner && waiting.needs.some((need) => need._tag === "Slot")
-          ? waiting.redraw({}, true)
+          ? waiting.redraw({}, {}, true)
           : undefined,
       ) as A)
     : drawn
