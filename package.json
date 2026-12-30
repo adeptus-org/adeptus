@@ -87,10 +87,10 @@
     "effect": "4.2.2",
     "happy-dom": "^21.0.4",
     "playwright": "^1.66.1",
-    "tsrs": "7.1.0-beta.tsrs7",
+    "tsrs": "7.1.0",
     "typescript": "~7.0.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
-    "vite-plus": "1.9.0",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
+    "vite-plus": "1.12.0",
     "vitest": "5.1.2"
   },
   "overrides": {

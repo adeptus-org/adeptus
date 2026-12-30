@@ -326,12 +326,15 @@ it("gives the generated entry a nonce by the command, whatever the mode or NODE_
     const transform = typeof hook === "function" ? hook : hook?.handler
     // Only the hook's environment is read: the rest of Rollup's context goes unused.
     const context = { environment: { name: "ssr" } } as unknown as ThisParameterType<NonNullable<typeof transform>>
-    return transform?.call(
-      context,
-      readFileSync(join(src, ".adeptus/entry.server.ts"), "utf8"),
-      // A module id as Vite writes it: forward slashes on every platform.
-      normalizePath(root) + "/src/.adeptus/entry.server.ts",
-    )
+    // A module id as Vite writes it: forward slashes on every platform.
+    const id = normalizePath(root) + "/src/.adeptus/entry.server.ts"
+    return transform?.call(context, readFileSync(join(src, ".adeptus/entry.server.ts"), "utf8"), id, {
+      rawId: id,
+      moduleType: "ts",
+      attributes: {},
+      phase: "evaluation",
+      ssr: true,
+    })
   }
   // A build run in development mode (NODE_ENV=development) still marks its scripts with a nonce.
   expect(await transformed("build")).toContain("scriptNonce: true")

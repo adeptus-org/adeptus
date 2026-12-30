@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Security
+
+- New apps start with Vite+ 1.12.0. The 1.9.0 they had is affected by five published advisories, and `npm audit` reported it: files in a repository that is not yours could run code when you used `vp` in it. An existing app upgrades both packages together: `"vite-plus": "1.12.0"` and `"vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000"`.
+
 ## [0.8.6] - 2026-12-30
 
 ### Fixed
