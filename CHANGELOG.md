@@ -21,6 +21,7 @@ Adeptus is pre-1.0. Until 1.0:
 ### Added
 
 - New apps show that a tap worked. A pressed link or button dims at once and stays dim until its page opens, and a line at the top shows while any page loads, also after Back or a navigation from code. The line is the `Progress` component of `src/app.ts`, in a root layout. The agent guides have the same rules, for apps that replace the starter's stylesheet.
+- `TriggerMenu.Input` takes `as: "textarea"`, for suggestions in text of several lines. It draws an `input` as before without it. The example in `TriggerMenu`'s documentation now opens: it keeps `open` and the query in the component's state.
 
 ### Changed
 

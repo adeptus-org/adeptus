@@ -11,7 +11,7 @@ import { createParts, localPrimitive, makePrimitive, type PrimitiveHandle, type 
 export type TriggerMenuHandle = PrimitiveHandle<typeof triggerMenu>
 
 const triggerMenuParts = createParts(triggerMenu, {
-  input: "input",
+  input: { tag: "input", as: ["textarea"] },
   content: { tag: "div", optional: true },
   list: "div",
   item: "div",
@@ -25,11 +25,13 @@ const triggerMenuParts = createParts(triggerMenu, {
 })
 
 /**
- * A list of suggestions that opens when a trigger, such as `@` or `/`, is typed into an input.
+ * A list of suggestions that opens when a trigger, such as `@` or `/`, is typed into an input
+ * or a textarea.
  *
  * `Input` has `aria-autocomplete="list"` and `aria-haspopup="listbox"`, and `Content` holds
  * `List`, a `listbox` of `Item` options. `triggers` lists the texts that open it and what each
- * one lists. It has no form input of its own.
+ * one lists. It has no form input of its own. For text of several lines, give `Input` the option
+ * `as: "textarea"`.
  *
  * @example
  * ```ts
@@ -39,14 +41,18 @@ const triggerMenuParts = createParts(triggerMenu, {
  * const people = ["ada", "grace", "linus"]
  *
  * export const Mentions = Page.component({
- *   state: () => ({ menu: TriggerMenu.local({ id: "mentions", triggers: [{ char: "@" }] }) }),
+ *   state: () => ({ open: false, query: "", menu: TriggerMenu.local({ id: "mentions", triggers: [{ char: "@" }] }) }),
  * }, (_, __, ui) => {
- *   const { menu } = ui.state.value
- *   return menu.render({}, () => ui.el("div", {},
- *     TriggerMenu.Input(ui, menu, { attrs: { "aria-label": "Comment" } }),
+ *   const { query, menu } = ui.state.value
+ *   return menu.render({
+ *     onOpenChange: next => ui.state.update(s => ({ ...s, open: next })),
+ *     onQueryChange: next => ui.state.update(s => ({ ...s, query: next })),
+ *   }, () => ui.el("div", {},
+ *     TriggerMenu.Input(ui, menu, { as: "textarea", attrs: { "aria-label": "Comment" } }),
  *     TriggerMenu.Content(ui, menu, {},
  *       TriggerMenu.List(ui, menu, {},
- *         ...people.map(value => TriggerMenu.Item(ui, menu, { slotProps: { value } }, `@${value}`))))))
+ *         ...people.filter(value => value.startsWith(query)).map(value =>
+ *           TriggerMenu.Item(ui, menu, { slotProps: { value } }, `@${value}`))))))
  * })
  * ```
  *
