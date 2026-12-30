@@ -252,12 +252,27 @@ const planOf = (slots: object | undefined, slot: string, feature: Feature | unde
   gives: gives(slots, slot),
 })
 
-/** The SDK files a part under its `id`, or else its `value`. A slot it finds by `name`, such as
- * a menu's radio group, takes that name as its id, as in the SDK's adapters. */
-const identified = <P extends object>(schema: unknown, props: P): P =>
-  Predicate.hasProperty(schema, "name") && schema.name === "id" && Predicate.hasProperty(props, "name")
-    ? { ...props, id: props.name }
-    : props
+/**
+ * The SDK files a part under its `id`, or else its `value`. A slot it finds by `name`, such as
+ * a menu's radio group, takes that name as its id, as in the SDK's adapters. Two radio groups
+ * of a menu may have items of the same value, so an item's id says its group too, and so does
+ * the `itemKey` by which its indicator finds it. An indicator is told apart by its item.
+ */
+const identified = <P extends object>(schema: unknown, props: P): P => {
+  const read = (prop: string): unknown => Reflect.get(props, prop)
+  const inGroup = (key: unknown) => [read("group"), key].join(":")
+  if (Predicate.hasProperty(schema, "name") && schema.name === "id") return { ...props, id: read("name") ?? read("id") }
+  if (Predicate.hasProperty(schema, "itemKey")) {
+    const radio = read("item") === "radio-item" && read("group") !== undefined
+    const itemKey = radio ? inGroup(read("itemKey")) : read("itemKey")
+    return { ...props, itemKey, id: read("id") ?? [read("item"), itemKey].join(":") }
+  }
+  const grouped =
+    Predicate.hasProperty(schema, "group") &&
+    Predicate.hasProperty(schema.group, "from") &&
+    schema.group.from === "radio-group.name"
+  return grouped && read("group") !== undefined ? { ...props, id: inGroup(read("id") ?? read("value")) } : props
+}
 
 const resolve = (handle: PrimitiveParts<Primitive>, slot: string, schema: unknown, slotProps: unknown) => {
   const publish = handle[handoff]
