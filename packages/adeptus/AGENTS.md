@@ -223,7 +223,7 @@ const shell = App.layout({
 export const app = App.define({ pages: [shell] })
 ```
 
-Before you finish, delay a load by 800 ms and tap every kind of link, button and menu item that opens a page. Each must change visibly before the data arrives.
+Before you finish, delay a load by 800 ms and tap every kind of link, button and menu item that opens a page. Each must change visibly before the data arrives. With DevTools on, the console and the `vp dev` terminal warn of a load that shows nothing.
 
 `onLoadError` decides where a failed `"when-ready"` load is shown. `"origin"` (the default) keeps the current screen and marks the link failed. `"destination"` moves to the new URL and shows its error screen. A function chooses per error. In `Page.define`, annotate its parameter with the loader's error type when the loader reads `params`. With `commit: "immediate"`, the URL changes at once and `screens.loading` shows until the data arrives. Its failures always show at the destination.
 

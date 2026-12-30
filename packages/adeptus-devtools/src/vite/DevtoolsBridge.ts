@@ -1,9 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
 import type { Plugin, ViteDevServer } from "vite"
-import { Effect, Option } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { HttpServerRequest } from "effect/http"
 import { requestOf, send } from "@adeptus/core/node"
-import { BRIDGE_EVENTS, BRIDGE_PATHS } from "../BridgeProtocol"
+import { BRIDGE_EVENTS, BRIDGE_PATHS, BridgeFrame, SilentLoad } from "../BridgeProtocol"
+import { silentLoad } from "../SilentLoads"
 import { boundedText, bridgeHandler } from "./BridgeHttp"
 import { mcpHandler } from "./BridgeMcp"
 import { createBridgeSessions, type BridgeStore, type BridgeStoreOptions } from "./BridgeSessions"
@@ -11,6 +12,9 @@ import { createRuns } from "./HeadlessRuns"
 import { refusal } from "./LocalAccess"
 import { interceptStream } from "./StreamChaos"
 import { popoutHtml } from "./PopoutHtml"
+
+const decodeFrame = Schema.decodeUnknownOption(BridgeFrame)
+const decodeSilentLoad = Schema.decodeUnknownOption(SilentLoad)
 
 export { createBridgeStore, type BridgeStore, type BridgeStoreOptions } from "./BridgeSessions"
 
@@ -93,6 +97,14 @@ export const attachDevtoolsBridge = (server: ViteDevServer, options: DevtoolsBri
   ]) {
     server.ws.on(name, (payload: unknown, client) => sessions.receive(client, name, payload))
   }
+  // The terminal is where an agent that never asks the MCP looks. Vite forwards the page's
+  // warnings there by itself when an agent started it; its first 8.x releases have no such option.
+  const vite: { readonly forwardConsole?: ViteDevServer["config"]["server"]["forwardConsole"] } = server.config.server
+  const forwarded = vite.forwardConsole?.logLevels.includes("warn") ?? false
+  server.ws.on(BRIDGE_EVENTS.silentLoad, (frame: unknown) => {
+    const load = Option.flatMap(decodeFrame(frame), ({ payload }) => decodeSilentLoad(payload))
+    if (Option.isSome(load) && !forwarded) server.config.logger.warn(silentLoad(load.value.href), { timestamp: true })
+  })
 
   /** Answers one request for the bridge or MCP, from this machine only. */
   const answer = Effect.fnUntraced(function* (incoming: IncomingMessage, request: Request, isMcp: boolean) {

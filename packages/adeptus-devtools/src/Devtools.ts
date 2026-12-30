@@ -37,6 +37,7 @@ import * as Changes from "./Changes"
 import * as Channel from "./Channel"
 import * as Picker from "./Picker"
 import * as Highlight from "./Highlight"
+import * as SilentLoads from "./SilentLoads"
 import * as WebMcp from "./WebMcp"
 import * as XrayOverlay from "./XrayOverlay"
 import { captureInstances, instanceElement } from "./CaptureInstances"
@@ -621,6 +622,10 @@ const browserLayer = (document: Document, options: DevtoolsOptions) =>
         Option.fromNullOr(document.querySelector(selector)),
       )
       const watched = yield* Effect.forEach(Option.toArray(root), (element) => Changes.watch(element, panel.changed))
+      const heard = yield* SilentLoads.watch(document, (href) => {
+        view?.console.warn(SilentLoads.silentLoad(href))
+        bridge?.sendSilentLoad({ href })
+      })
       // Sanitize before retention, live delivery, MCP and pop-out history.
       const sinks = Journal.fanout(
         {
@@ -629,6 +634,7 @@ const browserLayer = (document: Document, options: DevtoolsOptions) =>
             // As the event is recorded, not as the panel hears it: what a draw changes is
             // observed before that.
             watched.forEach((renew) => renew())
+            heard(event)
             kept.record(withoutActionFields(event))
           },
         },

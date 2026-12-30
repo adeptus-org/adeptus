@@ -143,6 +143,14 @@ Use **Pick** in the drawer or pop-out and select an element in your app. The anc
 
 A `state` badge marks a component with private local state. **Mount identity** shows its explicit key or logical position among siblings. The renderer consumes the key separately from props. The inspector shows the presence of local state and the values of subscriptions declared in `follows`. The private value of `ui.state.value` stays in the app.
 
+## Loads that show nothing
+
+When a navigation has waited 200 ms and nothing on screen shows it, DevTools writes a warning, once per address:
+
+> Adeptus: opening /orders has waited 200 ms and nothing on screen shows it.
+
+It is in the browser console, in `get_console` and in the terminal of `vp dev`. Style `[data-navigation="pending"]` on the link, or draw a line that follows `RouterStatus.navigation`, which also covers a navigation from code. The check looks at whether the mark changes how the link looks, and at whether anything visible changed since the press. Another change during the wait, such as a live feed, hides a silent load. A longer `pendingAfter` delays the check by as much.
+
 ## MCP and WebMCP
 
 With the bridge installed, Vite prints the endpoint under its own URLs, as in `➜  MCP:     http://localhost:5173/__adeptus/mcp`. It speaks Streamable HTTP. Add it to Claude Code with:

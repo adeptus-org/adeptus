@@ -141,6 +141,19 @@ export const ConsoleEntry = Schema.Struct({
 export type ConsoleEntry = typeof ConsoleEntry.Type
 
 /**
+ * A navigation that waited for its page while nothing on screen showed it. The dev
+ * server prints it in its terminal.
+ *
+ * @since 0.9.0
+ * @category DevTools
+ */
+export const SilentLoad = Schema.Struct({
+  /** An address as a URL writes it: nothing a terminal would take as a command. */
+  href: Schema.String.check(Schema.isPattern(/^[\x21-\x7e]+$/)),
+})
+export type SilentLoad = typeof SilentLoad.Type
+
+/**
  * Where the dev server answers: the bridge's HTTP endpoints and pop-out page, and MCP.
  *
  * @since 0.2.0
@@ -219,4 +232,11 @@ export const BRIDGE_EVENTS = {
    * @category DevTools
    */
   reply: "adeptus:reply",
+  /**
+   * A tab sends a `SilentLoad`: a page whose load shows nothing on screen.
+   *
+   * @since 0.9.0
+   * @category DevTools
+   */
+  silentLoad: "adeptus:silent-load",
 } as const

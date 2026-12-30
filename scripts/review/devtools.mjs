@@ -7,7 +7,7 @@ import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { chromium, webkit } from "playwright"
-import { createServer } from "vite-plus"
+import { createLogger, createServer } from "vite-plus"
 import { checkReplay } from "./replay.mjs"
 
 const cacheDir = await mkdtemp(join(tmpdir(), "router-devtools-"))
@@ -74,7 +74,16 @@ try {
   const nativeWebMcp = process.env.WEBMCP === "1"
   if (nativeWebMcp) process.env.VITE_ROUTER_WEBMCP = "true"
   process.env.ROUTER_DEVTOOLS_TOKEN = crypto.randomUUID()
-  server = await createServer({ root, cacheDir, server: { open: false, port: 5274 }, logLevel: "error" })
+  const customLogger = createLogger("error")
+  const terminal = []
+  customLogger.warn = (message) => terminal.push(message)
+  // Vite forwards the page's warnings by itself when an agent runs this script.
+  server = await createServer({
+    root,
+    cacheDir,
+    server: { open: false, port: 5274, forwardConsole: false },
+    customLogger,
+  })
   await server.listen()
   const address = server.resolvedUrls.local[0]
   // A Streamable HTTP MCP session: initialize once, then call tools within it.
@@ -155,6 +164,20 @@ try {
   assert.deepEqual(hits.map((event) => event.seed?.query).sort(), ["weather/cities", "weather/city", undefined])
   assert.equal(hits.at(-1).data, undefined, "Subsequent cache hits must not copy the payload again")
   const source = await rpc("export_vitest")
+  // The app styles its links, and nothing else says that a page loads: a navigation from
+  // code shows nothing. The page is told, and so are the MCP and the terminal.
+  const silent = async () =>
+    (await rpc("get_console")).entries.filter(({ message }) => message.includes("nothing on screen shows it"))
+  const told = await until(silent, (entries) => entries.length > 0)
+  assert.equal(told.length, 1)
+  assert.match(told[0].message, /opening \/city\/madrid has waited/)
+  assert.equal(terminal.filter((message) => message.includes("/city/madrid")).length, 1)
+  await rpc("navigate", { href: "/" })
+  await rpc("set_chaos_rule", { match: "weather-city", delayMillis: 600 })
+  await replay.locator('.city-card[href^="/city/tokyo"]').first().click()
+  await replay.waitForURL("**/city/tokyo*")
+  assert.equal((await silent()).length, 1, "A link that its mark styles shows its load")
+  await rpc("clear_chaos_rules")
   await replay.close()
   await checkReplay(root, source)
   const data = []

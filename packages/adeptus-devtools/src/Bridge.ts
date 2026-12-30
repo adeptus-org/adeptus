@@ -9,7 +9,14 @@
 import { Effect, Option, Schema } from "effect"
 import { constVoid } from "effect/Function"
 import { Inspector, Journal } from "@adeptus/core"
-import { BRIDGE_EVENTS, BridgeCommand, BridgeFrame, BridgeQuery, type BridgeReply } from "./BridgeProtocol"
+import {
+  BRIDGE_EVENTS,
+  BridgeCommand,
+  BridgeFrame,
+  BridgeQuery,
+  type BridgeReply,
+  type SilentLoad,
+} from "./BridgeProtocol"
 import * as Commands from "./Commands"
 import { capture } from "./ConsoleCapture"
 import { outline } from "./DomOutline"
@@ -173,6 +180,7 @@ export const attach = (
   return {
     sendEvent: (event: RouterEvent) => send(BRIDGE_EVENTS.event, () => encodeEvent(withoutActionFields(event))),
     sendSnapshot,
+    sendSilentLoad: (load: SilentLoad) => send(BRIDGE_EVENTS.silentLoad, () => load),
     pushSnapshot,
     dispose: () => {
       send(BRIDGE_EVENTS.disconnect, () => null)
