@@ -37,15 +37,14 @@ const markup = (node: Drawn | undefined) =>
   }
 
 describe("props a part takes from the part it sits in", () => {
-  // A part drawn before the part it sits in, as children are, reads that part's state from
-  // the draw before: the second draw of the same handle is what the page shows.
-  const settled = <H>(make: Effect.Effect<H, never, Scope.Scope>, draw: (handle: H) => unknown) =>
-    Effect.map(make, (handle) => [draw(handle), draw(handle)][1])
+  // One draw, as on the server: a part shows what the part it sits in gives it at once, though
+  // children are drawn before their parent.
+  const first = <H>(make: Effect.Effect<H, never, Scope.Scope>, draw: (handle: H) => unknown) => Effect.map(make, draw)
 
   it.effect("gives an accordion item's value to its header, trigger and panel", () =>
     Effect.gen(function* () {
       const draw = (explicit: boolean) =>
-        settled(Accordion.make({ id: "faq", defaultValue: ["shipping"] }), (faq) => {
+        first(Accordion.make({ id: "faq", defaultValue: ["shipping"] }), (faq) => {
           const value = explicit ? { slotProps: { value: "shipping" } } : {}
           return faq.render({}, () =>
             Accordion.Root(
@@ -72,10 +71,32 @@ describe("props a part takes from the part it sits in", () => {
     }),
   )
 
+  it.effect("draws a trigger disabled by the item around it, whoever gives it the item's value", () =>
+    Effect.gen(function* () {
+      const faq = yield* Accordion.make({ id: "faq" })
+      const disabled = (off: boolean, explicit: boolean) =>
+        slotted(
+          faq.render({}, () =>
+            Accordion.Item(
+              recorder,
+              faq,
+              { slotProps: { value: "shipping", disabled: off } },
+              Accordion.Trigger(recorder, faq, explicit ? { slotProps: { value: "shipping" } } : {}, "Shipping"),
+            ),
+          ),
+          "accordion-trigger",
+        ).map((trigger) => markup(trigger)?.attrs["data-disabled"])
+      for (const explicit of [false, true]) {
+        expect(disabled(true, explicit)).toEqual([""])
+        expect(disabled(false, explicit)).toEqual([undefined])
+      }
+    }),
+  )
+
   it.effect("gives a toast's id to its title and close button", () =>
     Effect.gen(function* () {
       const draw = (explicit: boolean) =>
-        settled(Toast.make({ id: "toasts" }), (toasts) =>
+        first(Toast.make({ id: "toasts" }), (toasts) =>
           toasts.render({}, () =>
             Toast.Root(
               recorder,
@@ -98,7 +119,7 @@ describe("props a part takes from the part it sits in", () => {
   it.effect("gives a tree item's value to its label and to the items nested in it", () =>
     Effect.gen(function* () {
       const draw = (explicit: boolean) =>
-        settled(Tree.make({ id: "files", defaultExpanded: ["src"] }), (files) =>
+        first(Tree.make({ id: "files", defaultExpanded: ["src"] }), (files) =>
           files.render({}, () =>
             Tree.Root(
               recorder,
@@ -162,7 +183,7 @@ describe("props a part takes from the part it sits in", () => {
   it.effect("gives the parts an SDK feature adds what they take from the parts around them", () =>
     Effect.gen(function* () {
       const sort = (explicit: boolean) =>
-        settled(Menu.make({ id: "sort", defaultOpen: true }), (menu) =>
+        first(Menu.make({ id: "sort", defaultOpen: true }), (menu) =>
           menu.render({}, () =>
             Menu.Content(
               recorder,
@@ -186,8 +207,11 @@ describe("props a part takes from the part it sits in", () => {
         "menuitemradio",
         "menuitemradio",
       ])
+      for (const drawn of [inherited, given]) {
+        expect(slotted(drawn, "menu-radio-item").map((item) => item.attrs?.["aria-checked"])).toEqual(["false", "true"])
+      }
 
-      const list = yield* settled(Select.make({ id: "country", defaultValue: "fr", defaultOpen: true }), (country) =>
+      const list = yield* first(Select.make({ id: "country", defaultValue: "fr", defaultOpen: true }), (country) =>
         country.render({}, () =>
           Select.Content(
             recorder,
@@ -226,6 +250,16 @@ describe("props a part takes from the part it sits in", () => {
       expect(labelledBy(inField())).toEqual([undefined])
       expect(labelledBy(trigger())).toEqual(["country-label"])
       expect(labelledBy(inField(false))).toEqual(["country-label"])
+    }),
+  )
+
+  it.effect("draws a part given its props by hand where render returns more than one node", () =>
+    Effect.gen(function* () {
+      const faq = yield* Accordion.make({ id: "faq", defaultValue: ["shipping"] })
+      const drawn = faq.render({}, () => [
+        Accordion.Trigger(recorder, faq, { slotProps: { value: "shipping" } }, "Shipping"),
+      ])
+      expect(markup(slotted(drawn[0], "accordion-trigger")[0])?.attrs["aria-expanded"]).toBe("true")
     }),
   )
 

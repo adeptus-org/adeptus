@@ -170,8 +170,8 @@ const renderer = <P extends Primitive, T>(
  * state, so the SDK's external work starts while any of its parts is mounted and stops,
  * reversibly, once none is, instead of being destroyed. While mounted, it runs the Effects its
  * callbacks return with the services of the page that draws it, and draws its component again
- * when a surrounding fieldset changes its disabled state, a dialog or drawer finishes closing or
- * a drawer takes a new side.
+ * when a surrounding fieldset changes its disabled state, a popup opens as a sheet or as a
+ * popover again, a dialog or drawer finishes closing or a drawer takes a new side.
  *
  * @since 0.2.0
  * @category Controls
@@ -183,6 +183,12 @@ export const localPrimitive = <P extends Primitive, T = never>(
   let mounted = 0
   let redraw: (() => void) | undefined
   let current = Option.none<{ readonly runner: Runner; readonly scope: Scope.Closeable }>()
+  // The SDK settles whether a popup is a popover or a sheet as it opens, after it is drawn open.
+  const presentation = (): unknown => Reflect.get(instance.get(), "presentation")
+  let laidOut: unknown
+  const layOut = () => {
+    if (presentation() !== laidOut) redraw?.()
+  }
   const mount = Effect.gen(function* () {
     mounted += 1
     if (Option.isSome(current)) return
@@ -197,10 +203,13 @@ export const localPrimitive = <P extends Primitive, T = never>(
         const exited = watchExit && changed.includes("mounted") && Reflect.get(instance.get(), "mounted") === false
         const moved = watchSide && changed.includes("side")
         if (exited || moved || changed.some((key) => surroundings.has(key))) redraw?.()
+        else layOut()
       },
     )
     yield* Scope.addFinalizer(scope, Effect.sync(unsubscribe))
     keep(instance)
+    // Without a trigger, the first part mounts once the popup is already open.
+    layOut()
   })
   const unmount = Effect.suspend(() => {
     mounted -= 1
@@ -219,6 +228,7 @@ export const localPrimitive = <P extends Primitive, T = never>(
       () => Option.map(current, ({ runner }) => runner),
       (again) => {
         redraw = again
+        laidOut = presentation()
       },
     ),
   )
