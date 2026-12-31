@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // What is on screen and can no longer be drawn is its page's failure, as when a navigation
 // to it throws: the old picture does not stay as if it were true.
-import { Context, Deferred, Effect, Layer, Logger, Match, Option, Schema, SubscriptionRef } from "effect"
+import { Context, Deferred, Effect, Layer, Logger, Match, Option, Schema, SchemaGetter, SubscriptionRef } from "effect"
 import { expect, it } from "@effect/vitest"
 import { Query, Route } from "../../src"
 import { Store } from "../../src/advanced"
@@ -382,6 +382,92 @@ it.live.each([
     yield* Effect.promise(() => expect.poll(() => released).toEqual([1]))
     expect(started).toEqual([])
   }),
+)
+
+it.live.each(["fails", "stays"] as const)(
+  "a page kept in its history entry that %s while its data is encoded: what follows only if it stays",
+  (outcome) =>
+    Effect.gen(function* () {
+      const count = yield* SubscriptionRef.make(1)
+      const encoding = yield* Deferred.make<void>()
+      const encoded = yield* Deferred.make<void>()
+      const events: Array<string> = []
+      let watched = () => false
+      /** A string whose encoder does `work` once the second visit to the page is drawn. */
+      const encodedWith = (work: Effect.Effect<unknown>) =>
+        Schema.String.pipe(
+          Schema.decodeTo(Schema.String, {
+            decode: SchemaGetter.transform((value: string) => value),
+            encode: SchemaGetter.transformEffect((value: string) =>
+              Effect.as(Effect.when(work, Effect.sync(watched)), value),
+            ),
+          }),
+        )
+      const says = (event: string) => Effect.sync(() => void events.push(event))
+      const Data = Query.define(`test/failed-redraw/kept/${outcome}`, {
+        success: encodedWith(Effect.andThen(Deferred.succeed(encoding, undefined), Deferred.await(encoded))),
+        staleTime: 0,
+        whenStale: "draw",
+        fetch: () => Effect.as(says("page read"), "page"),
+      })
+      const Fresh = Query.define(`test/failed-redraw/kept-fresh/${outcome}`, {
+        success: encodedWith(says("resource encoded")),
+        staleTime: "1 hour",
+        fetch: () => Effect.succeed("fresh"),
+      })
+      const Stale = Query.define(`test/failed-redraw/kept-stale/${outcome}`, {
+        success: Schema.String,
+        staleTime: 0,
+        whenStale: "draw",
+        fetch: () => Effect.as(says("resource read"), "stale"),
+      })
+      const Live = Page.component({ uses: {}, follows: () => ({ count }) }, (_: {}, _services, ui, now) =>
+        ui.el("b", {}, draw(now.count)),
+      )
+      const home = Page.define({ path: "/", view: (_, ui) => ui.el("p", {}, "Home") })
+      const kept = Page.define({
+        path: "/kept",
+        persist: true,
+        query: () => Route.query(Data, {}),
+        resources: () => ({ fresh: Route.query(Fresh, {}), stale: Route.query(Stale, {}) }),
+        view: (page, ui) => ui.el("p", {}, page.data, " ", Live(ui, {})),
+      })
+      const root = document.createElement("div")
+      const running = yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          start(App.define({ pages: [home, kept] }), {
+            root,
+            navigation: Navigation.layerMemory("https://app.test/"),
+          }),
+        ),
+        (one) => Effect.promise(() => one.dispose()),
+      )
+      const settles = (href: "/" | "/kept", reads: number) =>
+        Effect.promise(async () => {
+          await running.navigate(href)
+          await expect.poll(() => events.length).toBe(reads)
+        })
+      yield* Effect.promise(() => running.firstScreen())
+      yield* settles("/kept", 2)
+      yield* settles("/", 2)
+      events.length = 0
+      watched = () => running.snapshot().screen.href === "/kept"
+      const navigated = running.navigate("/kept")
+      yield* Deferred.await(encoding)
+      expect(root.textContent).toBe("page 1")
+      expect(events).toEqual([])
+      if (outcome === "fails") {
+        yield* SubscriptionRef.set(count, 2)
+        yield* Effect.promise(() => expect.poll(() => running.snapshot().screen._tag).toBe("Failed"))
+      }
+      yield* Deferred.succeed(encoded, undefined)
+      yield* Effect.promise(() => navigated)
+      // Whatever starts late has started by then.
+      yield* Effect.sleep(100)
+      expect([...new Set(events)].sort()).toEqual(
+        outcome === "fails" ? [] : ["page read", "resource encoded", "resource read"],
+      )
+    }),
 )
 
 it.live("a component of an error view that throws is only logged, and the ones beside it are still drawn", () =>

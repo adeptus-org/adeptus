@@ -220,12 +220,15 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     store.ports.cache.current().replaced?.(key, version) === true &&
     Option.isNone(store.peek(key))
 
+  /** Reads the page again behind it, if its answer asks for it. Not for a page that
+   * failed meanwhile: its services are gone, and its read would keep their absence. */
   const behindPage = (to: Destination, chain: ChainLoaded, screenId: ScreenId, source: Source, answer: BranchAnswer) =>
     Effect.suspend(() =>
       Bool.match(
-        loadedAgain[source] ||
-          (to.reloads && source === "cache" && !fromRender(to.found, to.url, to.first)) ||
-          replaced(to.pageKey, answer),
+        now().screen.screenId === screenId &&
+          (loadedAgain[source] ||
+            (to.reloads && source === "cache" && !fromRender(to.found, to.url, to.first)) ||
+            replaced(to.pageKey, answer)),
         {
           onTrue: () => recheck(to, chain, to.found, to.pageKey, Option.some(screenId), source),
           onFalse: () => Effect.void,
