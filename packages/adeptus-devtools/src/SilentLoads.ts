@@ -1,4 +1,4 @@
-import { Effect, FiberHandle, MutableRef } from "effect"
+import { Effect, FiberHandle, MutableRef, Result } from "effect"
 import type { Scope } from "effect"
 import { constVoid } from "effect/Function"
 import type { Journal } from "@adeptus/core"
@@ -18,63 +18,67 @@ const visible = (element: Element) => {
   return width * height > 0 && element.checkVisibility({ opacityProperty: true, visibilityProperty: true })
 }
 
-/** What a sign of a load changes, wherever on the page it is: few enough to read of
- * every element. */
-const signs = [
-  "display",
-  "visibility",
-  "opacity",
-  "content",
-  "color",
-  "background-color",
-  "background-image",
-  "border-top-color",
-  "border-bottom-width",
-  "outline-style",
-  "box-shadow",
-  "filter",
-  "transform",
-  "translate",
-  "scale",
-  "clip-path",
-  "width",
-  "height",
-  "animation-name",
-]
+/** The rules of a stylesheet, or none of one from another site, which cannot be read. */
+const rulesOf = (sheet: CSSStyleSheet): ReadonlyArray<CSSRule> =>
+  Result.getOrElse(
+    Result.try(() => Array.from(sheet.cssRules)),
+    () => [],
+  )
 
-/** How an element and what it holds look, by some properties or by all of them but the
- * pointer, which a phone does not show. */
-const looksOf = (view: Window, element: Element, properties?: ReadonlyArray<string>) =>
-  [element, ...element.querySelectorAll("*")]
-    .flatMap((part) =>
-      [undefined, "::before", "::after"].map((pseudo) => {
-        const style = view.getComputedStyle(part, pseudo)
-        return (properties ?? Array.from(style).filter((name) => name !== "cursor" && !name.startsWith("transition")))
-          .map((name) => style.getPropertyValue(name))
-          .join()
-      }),
+/** The elements a selector is of: those its pseudo-elements belong to. */
+const withoutPseudoElements = (selector: string) =>
+  selector.replace(/(^|[\s>+~,(])::[\w-]+(\([^)]*\))?/g, "$1*").replace(/::[\w-]+(\([^)]*\))?/g, "")
+
+/** A nested rule's selector, written out with its parent's. */
+const nestedIn = (parent: string | undefined, selector: string) => {
+  if (parent === undefined) return selector
+  return selector.includes("&") ? selector.replaceAll("&", `:is(${parent})`) : `:is(${parent}) :is(${selector})`
+}
+
+/** Whether a style changes a look: more than the pointer, which a phone does not show,
+ * or how a change moves. */
+const changesLook = (style: CSSStyleDeclaration) =>
+  Array.from(style).some((name) => name !== "cursor" && !name.startsWith("transition"))
+
+/**
+ * Whether the app styles the mark, on what started the navigation or elsewhere from it,
+ * as `body:has([data-navigation])` does. Read from the rules, and not by taking the mark
+ * off to compare: that would restart what it moves. A rule that applies counts even if
+ * another one overrides it.
+ */
+const styled = (document: Document, view: Window & typeof globalThis) => {
+  const applies = (selector: string) =>
+    Result.getOrElse(
+      Result.try(() => document.querySelector(selector) !== null),
+      // One that cannot be written out counts: a warning is missed, never invented.
+      () => true,
     )
-    .join("|")
-
-/** Whether the app styles the mark: on what started the navigation, or elsewhere from
- * it, as `body:has([data-navigation])` does. */
-const styled = (document: Document, view: Window) => {
-  const marked = document.querySelector("[data-navigation]")
-  const mark = marked?.getAttribute("data-navigation")
-  if (!marked || !mark) return false
-  const differs = (looks: () => string) => {
-    const running = new Set(document.getAnimations())
-    const withMark = looks()
-    marked.removeAttribute("data-navigation")
-    const without = looks()
-    // A look that changes in a transition is still the one it leaves: what starts or
-    // stops with the mark tells.
-    const left = document.getAnimations()
-    const moved = left.length !== running.size || left.some((animation) => !running.has(animation))
-    marked.setAttribute("data-navigation", mark)
-    return moved || withMark !== without
-  }
-  return differs(() => looksOf(view, marked)) || differs(() => looksOf(view, document.documentElement, signs))
+  /** `parent` is the selector of the rule these are nested in, if any. */
+  const signs = (rules: ReadonlyArray<CSSRule>, parent?: string): boolean =>
+    rules.some((rule) => {
+      if ("styleSheet" in rule && rule.styleSheet instanceof view.CSSStyleSheet) return inSheet(rule.styleSheet)
+      if (!`${parent} ${rule.cssText}`.includes("data-navigation")) return false
+      if (rule instanceof view.CSSMediaRule && !view.matchMedia(rule.media.mediaText).matches) return false
+      const selector =
+        rule instanceof view.CSSStyleRule ? nestedIn(parent, withoutPseudoElements(rule.selectorText)) : parent
+      const said =
+        selector !== undefined &&
+        "style" in rule &&
+        rule.style instanceof view.CSSStyleDeclaration &&
+        (selector + rule.style.cssText).includes("data-navigation") &&
+        changesLook(rule.style) &&
+        applies(selector)
+      const within = "cssRules" in rule && rule.cssRules instanceof view.CSSRuleList ? Array.from(rule.cssRules) : []
+      return said || signs(within, selector)
+    })
+  const inSheet = (sheet: CSSStyleSheet): boolean =>
+    !sheet.disabled &&
+    (sheet.media.length === 0 || view.matchMedia(sheet.media.mediaText).matches) &&
+    signs(rulesOf(sheet))
+  return (
+    document.querySelector("[data-navigation]") !== null &&
+    [...document.styleSheets, ...document.adoptedStyleSheets].some(inSheet)
+  )
 }
 
 /** How many changed elements are kept between two presses: the latest, so that a page
@@ -132,10 +136,11 @@ const loading = "Loading "
 
 /**
  * Tells of a page whose load shows nothing: 100 ms after the router announces the
- * navigation as pending, which it does `pendingAfter` into the load, its mark is not
- * styled and nothing visible changed since the press. A page with `commit: "immediate"`
- * draws its loading screen instead and is never told of. Each address is told once. A change that has nothing to do with the
- * navigation, such as a live feed, hides a silent load: it is missed, never invented.
+ * navigation as pending, which it does `pendingAfter` into the load, no rule
+ * styles its mark and nothing visible changed since the press. A navigation that commits
+ * at once draws its loading screen instead and is not announced. Each address is told
+ * once. A change that has nothing to do with the navigation, such as a live feed, hides a
+ * silent load: it is missed, never invented.
  *
  * Returns what hears the journal's events.
  */

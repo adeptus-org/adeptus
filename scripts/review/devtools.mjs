@@ -201,7 +201,7 @@ try {
     const bar = document.createElement("style")
     bar.id = "bar"
     bar.textContent =
-      'body:has(a[data-navigation="pending"])::before{content:"";position:fixed;inset:0 0 auto;height:3px;background:red}'
+      'body::before{content:"";position:fixed;inset:-9px 0 auto;height:3px;background:red}body:has(a[data-navigation="pending"])::before{top:0}'
     document.head.append(bar)
   })
   await openCity("sydney")
