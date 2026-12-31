@@ -81,8 +81,8 @@ const deep = "/trails/Calima"
 // 50 (153,426). The starter's own `Progress`, in a layout, added about 1,200 (154,622), and
 // `RouterStatus.failure` with its notice about 50 (154,674).
 // Drawing the failure of a page that can no longer be drawn added about 380 (155,093),
-// and ending that page's loads and falling back on the app's error view about 230 (155,321).
-const clientBudget = 155_380
+// and ending that page's loads and falling back on the app's error view about 350 (155,442).
+const clientBudget = 155_500
 
 async function exercise(project, template, mode) {
   const { createServer, preview } = await import(pathToFileURL(join(project, "node_modules/vite-plus/dist/index.js")))

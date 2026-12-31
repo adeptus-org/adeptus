@@ -25,15 +25,19 @@ const mounted = Effect.fnUntraced(function* (
     | "two components"
     | "error view"
     | "broken error view"
+    | "broken app error view"
     | "caught"
     | "page data"
     | "resource",
-  provided: Layer.Layer<never> = Layer.empty,
+  { provided = Layer.empty, holds }: { readonly provided?: Layer.Layer<never>; readonly holds?: string } = {},
 ) {
   const held = { value: 1 }
   const released: Array<number> = []
   const count = yield* SubscriptionRef.make(1)
   const refusal = yield* Deferred.make<void>()
+  const painted = yield* Deferred.make<void>()
+  const transition = yield* Deferred.make<void>()
+  const failures: Array<string> = []
   class Level extends Context.Service<Level, { readonly built: number }>()("test/failed-redraw/Level") {}
   let built = 0
   const level = Layer.effect(
@@ -86,18 +90,31 @@ const mounted = Effect.fnUntraced(function* (
         run: () => Effect.never,
       }),
     }),
-    screens: {
-      error: ({ error }, ui) => {
-        if (part === "broken error view") throw new Error("cannot draw the error")
-        return ui.el("p", {}, `Error ${error._tag} `, ...(part === "error view" ? [Live(ui, {}), After(ui, {})] : []))
-      },
+    head: {
+      uses: {},
+      follows: () => ({ count }),
+      compute: (screen, _, now) => ({ title: `${screen._tag} ${now.count}` }),
     },
+    screens:
+      part === "broken app error view"
+        ? {}
+        : {
+            error: ({ error }, ui) => {
+              if (part === "broken error view") throw new Error("cannot draw the error")
+              return ui.el(
+                "p",
+                {},
+                `Error ${error._tag} `,
+                ...(part === "error view" ? [Live(ui, {}), After(ui, {})] : []),
+              )
+            },
+          },
     view: (page, ui) =>
       ui.el(
         "main",
         {},
         ...Match.value(part).pipe(
-          Match.whenOr("page component", "broken error view", () => [Live(ui, {})]),
+          Match.whenOr("page component", "broken error view", "broken app error view", () => [Live(ui, {})]),
           Match.when("two components", () => [Live(ui, {}), Live(ui, {})]),
           Match.when("caught", () => [Careful(ui, {})]),
           Match.whenOr("page data", "error view", () => [draw(page.data)]),
@@ -113,11 +130,16 @@ const mounted = Effect.fnUntraced(function* (
       ),
   })
   const other = Page.define({ path: "/other", view: (_, ui) => ui.el("p", {}, "Other") })
+  const started: Array<string> = []
   const stopped: Array<string> = []
   const slow = Page.define({
     path: "/slow",
     commit: "immediate",
-    load: () => Effect.onInterrupt(Effect.never, () => Effect.sync(() => void stopped.push("slow"))),
+    load: () =>
+      Effect.sync(() => void started.push("slow")).pipe(
+        Effect.andThen(Effect.never),
+        Effect.onInterrupt(() => Effect.sync(() => void stopped.push("slow"))),
+      ),
     screens: {
       loading: (_, ui) => ui.el("p", {}, "Loading ", Live(ui, {})),
       error: ({ error }, ui) => ui.el("p", {}, `Slow ${error._tag}`),
@@ -137,11 +159,36 @@ const mounted = Effect.fnUntraced(function* (
   yield* Effect.addFinalizer(() => Effect.sync(() => root.remove()))
   const running = yield* Effect.acquireRelease(
     Effect.promise(() =>
-      start(App.define({ pages: [shell] }), {
-        root,
-        provide: Layer.merge(logger, provided),
-        navigation: Navigation.layerMemory("https://app.test/"),
-      }),
+      start(
+        App.define({
+          pages: [shell],
+          screens: {
+            error: Page.screen(({ error }, ui) => {
+              failures.push(error._tag)
+              if (part === "broken app error view") throw new Error("cannot draw the app's error")
+              return ui.el("p", {}, "App error")
+            }),
+          },
+        }),
+        {
+          root,
+          provide: Layer.merge(logger, provided),
+          navigation: Navigation.layerMemory("https://app.test/"),
+          // A transition to `holds` returns long after it drew.
+          renderer: (_, base) => ({
+            ...base,
+            show: (change, apply) =>
+              change.to.href === holds
+                ? base
+                    .show(change, apply)
+                    .pipe(
+                      Effect.andThen(Deferred.succeed(painted, undefined)),
+                      Effect.andThen(Deferred.await(transition)),
+                    )
+                : base.show(change, apply),
+          }),
+        },
+      ),
     ),
     (one) => Effect.promise(() => one.dispose()),
   )
@@ -153,6 +200,10 @@ const mounted = Effect.fnUntraced(function* (
     held,
     count,
     refusal,
+    painted,
+    transition,
+    failures,
+    started,
     stopped,
     released,
     home,
@@ -276,10 +327,9 @@ it.live(
 it.live("a screen DevTools shows on purpose that can no longer be drawn leaves the real one alone", () =>
   Effect.gen(function* () {
     const session = yield* scopedInspection
-    const { count, logs, root, running, shows } = yield* mounted(
-      "error view",
-      Layer.succeedContext(ScreenOverrides.context(session)),
-    )
+    const { count, logs, root, running, shows } = yield* mounted("error view", {
+      provided: Layer.succeedContext(ScreenOverrides.context(session)),
+    })
     const preview = Option.getOrThrow(session.inspectElement(root, root).screen)
     preview.setOverride("error")
     yield* shows("Shell Error LoadDefect 11")
@@ -293,17 +343,44 @@ it.live("a screen DevTools shows on purpose that can no longer be drawn leaves t
   }),
 )
 
-it.live("an error view that throws at once: the app's own takes its place, and both errors are logged", () =>
+it.live.each([
+  ["broken error view", "App error"],
+  ["broken app error view", ""],
+] as const)("a %s: the app's own is drawn once, or nothing, and the document follows the failure", ([part, left]) =>
   Effect.gen(function* () {
-    const { count, logs, running, shown, shows } = yield* mounted("broken error view")
+    const { count, failures, logs, running, shows } = yield* mounted(part)
     yield* shows("Shell 1")
     yield* SubscriptionRef.set(count, 2)
-    yield* Effect.promise(() => expect.poll(shown).toContain("Something went wrong loading this page."))
-    expect(shown()).not.toContain("Shell")
+    yield* shows(left)
+    expect(failures).toEqual(["LoadDefect"])
     expect(logs.join()).toContain("The failure of a screen could not be drawn")
     expect(running.snapshot().screen._tag).toBe("Failed")
+    yield* SubscriptionRef.set(count, 3)
+    yield* Effect.promise(() => expect.poll(() => document.title).toBe("Failed 3"))
     yield* Effect.promise(() => running.navigate("/other"))
     yield* shows("Shell Other")
+  }),
+)
+
+it.live.each([
+  ["caught", "/slow", "Shell Loading 1", "Slow LoadDefect"],
+  ["layout component", "/other", "Shell 1Other", "App error"],
+] as const)("a screen that fails before its transition ends starts nothing: %s", ([part, href, before, after]) =>
+  Effect.gen(function* () {
+    const { count, painted, released, running, shown, shows, started, transition } = yield* mounted(part, {
+      holds: href,
+    })
+    const navigated = running.navigate(href)
+    yield* Deferred.await(painted)
+    yield* shows(before)
+    yield* SubscriptionRef.set(count, 2)
+    yield* Effect.promise(() => expect.poll(() => running.snapshot().screen._tag).toBe("Failed"))
+    expect(shown()).toContain(after)
+    yield* Deferred.succeed(transition, undefined)
+    yield* Effect.promise(() => navigated)
+    // The page before it ended with the navigation, and nothing holds the layout now.
+    yield* Effect.promise(() => expect.poll(() => released).toEqual([1]))
+    expect(started).toEqual([])
   }),
 )
 

@@ -61,6 +61,8 @@ export const viewsOn = <Rt extends AnyRoute>(on: OnScreen<Rt>) => [
 export interface Stopped<Rt extends AnyRoute> {
   readonly shown: OnScreen<Rt>
   readonly error: unknown
+  /** It is the page's own view that threw: not a layout's, the frame's or a listener. */
+  readonly byPage?: boolean
 }
 
 /** What doing a plan comes to: what is on screen after it, or where it stopped. */
