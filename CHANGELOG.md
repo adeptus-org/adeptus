@@ -30,6 +30,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- A link to a page whose guard refuses it, with the failure kept at its origin, gets `data-navigation="failed"`, and the refusal is announced and logged, as for a load that fails. Before, only `status.link(href)` said so, and a link that had failed earlier kept its mark.
 - A `Menu.RadioItem` is checked from its group's `value` the first time the menu opens, on the server too, and as soon as the value changes. Before, a `Menu.RadioGroup` with only a `name` never checked an item from its `value` or `defaultValue` and never ran its `onValueChange`; with an `id` as well, its items showed the value of the draw before. Other parts that show what the part around them is given had the same delay, such as an accordion trigger whose item becomes disabled.
 - Two `Menu.RadioGroup`s in one menu may have items of the same value. Before, choosing an item of the first group changed the second. A radio item's generated element `id` now names its group twice, as in `view-item-sort-sort:date`.
 - `Menu.ItemIndicator` shows the first time its menu opens, and moves as soon as the checked item changes.

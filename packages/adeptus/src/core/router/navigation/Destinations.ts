@@ -40,7 +40,7 @@ export type Destinations = (
 
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const store = yield* fromPorts
-  const { publishFailure } = yield* ScreenState
+  const { now, publishFailure } = yield* ScreenState
   const { failed } = yield* ScreenNames
   const { settle } = yield* NavigationOperations
   const { openBranch } = yield* BranchAccess
@@ -60,8 +60,16 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     return Bool.match(to.staysAtOrigin(at, error), {
       onTrue: () =>
         Effect.gen(function* () {
+          const { id, href, request } = to
+          const key = Option.getOrNull(request.key)
+          // A guard refuses before the navigation is marked pending: what started it, and
+          // whatever failed before, is told here. A newer navigation under way stays.
           const publication = yield* publishFailure({
-            linkFailure: { href: to.href, key: Option.getOrNull(to.request.key), error },
+            linkFailure: { href, key, error },
+            origin: Option.getOrElse(
+              Option.filter(Option.fromNullOr(now().origin), (origin) => origin.id > id),
+              () => ({ id, phase: "failed" as const, href, key, source: request.source, error }),
+            ),
           })
           yield* settle(to.request.info, Result.fail(publication))
           return cancel
