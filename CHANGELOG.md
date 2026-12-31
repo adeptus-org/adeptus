@@ -20,7 +20,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Added
 
-- `RouterStatus` has `failure`: `Idle`, or `Failed` with `href` and `error` after a navigation that failed where it started, until the next one begins. A component could not tell that a navigation from code had failed, because `navigation` goes back to `Idle` either way. New apps show a notice with it. A `RouterStatusShape` written by hand, such as a test's, needs the new field.
+- `RouterStatus` has `failure`: `Idle`, or `Failed` with `href` and `error` after a navigation that failed where it started, until the next one has passed its guards. A component could not tell that a navigation from code had failed, because `navigation` goes back to `Idle` either way. New apps show a notice with it. A `RouterStatusShape` written by hand, such as a test's, needs the new field.
 - New apps show that a tap worked. A pressed link or button dims at once and stays dim until its page opens, and a line at the top shows while any page loads, also after Back or a navigation from code. The line is the `Progress` component of `src/app.ts`, in a root layout. The agent guides have the same rules, for apps that replace the starter's stylesheet.
 - `TriggerMenu.Input` takes `as: "textarea"`, for suggestions in text of several lines. It draws an `input` as before without it. The example in `TriggerMenu`'s documentation now opens: it keeps `open` and the query in the component's state.
 

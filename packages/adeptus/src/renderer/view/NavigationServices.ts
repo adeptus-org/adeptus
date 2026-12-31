@@ -167,7 +167,7 @@ export interface RouterStatusShape {
   readonly navigation: SubscriptionRef.SubscriptionRef<NavigationStatus>
   /**
    * The last navigation that failed where it started, whatever started it: `Failed` until
-   * the next one begins. The link pressed says so by itself (`data-navigation="failed"`);
+   * the next one has passed its guards, when `navigation` becomes `Pending`. The link pressed says so by itself (`data-navigation="failed"`);
    * this also tells of a navigation from code, or of a link no longer on screen. A failure
    * shown at its destination (`screens.error`) is not here.
    *

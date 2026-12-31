@@ -426,7 +426,7 @@ export const Progress = Page.component(
 )
 ```
 
-`status.failure` is `Failed`, with `href` and `error`, after a navigation that failed where it started, until the next one begins. Use it to say that a navigation from code did not open its page: no link carries `data-navigation="failed"` there.
+`status.failure` is `Failed`, with `href` and `error`, after a navigation that failed where it started, until the next one has passed its guards. It clears as `status.navigation` becomes `Pending`, so a slow guard leaves it there meanwhile, as it leaves a link's failed mark. Use it to say that a navigation from code did not open its page: no link carries `data-navigation="failed"` there.
 
 `status.refresh` tells whether the data on screen could be loaded again behind it. When a reload started by `invalidate`, a save or stale data fails, the router keeps the screen and the status is `Failed`, with the `key` (what `ProjectById.keyOf(args)` returns) and `error` of each query. Invalidate the query again to retry. A new attempt, a successful read or leaving the screen clears its failure. A resource that fails to reload shows it in its own state.
 

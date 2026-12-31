@@ -222,7 +222,7 @@ it.live("RouterStatus.navigation shows a page-wide progress for any navigation u
 )
 
 it.live(
-  "RouterStatus.failure tells of a navigation from code that failed where it started, until the next begins",
+  "RouterStatus.failure tells of a navigation from code that failed where it started, until the next is pending",
   () =>
     Effect.gen(function* () {
       const root = document.createElement("div")
@@ -289,7 +289,7 @@ it.live(
       yield* eventually(() => notice()?.textContent === "/down: offline")
       expect((yield* router.state).screen.href).toBe("/")
 
-      // The next navigation clears it as it begins, before its page is ready.
+      // The next navigation clears it once it is pending, before its page is ready.
       const next = yield* Effect.forkChild(router.navigate("/slow"))
       yield* eventually(() => notice()?.textContent === "Idle")
       expect((yield* router.state).screen.href).toBe("/")
