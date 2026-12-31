@@ -119,3 +119,19 @@ a[data-navigation="failed"]::after {
     animation: none;
   }
 }
+
+/* What says that a navigation failed, unless the link that started it already does. */
+.failure {
+  position: fixed;
+  z-index: 100;
+  inset: auto 0 env(safe-area-inset-bottom);
+  margin: 0;
+  padding: 0.75rem 1rem;
+  color: #fff;
+  background: #a12a1b;
+  text-align: center;
+  pointer-events: none;
+}
+body:has(a[data-navigation="failed"]) .failure {
+  display: none;
+}

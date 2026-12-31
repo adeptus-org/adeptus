@@ -20,6 +20,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Added
 
+- `RouterStatus` has `failure`: `Idle`, or `Failed` with `href` and `error` after a navigation that failed where it started, until the next one has passed its guards. A component could not tell that a navigation from code had failed, because `navigation` goes back to `Idle` either way. New apps show a notice with it. A `RouterStatusShape` written by hand, such as a test's, needs the new field.
 - New apps show that a tap worked. A pressed link or button dims at once and stays dim until its page opens, and a line at the top shows while any page loads, also after Back or a navigation from code. The line is the `Progress` component of `src/app.ts`, in a root layout. The agent guides have the same rules, for apps that replace the starter's stylesheet.
 - `TriggerMenu.Input` takes `as: "textarea"`, for suggestions in text of several lines. It draws an `input` as before without it. The example in `TriggerMenu`'s documentation now opens: it keeps `open` and the query in the component's state.
 
@@ -29,6 +30,7 @@ Adeptus is pre-1.0. Until 1.0:
 
 ### Fixed
 
+- A link to a page whose guard refuses it, with the failure kept at its origin, gets `data-navigation="failed"`, and the refusal is announced and logged, as for a load that fails. Before, only `status.link(href)` said so, and a link that had failed earlier kept its mark.
 - A `Menu.RadioItem` is checked from its group's `value` the first time the menu opens, on the server too, and as soon as the value changes. Before, a `Menu.RadioGroup` with only a `name` never checked an item from its `value` or `defaultValue` and never ran its `onValueChange`; with an `id` as well, its items showed the value of the draw before. Other parts that show what the part around them is given had the same delay, such as an accordion trigger whose item becomes disabled.
 - Two `Menu.RadioGroup`s in one menu may have items of the same value. Before, choosing an item of the first group changed the second. A radio item's generated element `id` now names its group twice, as in `view-item-sort-sort:date`.
 - `Menu.ItemIndicator` shows the first time its menu opens, and moves as soon as the checked item changes.

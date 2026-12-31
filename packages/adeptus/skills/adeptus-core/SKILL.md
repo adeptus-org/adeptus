@@ -132,11 +132,27 @@ a[data-navigation="failed"]::after {
     animation: none;
   }
 }
+
+/* What says that a navigation failed, unless the link that started it already does. */
+.failure {
+  position: fixed;
+  z-index: 100;
+  inset: auto 0 env(safe-area-inset-bottom);
+  margin: 0;
+  padding: 0.75rem 1rem;
+  color: #fff;
+  background: #a12a1b;
+  text-align: center;
+  pointer-events: none;
+}
+body:has(a[data-navigation="failed"]) .failure {
+  display: none;
+}
 ```
 
 Safari on iPhone skips `:active` on a quick tap and shows its own tap highlight instead. Keep that highlight: do not set `-webkit-tap-highlight-color: transparent`.
 
-`Navigator`, Back and Forward mark no link. Draw `Progress` once in the root layout. For page motion, give `Page.define` its `transitions`:
+`Navigator`, Back and Forward mark no link. Draw `Progress` and `Failure` once in the root layout. For page motion, give `Page.define` its `transitions`:
 
 ```ts
 import { Match } from "effect"
@@ -151,6 +167,11 @@ const Progress = Page.component(
       ...Match.valueTags(navigation, { Idle: () => ({ hidden: true }), Pending: () => ({}) }),
     }),
 )
+const Failure = Page.component(
+  { uses: { status: RouterStatus }, follows: ({ status }) => ({ failure: status.failure }) },
+  (_, __, ui, { failure }) =>
+    ui.el("p", { class: "failure", hidden: failure._tag === "Idle" }, "That page could not be opened. Try again."),
+)
 const home = Page.define({
   path: "/",
   transitions: { enter: Motion.fadeIn({ duration: 160 }) },
@@ -159,7 +180,7 @@ const home = Page.define({
 const shell = App.layout({
   path: "/",
   pages: [home],
-  view: (_, ui) => ui.el("div", {}, Progress(ui, {}), ui.outlet()),
+  view: (_, ui) => ui.el("div", {}, Progress(ui, {}), Failure(ui, {}), ui.outlet()),
 })
 export const app = App.define({ pages: [shell] })
 ```

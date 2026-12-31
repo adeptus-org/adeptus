@@ -78,8 +78,9 @@ const deep = "/trails/Calima"
 // while its expired answer is read again added 130 (152,535).
 // Effect 4.2.2 added 835 (153,370). Keeping a page's refresh from the app's own reads, and its
 // answer for later visits, added about 230, and drawing the failure of an immediate page about
-// 50 (153,426). The starter's own `Progress`, in a layout, added about 1,200 (154,622).
-const clientBudget = 154_680
+// 50 (153,426). The starter's own `Progress`, in a layout, added about 1,200 (154,622), and
+// `RouterStatus.failure` with its notice about 50 (154,674).
+const clientBudget = 154_730
 
 async function exercise(project, template, mode) {
   const { createServer, preview } = await import(pathToFileURL(join(project, "node_modules/vite-plus/dist/index.js")))
