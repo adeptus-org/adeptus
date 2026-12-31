@@ -18,6 +18,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-31
+
 ### Changed
 
 - A page on screen that can no longer be drawn shows its error view, with a `LoadDefect`, as when a navigation to it throws. It kept its old picture as if it were true, the router still said `Ready` and only the log had the error. This covers new data its view cannot draw, a resource's `ready` branch, and a component that throws when a ref it follows changes. The error view takes the place of the whole page, layouts included, until a retry or a navigation, and if it throws too the app's own error view is drawn: a page no longer comes back by itself at its next value. To lose only one part, catch the error inside its component and return a fallback.
@@ -458,7 +460,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 0.1.0 was published from the same integration a few hours earlier. Its differences from 0.1.1 were not recorded.
 
-[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/adeptus-org/adeptus/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/adeptus-org/adeptus/compare/v0.8.7...v0.9.0
 [0.8.7]: https://github.com/adeptus-org/adeptus/compare/v0.8.6...v0.8.7
 [0.8.6]: https://github.com/adeptus-org/adeptus/compare/v0.8.5...v0.8.6
