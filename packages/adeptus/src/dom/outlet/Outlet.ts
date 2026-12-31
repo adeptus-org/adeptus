@@ -17,7 +17,7 @@ import type { PageInfo } from "../../renderer/view/View"
 import type { ScreenShown } from "../view/ViewStatus"
 import { makeRouterServices } from "../view/RouterServices"
 import { toolsFor } from "../view/ViewTools"
-import { dataKeyOfMatch } from "../../core/cache/CacheKey"
+import { dataKeyOfMatch, type redrawFailed } from "../../core/cache/CacheKey"
 import type { Router } from "../../core/router/Router"
 import { Screen } from "../../core/router/screen/State"
 import type { LayoutScreen, ReadyData as ReadyScreenData, RouterState } from "../../core/router/screen/State"
@@ -96,6 +96,7 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
     | "servicesOf"
     | "services"
     | typeof dataKeyOfMatch
+    | typeof redrawFailed
   >,
   outlet: HTMLElement,
   views: Views<R>,
@@ -384,18 +385,24 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
       None: () => Option.some(Option.match(on.frame, { onNone: () => into, onSome: (frame) => frame.slot })),
     })
     const adopt = adoptFrom(existingContainer, "page", screen.routeId)
+    let byPage = false
     const mounted = mountWithListeners<Rt, OnScreen<Rt>>((own) =>
       Result.gen(function* () {
-        const node = yield* Result.try(() =>
-          planned.draw({
-            dataKey,
-            tools: tools(screen.href, own),
-            adopt,
-            reload,
-            services: servicesOf,
-            onUpdate: (listener) => own.updates.push(listener),
-          }),
-        )
+        const node = yield* Result.try({
+          try: () =>
+            planned.draw({
+              dataKey,
+              tools: tools(screen.href, own, Option.some(screen.screenId)),
+              adopt,
+              reload,
+              services: servicesOf,
+              onUpdate: (listener) => own.updates.push(listener),
+            }),
+          catch: (error) => {
+            byPage = true
+            return error
+          },
+        })
         const frame = yield* FramePlan.match(planned.frame, {
           None: () => Result.succeed(on.frame),
           Keep: () => Result.succeed(on.frame),
@@ -413,7 +420,7 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
         })
       }),
     )
-    return Result.mapError(mounted, (error): Stopped<Rt> => ({ shown: on, error }))
+    return Result.mapError(mounted, (error): Stopped<Rt> => ({ shown: on, error, byPage }))
   }
 
   /** Says a new page is on screen: to the document, to the layouts over it, to the app. */
@@ -477,6 +484,30 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
       },
     })
 
+  /** A failure without layouts: whatever of it can be drawn is what the outlet shows. */
+  const isLast = (screen: ScreenData<ErrorOf<Rt>>) => Screen.guards.Failed(screen) && screen.layouts.length === 0
+
+  /** A failure whose own view could not be drawn, or its route's frame: the app's error
+   * view takes the outlet, or nothing does if that is what threw. The page before is gone
+   * either way, and never stays as if it still worked. */
+  const lastResort = (stopped: Stopped<Rt>, screen: ScreenData<ErrorOf<Rt>>): Stopped<Rt> => {
+    const undrawn = Option.exists(stopped.shown.page, ({ own }) => own.lifetime.signal.aborted)
+    if (!undrawn || !isLast(screen)) return stopped
+    end(viewsOn(stopped.shown))
+    MutableRef.set(adopting, Option.none())
+    const emptied = (): Stopped<Rt> => {
+      outlet.replaceChildren()
+      return { ...stopped, shown: { ...nothing<Rt>(), page: stopped.shown.page } }
+    }
+    const threw = Option.filter(pageViewOf(screen, lookup, options), () => stopped.byPage === true)
+    if (Option.exists(threw, (view) => view === options.errorView)) return emptied()
+    const bare = plan<ErrorOf<Rt>>(nothing<Rt>(), screen, () => Option.none(), options, renderer)
+    return Result.match(apply(nothing<Rt>(), screen, bare), {
+      onSuccess: (shown) => ({ ...stopped, shown }),
+      onFailure: emptied,
+    })
+  }
+
   const draw = (
     state: RouterState<Rt>,
     screen: ScreenData<ErrorOf<Rt>> = state.screen,
@@ -490,7 +521,9 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
     )
     const priorRoot = Option.isSome(MutableRef.get(adopting)) ? outlet.firstElementChild : null
     const planned = plan<ErrorOf<Rt>>(on, screen, lookup, options, renderer)
-    const applied = Result.flatMap(updateViews(on, planned, screen), (updated) => apply(updated, screen, planned))
+    const applied = Result.flatMap(updateViews(on, planned, screen), (updated) => apply(updated, screen, planned)).pipe(
+      Result.mapError((stopped) => lastResort(stopped, screen)),
+    )
     MutableRef.set(adopting, Option.none())
     // What is on screen is known either way, and kept before anything is thrown.
     MutableRef.set(shown, Result.match(applied, { onSuccess: (next) => next, onFailure: (stopped) => stopped.shown }))
@@ -542,13 +575,15 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
   const follow = (state: RouterState<Rt>): Result.Result<void, unknown> => {
     inspection?.reset()
     const drawn = record ? record(state, draw) : draw(state)
-    return Result.map(drawn, () => {
+    // The last resort is on screen though its own view failed: the rest says so too.
+    if (Result.isSuccess(drawn) || isLast(state.screen)) {
       builtin.sync(state)
       // The server's title and tags stay with its page.
       if (!awaits(state.screen)) documentHead?.sync(state.screen)
       marks.follow(state)
       announcer.follow(state)
-    })
+    }
+    return Result.map(drawn, () => undefined)
   }
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {

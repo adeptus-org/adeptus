@@ -21,6 +21,7 @@ import type { ScreenReason } from "../../journal/Event"
 import * as RouterTiming from "../../inspector/RouterTiming"
 import { RouterJournal } from "../../journal/Journal"
 import { carryOperation } from "../../journal/OperationEnvelope"
+import { FailedRedraw, replaceUndrawn } from "../Background"
 import { freezeState } from "./Freeze"
 import { ScreenNames } from "./ScreenNames"
 import type { FailedNavigationState, FoundChain, ScreenData, State } from "./State"
@@ -42,6 +43,9 @@ interface ScreenOwner {
  * drew: a renderer's failure is a value, never thrown. */
 export type Drawer = (state: State) => Result.Result<void, unknown>
 
+/** Puts a failure in the place of a screen that could not be drawn again. */
+type ReplaceUndrawn = (screenId: ScreenId, cause: Cause.Cause<never>) => Effect.Effect<void>
+
 /** The router's state, as the pieces of its engine read and change it: one value, kept
  * in one place, and changed only through these operations. */
 export interface Screens {
@@ -53,15 +57,24 @@ export interface Screens {
   readonly changes: Stream.Stream<State>
   /** Calls `draw` with each state as it is published, in the same step, until the
    * returned function is called. `renders`: the app's renderer, whose failure fails
-   * the change; an observer's is only logged. */
+   * the change (`FailedRedraw` on its cause); an observer's is only logged. */
   readonly subscribeDrawer: (draw: Drawer, renders: boolean) => () => void
+  /** Says how the failure of a screen that could not be drawn is drawn in its place. */
+  readonly replaceUndrawnWith: (replace: ReplaceUndrawn) => Effect.Effect<void>
+  /** A part of this screen that is drawn by itself threw: draws the failure, if the
+   * screen is still the one on display. */
+  readonly redrawFailed: (error: unknown, screenId: ScreenId) => Effect.Effect<void>
   /** Runs the effect for the screen on display, until that screen's id ends (`router.forScreen`). */
   readonly forScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
   /** Runs background work behind the screen on display: interrupted when another
-   * screen takes its place. */
+   * screen takes its place. Nobody waits for it: a drawing of its that fails is drawn
+   * as the screen's failure. */
   readonly behindScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
   /** Interrupts the background work behind the screen on display. */
   readonly endScreenWork: Effect.Effect<void>
+  /** Tells that work to end without waiting for it, for one of its own that failed: the
+   * fiber that asks goes on. */
+  readonly dismissScreenWork: Effect.Effect<void>
   /** The navigation that took the screen last. */
   readonly lastShown: Effect.Effect<number>
   /** Lets this navigation take the screen, unless a newer one took it already: says
@@ -179,6 +192,19 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
       const [current, retired] = ownerOfShown()
       return Effect.andThen(retire(retired), Effect.forkIn(effect, current))
     })
+  const replacing = MutableRef.make<ReplaceUndrawn>((_, cause) =>
+    Effect.logError("A part of the screen could not be drawn again", cause),
+  )
+  // Whole once it began: it ends the very screen its caller may live with.
+  const replace: ReplaceUndrawn = (screenId, cause) =>
+    Effect.uninterruptible(Effect.suspend(() => MutableRef.get(replacing)(screenId, cause)))
+  const undrawn = (screenId: ScreenId, error: unknown) => {
+    const cause = Cause.die(error)
+    // Once, whoever takes it: a delivery and the reader that waits for it get the same cause.
+    const taken = MutableRef.make(false)
+    const once = Effect.suspend(() => (MutableRef.getAndSet(taken, true) ? Effect.void : replace(screenId, cause)))
+    return Cause.annotate(cause, Context.make(FailedRedraw, once), { overwrite: true })
+  }
   /** What failed as a state was drawn: the renderer's own drawing (the first of
    * them), and what observers of the state threw. */
   interface Drawn {
@@ -212,7 +238,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
     return {
       render: Option.map(
         Arr.findFirst(failures, (failure) => failure.renders),
-        (failure) => Cause.die(failure.error),
+        (failure) => undrawn(state.screen.screenId, failure.error),
       ),
       observers: failures.filter((failure) => !failure.renders).map((failure) => failure.error),
     }
@@ -314,9 +340,14 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
       withDrawers((drawers) => drawers.set(draw, renders))
       return () => withDrawers((drawers) => drawers.delete(draw))
     },
+    replaceUndrawnWith: (replace) => Effect.sync(() => MutableRef.set(replacing, replace)),
+    redrawFailed: (error, screenId) => replace(screenId, Cause.die(error)),
     forScreen,
-    behindScreen: (effect) => FiberSet.run(screenFibers, effect),
+    behindScreen: (effect) => FiberSet.run(screenFibers, Effect.tapCause(effect, replaceUndrawn)),
     endScreenWork: FiberSet.clear(screenFibers),
+    dismissScreenWork: Effect.withFiberSucceed((asking) => {
+      for (const fiber of screenFibers) if (fiber !== asking) fiber.interruptUnsafe()
+    }),
     lastShown: Effect.sync(() => MutableRef.get(drawing).shown),
     claimScreen: (navigation) =>
       Effect.sync(() => {

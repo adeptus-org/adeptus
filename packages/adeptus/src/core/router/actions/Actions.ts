@@ -41,6 +41,7 @@ import {
   selectRoute,
 } from "../../route/Route"
 import { FormRequestError, ReceiveRedirect } from "../../route/FormAction"
+import { replaceUndrawn, reportBackground } from "../Background"
 import type {
   ActionErrorOf,
   ActionFailureOf,
@@ -368,6 +369,13 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
         }),
       )
 
+    // Without this change, those of other runs may make what the screen cannot draw: that
+    // is the screen's failure, and this run still ends as it did.
+    const takeBack = Effect.catchCause(
+      settleChange("takeBack"),
+      reportBackground("An optimistic change could not be taken back"),
+    )
+
     // The single publication of a successful save, once it is saved. Cleanup and defect
     // handling can finish it even if revalidation or drawing fails.
     const confirmed = yield* Ref.make(Option.none<Effect.Effect<void>>())
@@ -384,7 +392,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
           Effect.when(
             Effect.andThen(
               Effect.andThen(
-                settleChange("takeBack"),
+                takeBack,
                 journal.write({ _tag: "ActionRun", run: id, route: at.route.id, intent, href, status: "forgotten" }),
               ),
               untell(actionKey, source, id),
@@ -462,7 +470,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
                 Option.match(failureOf<E>(intent, cause), {
                   // Interrupted from within (the action's own effect stopped itself): forgotten.
                   onNone: () => Effect.interrupt,
-                  onSome: (error) => Effect.andThen(settleChange("takeBack"), fail(error, sent.server)),
+                  onSome: (error) => Effect.andThen(takeBack, fail(error, sent.server)),
                 }),
             }),
           ),
@@ -501,16 +509,20 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
     // effect before it saved (its optimistic change threw, say) ends as its defect: its
     // change, if it was shown, taken back. A typed failure was told already; an
     // interruption is forgotten. One that died after it saved is done, and its defect
-    // goes on as it is.
+    // goes on as it is: a screen that cannot draw what was saved shows its failure.
     const died = (cause: Cause.Cause<ActionError<E>>) =>
       Effect.flatMap(
         Ref.get(confirmed),
         Option.match({
-          onSome: (done) => Effect.andThen(Effect.ignoreCause(done), Effect.failCause(cause)),
+          onSome: (done) =>
+            Effect.ignoreCause(done).pipe(
+              Effect.andThen(replaceUndrawn(cause)),
+              Effect.andThen(Effect.failCause(cause)),
+            ),
           onNone: () =>
             Bool.match(Cause.hasInterruptsOnly(cause) || Option.isSome(Cause.findErrorOption(cause)), {
               onTrue: () => Effect.failCause(cause),
-              onFalse: () => Effect.andThen(settleChange("takeBack"), fail(new ActionDefect({ intent, cause }))),
+              onFalse: () => Effect.andThen(takeBack, fail(new ActionDefect({ intent, cause }))),
             }),
         }),
       )

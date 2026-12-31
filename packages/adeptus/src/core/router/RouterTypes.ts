@@ -5,9 +5,9 @@
  */
 import type { Context, Effect, Fiber, Option, Result, Scope, Stream } from "effect"
 import type { Blocker } from "../Navigation"
-import type { MatchId } from "../Ids"
+import type { MatchId, ScreenId } from "../Ids"
 import type { StoreShape } from "../store/Store"
-import type { dataKeyOfMatch } from "../cache/CacheKey"
+import type { dataKeyOfMatch, redrawFailed } from "../cache/CacheKey"
 import type { ViewKey } from "./reads/Addresses"
 import type { ActionError, InvalidHref, NavigationAborted, RouteNotFound } from "../errors"
 import type { Hydrate } from "./firstscreen/Shipped"
@@ -132,6 +132,9 @@ export interface Navigator<Rt extends AnyRoute, Tree extends RouteTree<Rt> = Rou
 export interface Drawing<Rt extends AnyRoute> {
   /** The write capability of a mounted page or layout, for its renderer. */
   readonly [dataKeyOfMatch]: ViewKey
+  /** Told by a renderer that a part of this screen it draws by itself threw: the screen,
+   * if it is still on display, is drawn as its route's failure. */
+  readonly [redrawFailed]: (error: unknown, screenId: ScreenId) => Effect.Effect<void>
   /** The state now, for a renderer that has to draw inside the commit. */
   readonly snapshot: () => RouterState<Rt>
   /** Observers cannot cause a successful commit to fail. */

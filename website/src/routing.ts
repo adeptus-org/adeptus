@@ -957,7 +957,7 @@ export const notFound = Page.screen((_, { el }) =>
         id: "retry",
         subsection: true,
         title: "Offer a retry when it can help",
-        body: "Typed loader errors arrive wrapped in `LoadFailed` (with your original error on `error.error`), while bad URLs fail earlier as `InvalidRouteParams` or `InvalidSearch`. Always give the reader a way back to a known page, and use `ui.option(retry, ...)` to draw a `Button` from `@adeptus/ui` (in a small component that holds it) whenever the router can safely re-run the failed load.",
+        body: "Typed loader errors arrive wrapped in `LoadFailed` (with your original error on `error.error`), while bad URLs fail earlier as `InvalidRouteParams` or `InvalidSearch`. Always give the reader a way back to a known page, and use `ui.option(retry, ...)` to draw a `Button` from `@adeptus/ui` (in a small component that holds it) whenever the router can safely re-run the failed load.\n\nThe error view also takes the place of a page that is on screen and can no longer be drawn: its view throws on new data, or one of its components throws when a ref it follows changes. It arrives as a `LoadDefect`. To lose only one part of the page, wrap what that part draws in `Result.try` inside its own component and return a fallback.",
         file: "src/screens.ts · append",
         code: `const TryAgain = Page.component(
   { name: "TryAgain", state: () => ({ button: Button.local({ id: "try-again" }) }) },

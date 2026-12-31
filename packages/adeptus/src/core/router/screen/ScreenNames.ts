@@ -1,6 +1,6 @@
 import { Context, Effect, MutableRef } from "effect"
 import { RouteNotFound } from "../../errors"
-import { ScreenId } from "../../Ids"
+import { type RouteId, ScreenId } from "../../Ids"
 import type { InvalidMatch, Match } from "../../route/Route"
 import { address } from "../reads/Addresses"
 import type { Found, LayoutScreen, LoadingData, OriginErrorData, ScreenData } from "./State"
@@ -8,6 +8,9 @@ import * as Wiring from "../../effect/Wiring"
 
 // What each screen is called: a number of its own, the later the greater, and the
 // screens the router draws by itself (loading, not found, invalid, failed).
+
+/** The route a failure is drawn for, at its address. */
+export type FailedAt = Pick<Match, "params" | "search"> & { readonly route: { readonly id: RouteId } }
 
 /** How the router names the screens it draws, and the screens it draws by itself. */
 export interface Names {
@@ -18,7 +21,7 @@ export interface Names {
   readonly loading: (url: URL, found: Found, layouts: ReadonlyArray<LayoutScreen>) => LoadingData
   readonly notFound: (url: URL) => ScreenData
   readonly invalid: (url: URL, found: InvalidMatch) => ScreenData
-  readonly failed: (url: URL, at: Match, error: OriginErrorData, layouts: ReadonlyArray<LayoutScreen>) => ScreenData
+  readonly failed: (url: URL, at: FailedAt, error: OriginErrorData, layouts: ReadonlyArray<LayoutScreen>) => ScreenData
 }
 
 export const make = /*#__PURE__*/ Effect.sync((): Names => {
@@ -46,7 +49,12 @@ export const make = /*#__PURE__*/ Effect.sync((): Names => {
     routeId: found.route.id,
     error: found.error,
   })
-  const failed = (url: URL, at: Match, error: OriginErrorData, layouts: ReadonlyArray<LayoutScreen>): ScreenData => ({
+  const failed = (
+    url: URL,
+    at: FailedAt,
+    error: OriginErrorData,
+    layouts: ReadonlyArray<LayoutScreen>,
+  ): ScreenData => ({
     _tag: "Failed",
     screenId: nextScreen(),
     href: address(url),

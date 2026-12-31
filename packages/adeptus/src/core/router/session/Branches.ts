@@ -1,5 +1,5 @@
 import { Array as Arr, Boolean as Bool, Context, Effect, Exit, Option, Ref, Scope } from "effect"
-import type { NavigationId } from "../../Ids"
+import type { NavigationId, ScreenId } from "../../Ids"
 import { authorize, buildLevel, runAtLevel } from "../../route/Branch"
 import type { BranchOutcome, Stopped } from "../../route/Branch"
 import * as BranchRecording from "./BranchRecording"
@@ -44,8 +44,9 @@ export interface Branches<Services> {
     url: URL,
     attempt: Scope.Scope,
   ) => Effect.Effect<BranchOutcome<Services>>
-  /** Holds the drawn navigation's levels in place of the display before. */
-  readonly mountBranches: (leases: ReadonlyArray<Lease>, id: NavigationId) => Effect.Effect<void>
+  /** Holds the levels of the screen a navigation drew in place of the display before,
+   * unless another screen took its place since: a newer navigation's, or its failure. */
+  readonly mountBranches: (leases: ReadonlyArray<Lease>, id: NavigationId, screenId: ScreenId) => Effect.Effect<void>
 }
 
 /** Where a level's services live: one scope per level, under its parents',
@@ -204,7 +205,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <Services>(
 
   // Acquire the next display's services before releasing the previous display.
   // RcMap removes each resource when its last attempt, display, action or load ends.
-  const mountBranches = (leases: ReadonlyArray<Lease>, id: NavigationId) =>
+  const mountBranches = (leases: ReadonlyArray<Lease>, id: NavigationId, screenId: ScreenId) =>
     Effect.uninterruptible(
       Effect.gen(function* () {
         const owner = generation()
@@ -220,7 +221,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <Services>(
               return Option.some(next)
             }),
         })
-        const mine = generation() === owner && id === (yield* lastShown)
+        const latest = yield* lastShown
+        const mine = generation() === owner && id === latest && now().screen.screenId === screenId
         yield* Bool.match(mine, {
           onFalse: () => closing(next, Exit.interrupt()),
           onTrue: () => Effect.flatMap(Ref.getAndSet(owner.display, next), (previous) => closing(previous, Exit.void)),
@@ -256,7 +258,11 @@ export class BranchAccess
       ) => Effect.Effect<BranchOutcome>
       readonly isOpen: (at: Found) => boolean
       readonly branchesOf: (at: Found) => ReadonlyArray<Lease>
-      readonly mountBranches: (leases: ReadonlyArray<Lease>, id: NavigationId) => Effect.Effect<void>
+      readonly mountBranches: (
+        leases: ReadonlyArray<Lease>,
+        id: NavigationId,
+        screenId: ScreenId,
+      ) => Effect.Effect<void>
     }
   >()("adeptus/router/BranchAccess") {}
 

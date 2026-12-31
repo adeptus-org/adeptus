@@ -15,7 +15,7 @@ import { ScreenFollowing } from "../resources/Following"
 import { PendingCatchUp } from "../actions/Optimism"
 import { pendingRuns } from "../actions/Runs"
 import { ScreenDrawing } from "../screen/Drawing"
-import { ScreenNames } from "../screen/ScreenNames"
+import { type FailedAt, ScreenNames } from "../screen/ScreenNames"
 import { JournalWriter } from "../../journal/Writer"
 import * as Wiring from "../../effect/Wiring"
 
@@ -36,7 +36,8 @@ export const terminal = (
 ): Effect.Effect<Publication> => Effect.sync(() => ({ reason, patch: { screen: screen() }, after: Effect.void }))
 
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
-  const { now, publishScreen, publishWith, lastShown, claimScreen, endScreenWork } = yield* ScreenState
+  const { now, publishScreen, publishWith, lastShown, claimScreen, endScreenWork, dismissScreenWork } =
+    yield* ScreenState
   const { failed } = yield* ScreenNames
   const { settle, abortAttempt, breakOperation } = yield* NavigationOperations
   const { isOpen, branchesOf, mountBranches } = yield* BranchAccess
@@ -48,15 +49,22 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const releasing = release(publishWith)
 
   /** A defect of the drawing itself, drawn as the route's failure at its address while its
-   * navigation still has the screen. Without the layouts, one of which may be what threw. */
+   * navigation still has the screen. Without the layouts, one of which may be what threw.
+   * What still loads for the screen it replaces ends: it would hold the services of its
+   * levels. An error view that throws in its turn is said, and not drawn again. */
   const drawDefect: CommitService["drawDefect"] = (id, url, at, cause) =>
-    Effect.andThen(
-      publishScreen(id, "failed", () =>
-        Option.some({
-          screen: failed(url, at, new LoadDefect({ routeId: at.route.id, cause }), []),
-        }),
-      ).pipe(Effect.ignoreCause),
-      mountBranches([], id).pipe(Effect.ignoreCause),
+    Effect.when(
+      dismissScreenWork,
+      Effect.map(lastShown, (shown) => shown === id),
+    ).pipe(
+      Effect.andThen(
+        publishScreen(id, "failed", () =>
+          Option.some({
+            screen: failed(url, at, new LoadDefect({ routeId: at.route.id, cause }), []),
+          }),
+        ).pipe(Effect.ignoreCause({ log: "Error", message: "The failure of a screen could not be drawn" })),
+      ),
+      Effect.andThen(Effect.suspend(() => mountBranches([], id, now().screen.screenId)).pipe(Effect.ignoreCause)),
     )
 
   /** `page` is the route the address leads to, if it leads to one, and `branch` the
@@ -78,7 +86,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     const syncScreen = Effect.fnUntraced(function* (patch: Publication["patch"]) {
       const depth = branch.findIndex((at) => at.route.id === patch.screen.routeId)
       const visible = Arr.findLast(branch.slice(0, depth + 1), isOpen)
-      yield* mountBranches(Option.match(visible, { onNone: () => [], onSome: branchesOf }), id)
+      yield* mountBranches(Option.match(visible, { onNone: () => [], onSome: branchesOf }), id, patch.screen.screenId)
       // What was written to the screen's keys while the navigation waited for the
       // rest of it (a slower layout, its views) was told to no screen: it reaches
       // this one now, as any later change would.
@@ -87,17 +95,22 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
       yield* optimism.catchUp
     })
 
+    /** The renderer may return long after it drew (a transition), and the screen have
+     * failed to be drawn again by then: nothing is mounted or started for one that is
+     * gone, and the navigation settles all the same. */
     const settled = (patch: Publication["patch"], after: Effect.Effect<unknown>) =>
       Effect.gen(function* () {
-        yield* timing.measure(syncScreen(patch), "screen-sync", id)
+        const stays = Effect.sync(() => now().screen.screenId === patch.screen.screenId)
+        yield* Effect.when(timing.measure(syncScreen(patch), "screen-sync", id), stays)
+        const mine = (yield* lastShown) === id
         yield* journal.write({
           _tag: "NavigationEnded",
           navigation: id,
           outcome: "committed",
-          screen: patch.screen._tag,
+          screen: mine ? now().screen._tag : patch.screen._tag,
         })
         yield* settle(request.info, Result.succeed({ _tag: "Committed", href }))
-        yield* after
+        yield* Effect.when(after, stays)
       })
 
     const drawing = ({ patch, after, reason }: Publication): Effect.Effect<CommitOutcome> =>
@@ -197,7 +210,7 @@ export type Commits = (
 interface CommitService {
   readonly commits: Commits
   /** Draws what the renderer threw as the failure of the route `at`. */
-  readonly drawDefect: (id: NavigationId, url: URL, at: Match, cause: Cause.Cause<never>) => Effect.Effect<void>
+  readonly drawDefect: (id: NavigationId, url: URL, at: FailedAt, cause: Cause.Cause<never>) => Effect.Effect<void>
 }
 
 /** How each navigation commits, for the decisions that end in one. */

@@ -4,7 +4,7 @@ import type { DataKey, ScreenId } from "../../Ids"
 import { pinRead } from "../../store/Evidence"
 import { fromPorts } from "../../store/Store"
 import type { CacheRead } from "../../store/Store"
-import { keepShown, reportDrawFailure } from "../Background"
+import { keepShown, reportBackground } from "../Background"
 import { dataKeyOf } from "../reads/Addresses"
 import { KeyReads } from "../reads/Loads"
 import { Revalidation } from "../reads/Shapes"
@@ -180,7 +180,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
         })
       }),
       Effect.scoped,
-      Effect.catchCause(reportDrawFailure),
+      Effect.catchCause(reportBackground("A screen's data could not be read again behind it")),
     )
     return Option.match(page, {
       onNone: () => behindScreen(checked),

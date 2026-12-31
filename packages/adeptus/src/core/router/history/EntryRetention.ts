@@ -191,7 +191,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
     answer: Retained,
   ) {
     const key = read.key
-    if (route.persists) {
+    // Asked for a screen that is gone, its encoder never starts.
+    if (route.persists && now().screen.screenId === screenId) {
       yield* retain(href, `resource:${name}`, screenId, read.codec, answer, (own, snapshot) =>
         Option.match(snapshot, {
           onSome: (snapshot) =>
