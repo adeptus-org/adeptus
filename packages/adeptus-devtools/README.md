@@ -145,11 +145,11 @@ A `state` badge marks a component with private local state. **Mount identity** s
 
 ## Loads that show nothing
 
-When a navigation has waited 200 ms and nothing on screen shows it, DevTools writes a warning, once per address:
+When a page that waits for its data (`commit: "when-ready"`) is still loading after 200 ms and nothing on screen shows it, DevTools writes a warning, once per address:
 
-> Adeptus: opening /orders has waited 200 ms and nothing on screen shows it.
+> Adeptus: opening /orders is taking a while and nothing on screen shows it.
 
-It is in the browser console, in `get_console` and in the terminal of `vp dev`. Style `[data-navigation="pending"]` on the link, or draw a line that follows `RouterStatus.navigation`, which also covers a navigation from code. The check looks at whether the mark changes how the link looks, and at whether anything visible changed since the press. Another change during the wait, such as a live feed, hides a silent load. A longer `pendingAfter` delays the check by as much.
+It is in the browser console, in `get_console` and in the terminal of `vp dev`. Style `[data-navigation="pending"]` on the link, or draw a line that follows `RouterStatus.navigation`, which also covers a navigation from code. The check looks at whether the mark changes how the link or anything else on the page looks, as with `body:has([data-navigation="pending"])`, and at whether anything visible changed since the press. Another change during the wait, such as a live feed, hides a silent load. The check runs 100 ms after `pendingAfter`, which is 100 ms by default. The time a guard takes comes before both. A page with `commit: "immediate"` shows its loading screen instead and is not checked.
 
 ## MCP and WebMCP
 

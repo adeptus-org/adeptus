@@ -170,13 +170,46 @@ try {
     (await rpc("get_console")).entries.filter(({ message }) => message.includes("nothing on screen shows it"))
   const told = await until(silent, (entries) => entries.length > 0)
   assert.equal(told.length, 1)
-  assert.match(told[0].message, /opening \/city\/madrid has waited/)
+  assert.match(told[0].message, /opening \/city\/madrid is taking a while/)
   assert.equal(terminal.filter((message) => message.includes("/city/madrid")).length, 1)
   await rpc("navigate", { href: "/" })
   await rpc("set_chaos_rule", { match: "weather-city", delayMillis: 600 })
-  await replay.locator('.city-card[href^="/city/tokyo"]').first().click()
-  await replay.waitForURL("**/city/tokyo*")
+  // The check leaves the page's own transitions running.
+  await replay.evaluate(() => {
+    const box = document.createElement("div")
+    box.id = "moving"
+    box.style.cssText = "position:fixed;top:0;width:20px;height:20px;background:red;transition:opacity 5s linear"
+    box.addEventListener("transitioncancel", () => (box.dataset.canceled = ""))
+    document.body.append(box)
+    box.getBoundingClientRect()
+    box.style.opacity = "0.2"
+  })
+  const openCity = async (city) => {
+    await replay.locator(`.city-card[href^="/city/${city}"]`).first().click()
+    await replay.waitForURL(`**/city/${city}*`)
+  }
+  await openCity("tokyo")
   assert.equal((await silent()).length, 1, "A link that its mark styles shows its load")
+  assert.equal(await replay.locator("#moving[data-canceled]").count(), 0, "The check canceled a transition")
+  await replay.evaluate(() => document.querySelector("#moving").remove())
+  // The mark may be styled elsewhere on the page only.
+  await rpc("navigate", { href: "/" })
+  await replay.evaluate(() => {
+    for (const sheet of document.styleSheets)
+      for (const rule of [...sheet.cssRules].reverse())
+        if (rule.selectorText?.includes("data-navigation")) sheet.deleteRule([...sheet.cssRules].indexOf(rule))
+    const bar = document.createElement("style")
+    bar.id = "bar"
+    bar.textContent =
+      'body:has(a[data-navigation="pending"])::before{content:"";position:fixed;inset:0 0 auto;height:3px;background:red}'
+    document.head.append(bar)
+  })
+  await openCity("sydney")
+  assert.equal((await silent()).length, 1, "A line drawn from the mark shows the load")
+  await rpc("navigate", { href: "/" })
+  await replay.evaluate(() => document.querySelector("#bar").remove())
+  await openCity("reykjavik")
+  assert.equal((await until(silent, (entries) => entries.length > 1)).length, 2, "Without the line, nothing does")
   await rpc("clear_chaos_rules")
   await replay.close()
   await checkReplay(root, source)
