@@ -17,7 +17,7 @@ import type { PageInfo } from "../../renderer/view/View"
 import type { ScreenShown } from "../view/ViewStatus"
 import { makeRouterServices } from "../view/RouterServices"
 import { toolsFor } from "../view/ViewTools"
-import { dataKeyOfMatch } from "../../core/cache/CacheKey"
+import { dataKeyOfMatch, type redrawFailed } from "../../core/cache/CacheKey"
 import type { Router } from "../../core/router/Router"
 import { Screen } from "../../core/router/screen/State"
 import type { LayoutScreen, ReadyData as ReadyScreenData, RouterState } from "../../core/router/screen/State"
@@ -96,6 +96,7 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
     | "servicesOf"
     | "services"
     | typeof dataKeyOfMatch
+    | typeof redrawFailed
   >,
   outlet: HTMLElement,
   views: Views<R>,

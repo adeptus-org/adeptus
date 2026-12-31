@@ -7,7 +7,7 @@ import { operationOf } from "../../journal/OperationEnvelope"
 import { JournalWriter } from "../../journal/Writer"
 import { fromPorts } from "../../store/Store"
 import { detached } from "../../effect/services"
-import { reportDrawFailure } from "../Background"
+import { reportBackground } from "../Background"
 import { hasLayouts, pageOf, showsReady } from "../screen/Parts"
 import { layoutsOf } from "../screen/State"
 import type { Part, ScreenData } from "../screen/State"
@@ -97,7 +97,10 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   })
   // An asynchronous argument encoder for one key must not block subsequent writes
   // (including a newer value for that key). Screen work starts immediately.
-  const followChange = (key: DataKey) => behindScreen(onChange(key).pipe(Effect.catchCause(reportDrawFailure)))
+  const followChange = (key: DataKey) =>
+    behindScreen(
+      onChange(key).pipe(Effect.catchCause(reportBackground("A change to the screen's data could not be followed"))),
+    )
   /** Tells a screen just committed of what its keys hold now: its data, its layouts'
    * and its resources'. A key that did not change since it was read changes nothing. */
   const catchUp = (screen: ScreenData, afterAction: boolean) => {

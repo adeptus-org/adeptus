@@ -4,7 +4,7 @@ import type { NavigationId } from "../../Ids"
 import type { Timing } from "../../inspector/RouterTiming"
 import { fromPorts } from "../../store/Store"
 import { detached } from "../../effect/services"
-import { reportBackground, reportDrawFailure } from "../Background"
+import { reportBackground } from "../Background"
 import { Screen } from "../screen/State"
 import type { ScreenData } from "../screen/State"
 import { Lifetimes } from "./Generations"
@@ -74,7 +74,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (timing: Timing, f
           pending: null,
           origin: null,
           linkFailure: null,
-        }).pipe(Effect.catchCause(reportDrawFailure))
+        }).pipe(Effect.catchCause(reportBackground("The screen of the session before could not be cleared")))
         // The new session is ready only once its store is its own; what waits for it is
         // told how that ended, a failure too. A cleanup of the session before that fails
         // is logged: it does not keep the new one from starting.

@@ -126,7 +126,7 @@ it.live("tells a page of its content only when that changed, as a layout is", ()
   }),
 )
 
-it.live("leaves a page whose onUpdate failed without retrying the same content during navigation", () =>
+it.live("a page whose onUpdate failed shows its error screen, without retrying the same content", () =>
   Effect.gen(function* () {
     const origin = Route.define({ id: "origin", load: () => Effect.succeed("first") })
     const destination = Route.define({ id: "destination", load: () => Effect.succeed("next") })
@@ -166,14 +166,11 @@ it.live("leaves a page whose onUpdate failed without retrying the same content d
     const key = origin.cacheKey({ params: {}, url })
     yield* router.store.update(key, () => "broken")
     yield* Effect.promise(() => expect.poll(() => observed).toEqual(["broken"]))
-    yield* router.store.update(key, () => "recovered")
-    yield* Effect.promise(() => expect.poll(() => root.textContent).toBe("recovered"))
-    yield* router.store.update(key, () => "broken")
-    yield* Effect.promise(() => expect.poll(() => observed).toEqual(["broken", "recovered", "broken"]))
+    yield* Effect.promise(() => expect.poll(() => root.textContent).toContain("This page could not be opened"))
 
     yield* router.navigate("/next")
     expect(root.textContent).toBe("next")
-    expect(attempts).toEqual(["broken", "recovered", "broken"])
+    expect(attempts).toEqual(["broken"])
   }),
 )
 

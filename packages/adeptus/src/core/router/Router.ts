@@ -13,7 +13,7 @@ import { changesFragment, Navigation, NavigationAttempt, navigateOptions, Router
 import { synchronously } from "../effect/synchronous"
 import { CurrentTree, matchChain, rootsOf, selectRoute } from "../route/Route"
 import { validateRoutes } from "../route/Nodes"
-import { dataKeyOfMatch } from "../cache/CacheKey"
+import { dataKeyOfMatch, redrawFailed } from "../cache/CacheKey"
 import { address, viewKeys } from "./reads/Addresses"
 import { linkState } from "./screen/LinkStates"
 import * as Screens from "./screen/Screens"
@@ -47,6 +47,7 @@ import * as Availability from "./reads/Availability"
 import * as Hydration from "./firstscreen/Hydration"
 import * as Navigations from "./navigation/Navigations"
 import * as Preloads from "./navigation/Preloads"
+import * as FailedRedraws from "./navigation/FailedRedraws"
 import * as FirstScreen from "./firstscreen/FirstScreen"
 import * as Sessions from "./session/Sessions"
 import * as Config from "./Config"
@@ -151,6 +152,7 @@ type InitialRouter<R extends Router<AnyRoute>> = Pick<
   | "servicesOf"
   | "services"
   | typeof dataKeyOfMatch
+  | typeof redrawFailed
 > &
   Pick<Engine<R>, "readResource">
 
@@ -177,6 +179,7 @@ export const makeInitial = <Rt extends AnyRoute, Services, Reads, Layouts extend
     subscribeRenderer: router.subscribeRenderer,
     link: router.link,
     [dataKeyOfMatch]: router[dataKeyOfMatch],
+    [redrawFailed]: router[redrawFailed],
     servicesOf: router.servicesOf,
     services: router.services,
   }))
@@ -347,6 +350,7 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make", { captureStackTrace: f
     }
   }
   const firstDrawn = yield* FirstScreen.make(firstId, initial, timing).pipe(Effect.provide(pieces), startup)
+  yield* FailedRedraws.make().pipe(Effect.provide(pieces))
   yield* Sessions.make(timing, firstId).pipe(Effect.provide(pieces))
 
   // Every route of the tree, the one the router's state and errors are typed by, its
@@ -442,6 +446,7 @@ const makeEngine = /*#__PURE__*/ Effect.fn("Router.make", { captureStackTrace: f
       block: backend.block,
       retryResource: resources.retryResource,
       [dataKeyOfMatch]: viewKeys((part) => Option.map(shownOwner(now().screen, part), (owner) => owner.found)),
+      [redrawFailed]: screens.redrawFailed,
       servicesOf: (part) =>
         Option.map(shownOwner(now().screen, part), (owner): Context.Context<never> =>
           branches.servicesFor(owner.found),

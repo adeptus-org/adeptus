@@ -3,6 +3,7 @@ import { Context, Match, Option, Predicate, Schema } from "effect"
 import type { Source } from "../../core/query/Query"
 import type { CacheKey } from "../../core/store/Store"
 import type { InvalidRouteParams, InvalidSearch, LoadError, ViewUnavailable } from "../../core/errors"
+import type { redrawFailed } from "../../core/cache/CacheKey"
 import { RouteId } from "../../core/Ids"
 import { ActionStatus } from "../../core/route/Route"
 import { Values } from "../../core/route/Schemas"
@@ -95,6 +96,7 @@ export interface ViewTools<out H extends Host = Host> {
   readonly [withLifetime]?: (signal: AbortSignal) => ViewTools<H>
   readonly [whenPlaced]?: (run: () => void) => void
   readonly [viewSwaps]?: (swap: ViewSwap) => void
+  readonly [redrawFailed]?: (error: unknown) => void
   /** The address of the screen on display, read as it is asked: it follows the screen
    * when only its query changes in place, and when another page is drawn under a
    * layout that stays. In a view's props it is the address it was drawn with, as its

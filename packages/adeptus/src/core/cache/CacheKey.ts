@@ -6,6 +6,7 @@ import { cacheFailureOwner, cacheOwner, type Codec } from "./CacheContract"
 export { cacheFailureOwner, cacheOwner }
 export const decodeBase: unique symbol = Symbol("adeptus/cache/decode")
 export const dataKeyOfMatch: unique symbol = Symbol("adeptus/route/dataKey")
+export const redrawFailed: unique symbol = Symbol("adeptus/router/redrawFailed")
 
 /**
  * A value a cache was asked to hold that does not fit its key: another owner's name, or a value its schema does not decode.

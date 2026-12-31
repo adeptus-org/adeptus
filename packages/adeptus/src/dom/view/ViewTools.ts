@@ -1,5 +1,6 @@
 import * as ActionState from "../../core/router/actions/ActionState"
 import { Boolean as Bool, Cause, Context, Effect, MutableRef, Option, Stream, SubscriptionRef } from "effect"
+import { redrawFailed } from "../../core/cache/CacheKey"
 import { synchronously } from "../../core/effect/synchronous"
 import { hrefIn } from "../../core/route/Route"
 import type { AnyRoute } from "../../core/route/Route"
@@ -20,7 +21,16 @@ import { actionStatus, linkStatus, submitStatus } from "./ViewStatus"
 export const toolsFor = /*#__PURE__*/ Effect.fnUntraced(function* <Rt extends AnyRoute>(
   router: Pick<
     Router<Rt>,
-    "tree" | "retryResource" | "navigate" | "back" | "forward" | "urlAt" | "link" | "snapshot" | "store"
+    | "tree"
+    | "retryResource"
+    | "navigate"
+    | "back"
+    | "forward"
+    | "urlAt"
+    | "link"
+    | "snapshot"
+    | "store"
+    | typeof redrawFailed
   > & {
     readonly services: Context.Context<RouterStatus>
   },
@@ -101,6 +111,9 @@ export const toolsFor = /*#__PURE__*/ Effect.fnUntraced(function* <Rt extends An
       [viewSwaps]: (swap) => {
         own.swaps.push(swap)
       },
+      // After the step it threw in, which may be the router's own publication. The
+      // outlet's: it ends the view that asked.
+      [redrawFailed]: (error) => run(Effect.andThen(Effect.yieldNow, router[redrawFailed](error))),
       get url() {
         return here()
       },

@@ -819,6 +819,8 @@ The annotation is Effect's own `httpApiStatus`: `HttpApiError.NotFound` and the 
 
 A loader that dies shows only "Something went wrong loading this page." on the screen. Its route and whole cause go to the browser console, and in `vp dev` the generated client also sends them to the terminal running Vite and to Vite's error overlay.
 
+A page that is on screen and can no longer be drawn shows its error view too, with a `LoadDefect`: new data its view cannot draw, or a component that throws when a ref it follows changes. The error view takes the place of the whole page, layouts included, and what they provided is released. `subscribe` on what `start` returns then gives a `Failed` screen. The page does not come back by itself: call `retry`, or navigate. To lose only one part, catch the error where that part is drawn: see "Contain a part that may throw" in the `adeptus-interactions` skill.
+
 ## Access and route services
 
 `guard` checks access before a route builds services or loads data. It receives the decoded `params` and `search`, plus `url`. Return `Effect.void` to continue, a typed failure to refuse, or `Route.redirect(href)` to redirect: a server answers it with 302, or with the status of `Route.redirectWith(301)(href)` (301, 302, 303, 307 or 308) for an address that has moved for good. Compose multiple checks with `Effect.gen`. A guard can use services from the app and its ancestors.

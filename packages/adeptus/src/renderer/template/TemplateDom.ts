@@ -10,6 +10,7 @@ import {
   Predicate,
   Result,
 } from "effect"
+import { redrawFailed } from "../../core/cache/CacheKey"
 import { aborted } from "../../core/effect/signals"
 import type { ViewTools } from "../view/DomHost"
 import { whenPlaced, withLifetime } from "../view/View"
@@ -146,7 +147,11 @@ export function mountDescription(
     },
     draw: (element, component) => drawAgain(element, component.again),
     drawn: () => flush(),
-    failed: (error) => props.run(Effect.logError("A component that follows refs could not be drawn again", error)),
+    failed: (error) =>
+      Option.match(Option.fromNullishOr(props[redrawFailed]), {
+        onNone: () => props.run(Effect.logError("A component that follows refs could not be drawn again", error)),
+        onSome: (tell) => tell(error),
+      }),
   })
 
   const previousElement = (element: Node): Option.Option<ElementDescription> =>

@@ -15,7 +15,7 @@ import { ScreenFollowing } from "../resources/Following"
 import { PendingCatchUp } from "../actions/Optimism"
 import { pendingRuns } from "../actions/Runs"
 import { ScreenDrawing } from "../screen/Drawing"
-import { ScreenNames } from "../screen/ScreenNames"
+import { type FailedAt, ScreenNames } from "../screen/ScreenNames"
 import { JournalWriter } from "../../journal/Writer"
 import * as Wiring from "../../effect/Wiring"
 
@@ -197,7 +197,7 @@ export type Commits = (
 interface CommitService {
   readonly commits: Commits
   /** Draws what the renderer threw as the failure of the route `at`. */
-  readonly drawDefect: (id: NavigationId, url: URL, at: Match, cause: Cause.Cause<never>) => Effect.Effect<void>
+  readonly drawDefect: (id: NavigationId, url: URL, at: FailedAt, cause: Cause.Cause<never>) => Effect.Effect<void>
 }
 
 /** How each navigation commits, for the decisions that end in one. */

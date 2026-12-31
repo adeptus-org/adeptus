@@ -41,6 +41,7 @@ import {
   selectRoute,
 } from "../../route/Route"
 import { FormRequestError, ReceiveRedirect } from "../../route/FormAction"
+import { replaceUndrawn } from "../Background"
 import type {
   ActionErrorOf,
   ActionFailureOf,
@@ -501,12 +502,16 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* <
     // effect before it saved (its optimistic change threw, say) ends as its defect: its
     // change, if it was shown, taken back. A typed failure was told already; an
     // interruption is forgotten. One that died after it saved is done, and its defect
-    // goes on as it is.
+    // goes on as it is: a screen that cannot draw what was saved shows its failure.
     const died = (cause: Cause.Cause<ActionError<E>>) =>
       Effect.flatMap(
         Ref.get(confirmed),
         Option.match({
-          onSome: (done) => Effect.andThen(Effect.ignoreCause(done), Effect.failCause(cause)),
+          onSome: (done) =>
+            Effect.ignoreCause(done).pipe(
+              Effect.andThen(replaceUndrawn(cause)),
+              Effect.andThen(Effect.failCause(cause)),
+            ),
           onNone: () =>
             Bool.match(Cause.hasInterruptsOnly(cause) || Option.isSome(Cause.findErrorOption(cause)), {
               onTrue: () => Effect.failCause(cause),
