@@ -1,5 +1,7 @@
 // Drives the demo in real browsers, in both commit modes: `npm run e2e`.
 // Starts its own Vite server; needs Playwright's browsers (npx playwright install chromium firefox webkit).
+import { once } from "node:events"
+import { createServer as createHttpServer } from "node:http"
 import { chromium, firefox, webkit } from "playwright"
 import { createServer } from "vite"
 import { startSsr } from "../server.mjs"
@@ -624,6 +626,38 @@ const serverMarkup = (page, html) =>
       })),
     }
   }, html)
+/** The server-rendered app through a server that stops each document before its first
+ * late entry until `release` is called: a slow browser has as long as it needs. */
+async function heldDocuments() {
+  const { promise: released, resolve: release } = Promise.withResolvers()
+  const held = createHttpServer(async (request, response) => {
+    try {
+      const { host: _host, connection: _connection, ...headers } = request.headers
+      const answer = await fetch(SSR + request.url, { headers, redirect: "manual" })
+      const type = answer.headers.get("content-type") ?? ""
+      response.writeHead(answer.status, { "content-type": type })
+      const decoder = new TextDecoder()
+      for await (const chunk of answer.body ?? []) {
+        if (type.startsWith("text/html") && decoder.decode(chunk, { stream: true }).includes("data-router-late"))
+          await released
+        response.write(chunk)
+      }
+      response.end()
+    } catch (error) {
+      response.destroy(error)
+    }
+  }).listen(0, "localhost")
+  await once(held, "listening")
+  return {
+    origin: `http://localhost:${held.address().port}`,
+    release,
+    close: () => {
+      release()
+      held.close()
+      held.closeAllConnections()
+    },
+  }
+}
 async function serverRendered(type) {
   const browser = await type.launch()
   const page = await browser.newPage()
@@ -724,15 +758,25 @@ async function serverRendered(type) {
   )
 
   // Interactive before the last chunk: the app has started and a link navigates while
-  // the response is still open (its members are still on their way).
+  // the response is still open (its notes and members are still on their way).
   const early = await browser.newPage()
-  await early.goto(SSR + ATLAS, { waitUntil: "commit" })
-  await until(early, () => document.querySelector("#view")?.dataset.route === "project")
-  const openBefore = await early.evaluate(() => self.__adeptusLate?.ended === false)
-  await press(early, ".back-link")
-  await until(early, () => document.querySelector("#view h1")?.textContent === "Projects")
-  check("navigation works before the final SSR chunk arrives", openBefore, null)
-  await early.close()
+  const documents = await heldDocuments()
+  // Vite's client reports its own failed reports without end when it has no socket.
+  await early.routeWebSocket(/token=/, () => {})
+  try {
+    await early.goto(documents.origin + ATLAS, { waitUntil: "commit" })
+    await until(early, () => document.querySelector("#view")?.dataset.route === "project")
+    await press(early, ".back-link")
+    await until(early, () => document.querySelector("#view h1")?.textContent === "Projects")
+    const open = await early.evaluate(() => self.__adeptusLate?.ended === false)
+    documents.release()
+    await until(early, () => self.__adeptusLate?.ended === true)
+    const after = await early.evaluate(() => document.querySelector("#view h1")?.textContent)
+    check("navigation works before the final SSR chunk arrives", open && after === "Projects", { open, after })
+  } finally {
+    documents.close()
+    await early.close()
+  }
   // And from there it is the client's router: an action goes to the API as always.
   const beforeAction = asked.length
   await press(page, ".favorite-heart")
