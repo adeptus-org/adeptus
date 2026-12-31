@@ -102,6 +102,155 @@ export const renameLater = (page: URL, title: string) =>
 
 `url` is the address of the page that declares the action, and `intent` its name there. The router does not see this run: no status, no optimistic data, no redirect, and nothing is read again. Call `invalidate` on the queries it changed. The request stops if the document is closed.
 
+## Keep a sent message on the page while its data is read again
+
+Choose by how long the change has to last:
+
+- `optimistic` is for a change to the page's own data, such as a new title. It belongs to one page, and any newer read of that data replaces it, also while the form is still on its way.
+- Keep a list of your own when a change has to outlast a read or a move to another page, as in a chat that follows its conversation live.
+
+The list is a service in the `provides` of a layout. It posts each message with the contract's `run` and forks that in its own scope. The page draws the saved messages, then the list. The browser makes each message's id, so a message the query already has is left out and none shows twice.
+
+```ts
+// src/chat.ts
+import { Context, Effect, Layer, Schema, SubscriptionRef } from "effect"
+import { FormAction, Query, Route } from "@adeptus/core"
+import { App, Page } from "@adeptus/core/web"
+import { Button } from "@adeptus/ui/button"
+import { Input } from "@adeptus/ui/input"
+
+const Message = Schema.Struct({ id: Schema.String, text: Schema.String })
+type Message = typeof Message.Type
+
+export class Messages extends Query.Service<Messages>()("chat/Messages", {
+  args: { room: Schema.String },
+  success: Schema.Array(Message),
+  error: Query.TransportError,
+}) {}
+export const queries = [Query.endpoint(Messages, { path: "/_data/messages" })]
+export const send = FormAction.define({ input: Message, success: Schema.String, error: Schema.String })
+
+interface Outgoing extends Message {
+  readonly room: string
+  readonly failed: boolean
+}
+
+class Outbox extends Context.Service<
+  Outbox,
+  {
+    readonly all: SubscriptionRef.SubscriptionRef<ReadonlyArray<Outgoing>>
+    readonly send: (room: string, page: URL, formData: FormData) => Effect.Effect<void>
+  }
+>()("chat/Outbox") {
+  static readonly layer = Layer.effect(
+    Outbox,
+    Effect.gen(function* () {
+      const all = yield* SubscriptionRef.make<ReadonlyArray<Outgoing>>([])
+      const scope = yield* Effect.scope
+      const context = yield* Effect.context<Effect.Services<ReturnType<typeof Messages.get>>>()
+
+      const post = ({ id, room }: Outgoing, url: URL, formData: FormData) =>
+        send.run({ url, intent: "send", formData }).pipe(
+          Effect.matchEffect({
+            onFailure: () =>
+              SubscriptionRef.update(all, (now) => now.map((one) => (one.id === id ? { ...one, failed: true } : one))),
+            // Saved: it goes once the query has it. If that read fails, it stays.
+            onSuccess: () =>
+              Messages.invalidate({ room }).pipe(
+                Effect.andThen(Messages.get({ room })),
+                Effect.andThen(SubscriptionRef.update(all, (now) => now.filter((one) => one.id !== id))),
+                Effect.ignore,
+              ),
+          }),
+          Effect.provideContext(context),
+        )
+
+      return {
+        all,
+        send: (room, page, formData) =>
+          Effect.suspend(() => {
+            const message = { id: crypto.randomUUID(), room, text: String(formData.get("text")), failed: false }
+            formData.set("id", message.id)
+            return SubscriptionRef.update(all, (now) => [...now, message]).pipe(
+              // In the service's scope: leaving the page does not stop it.
+              Effect.andThen(Effect.forkIn(post(message, page, formData), scope)),
+              Effect.asVoid,
+            )
+          }),
+      }
+    }),
+  )
+}
+
+const Conversation = Page.component(
+  { uses: { outbox: Outbox }, follows: ({ outbox }) => ({ outgoing: outbox.all }) },
+  ({ room, saved }: { room: string; saved: ReadonlyArray<Message> }, _, ui, { outgoing }) => {
+    const has = new Set(saved.map(({ id }) => id))
+    return ui.el(
+      "ol",
+      {},
+      ...saved.map(({ id, text }) => ui.el("li", { key: id }, text)),
+      ...outgoing
+        .filter((one) => one.room === room && !has.has(one.id))
+        .map(({ id, text, failed }) => ui.el("li", { key: id }, text, failed ? " (not sent)" : " (sending)")),
+    )
+  },
+)
+
+const Composer = Page.component(
+  {
+    state: () => ({
+      field: Input.local({ id: "message-text" }),
+      submit: Button.local({ id: "message-send", type: "submit" }),
+    }),
+    uses: { outbox: Outbox },
+  },
+  ({ room, url }: { room: string; url: URL }, { outbox }, ui) => {
+    const { field, submit } = ui.state.value
+    return ui.el(
+      "form",
+      {
+        on: {
+          submit: (event) => {
+            event.preventDefault()
+            if (!(event.currentTarget instanceof HTMLFormElement)) return
+            const formData = new FormData(event.currentTarget)
+            event.currentTarget.reset()
+            return outbox.send(room, url, formData)
+          },
+        },
+      },
+      field.render({}, () =>
+        Input.Root(ui, field, { attrs: { name: "text", required: true, "aria-label": "Message" } }),
+      ),
+      submit.render({}, () => Button.Root(ui, submit, {}, "Send")),
+    )
+  },
+)
+
+export const room = Page.define({
+  path: "/rooms/:room",
+  params: { room: Schema.String },
+  query: ({ params }) => Route.query(Messages, params),
+  actions: { send },
+  view: (page, ui) =>
+    ui.el(
+      "main",
+      {},
+      Conversation(ui, { room: page.params.room, saved: page.data }),
+      Composer(ui, { room: page.params.room, url: page.url }),
+    ),
+})
+export const chat = App.layout({
+  path: "/",
+  provides: Outbox.layer,
+  pages: [room],
+  view: (_, ui) => ui.outlet(),
+})
+```
+
+Bind `send` on the server as above, and save each message under the id it came with. The list lives as long as the layout, so a reload or a closed tab loses what is still on its way. Add a retry for the messages marked as failed: with the same id, the server can tell a repeat from a new message.
+
 ## Show the action's progress
 
 ```ts
