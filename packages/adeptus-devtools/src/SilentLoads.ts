@@ -1,4 +1,4 @@
-import { Effect, FiberHandle, MutableRef, Result } from "effect"
+import { Effect, FiberHandle, MutableRef, Option, Result } from "effect"
 import type { Scope } from "effect"
 import { constVoid } from "effect/Function"
 import type { Journal } from "@adeptus/core"
@@ -48,6 +48,8 @@ const changesLook = (style: CSSStyleDeclaration) =>
  */
 const styled = (document: Document, view: Window & typeof globalThis) => {
   const applies = (selector: string) =>
+    // A rule that stops applying with the mark shows nothing to match, and may be the sign.
+    /:not\(.*data-navigation/s.test(selector) ||
     Result.getOrElse(
       Result.try(() => document.querySelector(selector) !== null),
       // One that cannot be written out counts: a warning is missed, never invented.
@@ -59,6 +61,8 @@ const styled = (document: Document, view: Window & typeof globalThis) => {
       if ("styleSheet" in rule && rule.styleSheet instanceof view.CSSStyleSheet) return inSheet(rule.styleSheet)
       if (!`${parent} ${rule.cssText}`.includes("data-navigation")) return false
       if (rule instanceof view.CSSMediaRule && !view.matchMedia(rule.media.mediaText).matches) return false
+      // What a scope holds is matched from its root, which is not written out here: it counts.
+      if (rule.cssText.startsWith("@scope")) return true
       const selector =
         rule instanceof view.CSSStyleRule ? nestedIn(parent, withoutPseudoElements(rule.selectorText)) : parent
       const said =
@@ -156,6 +160,7 @@ export const watch = (
     const told = new Set<string>()
     const changes = makeChanges()
     const pressedAt = MutableRef.make(-Infinity)
+    const underway = MutableRef.make(Option.none<number>())
 
     const check = (href: string) =>
       Effect.sync(() => {
@@ -176,7 +181,8 @@ export const watch = (
       changes.forget()
     }
     const onPress = () => {
-      forget()
+      // A press elsewhere during a load leaves what already shows that load.
+      if (Option.isNone(MutableRef.get(underway))) forget()
       MutableRef.set(pressedAt, view.performance.now())
     }
     yield* Effect.acquireRelease(
@@ -199,8 +205,15 @@ export const watch = (
     return (event: Journal.RouterEvent) => {
       if (event.origin === "server") return
       // Its page is on screen, or is not coming.
-      if (event._tag === "NavigationEnded") later(Effect.void)
+      if (event._tag === "NavigationEnded") {
+        later(Effect.void)
+        MutableRef.update(
+          underway,
+          Option.filter((navigation) => navigation !== event.navigation),
+        )
+      }
       // A navigation nobody pressed for, such as one an agent asks for.
       if (event._tag === "NavigationStarted" && view.performance.now() - MutableRef.get(pressedAt) > 1_000) forget()
+      if (event._tag === "NavigationStarted") MutableRef.set(underway, Option.some(event.navigation))
     }
   })
