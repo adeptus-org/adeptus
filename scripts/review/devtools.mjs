@@ -192,20 +192,26 @@ try {
   assert.equal((await silent()).length, 1, "A link that its mark styles shows its load")
   assert.equal(await replay.locator("#moving[data-canceled]").count(), 0, "The check canceled a transition")
   await replay.evaluate(() => document.querySelector("#moving").remove())
-  // The mark may be styled elsewhere on the page only.
-  await rpc("navigate", { href: "/" })
-  await replay.evaluate(() => {
-    for (const sheet of document.styleSheets)
-      for (const rule of [...sheet.cssRules].reverse())
-        if (rule.selectorText?.includes("data-navigation")) sheet.deleteRule([...sheet.cssRules].indexOf(rule))
-    const bar = document.createElement("style")
-    bar.id = "bar"
-    bar.textContent =
-      'body::before{content:"";position:fixed;inset:-9px 0 auto;height:3px;background:red}body:has(a[data-navigation="pending"])::before{top:0}'
-    document.head.append(bar)
-  })
-  await openCity("sydney")
-  assert.equal((await silent()).length, 1, "A line drawn from the mark shows the load")
+  // The mark may be styled elsewhere on the page only, also by a rule it stops.
+  const line = 'body::before{content:"";position:fixed;inset:0 0 auto;height:3px;background:red}'
+  for (const [city, rule] of [
+    ["sydney", 'body::before{top:-9px}body:has(a[data-navigation="pending"])::before{top:0}'],
+    ["bogota", 'body:not(:has(a[data-navigation="pending"]))::before{display:none}'],
+  ]) {
+    await rpc("navigate", { href: "/" })
+    await replay.evaluate((css) => {
+      for (const sheet of document.styleSheets)
+        for (const rule of [...sheet.cssRules].reverse())
+          if (rule.selectorText?.includes("data-navigation")) sheet.deleteRule([...sheet.cssRules].indexOf(rule))
+      const bar = document.createElement("style")
+      bar.id = "bar"
+      bar.textContent = css
+      document.querySelector("#bar")?.remove()
+      document.head.append(bar)
+    }, line + rule)
+    await openCity(city)
+    assert.equal((await silent()).length, 1, `A line drawn from the mark shows the load of ${city}`)
+  }
   await rpc("navigate", { href: "/" })
   await replay.evaluate(() => document.querySelector("#bar").remove())
   await openCity("reykjavik")
