@@ -6,7 +6,7 @@ import { isElement } from "./Changes"
 
 /** What the page and the dev server say of a load that shows nothing. */
 export const silentLoad = (href: string) =>
-  `Adeptus: opening ${href} has waited 200 ms and nothing on screen shows it. Style [data-navigation="pending"] on the link, or draw a Progress line that follows RouterStatus.navigation. See "Decide what stays visible" in the adeptus-core skill.`
+  `Adeptus: opening ${href} is taking a while and nothing on screen shows it. Style [data-navigation="pending"] on the link, or draw a Progress line that follows RouterStatus.navigation. See "Decide what stays visible" in the adeptus-core skill.`
 
 /** The router's own live regions, which nobody sees. */
 const announcer = "[data-router-announcer]"
@@ -18,37 +18,63 @@ const visible = (element: Element) => {
   return width * height > 0 && element.checkVisibility({ opacityProperty: true, visibilityProperty: true })
 }
 
-/** How an element and what it holds look, but for the pointer, which a phone does not show. */
-const looksOf = (view: Window, element: Element) =>
+/** What a sign of a load changes, wherever on the page it is: few enough to read of
+ * every element. */
+const signs = [
+  "display",
+  "visibility",
+  "opacity",
+  "content",
+  "color",
+  "background-color",
+  "background-image",
+  "border-top-color",
+  "border-bottom-width",
+  "outline-style",
+  "box-shadow",
+  "filter",
+  "transform",
+  "translate",
+  "scale",
+  "clip-path",
+  "width",
+  "height",
+  "animation-name",
+]
+
+/** How an element and what it holds look, by some properties or by all of them but the
+ * pointer, which a phone does not show. */
+const looksOf = (view: Window, element: Element, properties?: ReadonlyArray<string>) =>
   [element, ...element.querySelectorAll("*")]
     .flatMap((part) =>
       [undefined, "::before", "::after"].map((pseudo) => {
         const style = view.getComputedStyle(part, pseudo)
-        return Array.from(style)
-          .filter((name) => name !== "cursor" && !name.startsWith("transition"))
+        return (properties ?? Array.from(style).filter((name) => name !== "cursor" && !name.startsWith("transition")))
           .map((name) => style.getPropertyValue(name))
           .join()
       }),
     )
     .join("|")
 
-/** Whether the app styles the mark on what started the navigation. */
+/** Whether the app styles the mark: on what started the navigation, or elsewhere from
+ * it, as `body:has([data-navigation])` does. */
 const styled = (document: Document, view: Window) => {
   const marked = document.querySelector("[data-navigation]")
   const mark = marked?.getAttribute("data-navigation")
   if (!marked || !mark) return false
-  // A transition under way would show the look it leaves.
-  const still = document.createElement("style")
-  still.textContent = "*, *::before, *::after { transition: none !important }"
-  document.head.append(still)
-  const withMark = looksOf(view, marked)
-  marked.removeAttribute("data-navigation")
-  const without = looksOf(view, marked)
-  marked.setAttribute("data-navigation", mark)
-  // Settles the look again before transitions are back, so none starts.
-  view.getComputedStyle(marked).getPropertyValue("opacity")
-  still.remove()
-  return withMark !== without
+  const differs = (looks: () => string) => {
+    const running = new Set(document.getAnimations())
+    const withMark = looks()
+    marked.removeAttribute("data-navigation")
+    const without = looks()
+    // A look that changes in a transition is still the one it leaves: what starts or
+    // stops with the mark tells.
+    const left = document.getAnimations()
+    const moved = left.length !== running.size || left.some((animation) => !running.has(animation))
+    marked.setAttribute("data-navigation", mark)
+    return moved || withMark !== without
+  }
+  return differs(() => looksOf(view, marked)) || differs(() => looksOf(view, document.documentElement, signs))
 }
 
 /** How many changed elements are kept between two presses: the latest, so that a page
@@ -106,8 +132,9 @@ const loading = "Loading "
 
 /**
  * Tells of a page whose load shows nothing: 100 ms after the router announces the
- * navigation as pending, its mark is not styled and nothing visible changed since the
- * press. Each address is told once. A change that has nothing to do with the
+ * navigation as pending, which it does `pendingAfter` into the load, its mark is not
+ * styled and nothing visible changed since the press. A page with `commit: "immediate"`
+ * draws its loading screen instead and is never told of. Each address is told once. A change that has nothing to do with the
  * navigation, such as a live feed, hides a silent load: it is missed, never invented.
  *
  * Returns what hears the journal's events.

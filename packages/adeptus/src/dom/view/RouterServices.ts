@@ -48,7 +48,7 @@ const navigationOf = (state: Pick<RouterState<AnyRoute>, "origin" | "pending">):
   return idleNavigation
 }
 
-/** The last navigation that failed at its origin, until the next one. */
+/** The last navigation that failed at its origin, until the next one has passed its guards. */
 const failureOf = ({ linkFailure }: Pick<RouterState<AnyRoute>, "linkFailure">): NavigationFailure =>
   linkFailure === null ? noFailure : { _tag: "Failed", href: linkFailure.href, error: linkFailure.error }
 
