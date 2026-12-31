@@ -18,6 +18,10 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+### Fixed
+
+- A component that throws while it is drawn again for a ref it follows no longer keeps other components from being drawn. When several changed at once, those after it stayed on their old values until their next change.
+
 ## [0.9.0] - 2026-12-30
 
 ### Added

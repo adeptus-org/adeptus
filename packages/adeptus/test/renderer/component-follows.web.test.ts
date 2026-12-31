@@ -8,7 +8,7 @@ import * as Navigation from "../../src/navigation"
 import { describe as describeTemplate, type Child } from "../../src/renderer/template"
 import { mountDescription } from "../../src/renderer/template/TemplateDom"
 import { ServerRouter } from "../../src/server"
-import { Page, WebRouter } from "../../src/web"
+import { App, Page, WebRouter, start } from "../../src/web"
 import { routerOf, wholeRouter } from "../support/router"
 import * as Caches from "../../src/cache"
 import { testCache } from "../support/defaults"
@@ -518,5 +518,34 @@ it.effect("a server writes it once, with what its refs hold as the request is dr
       headless,
     )
     expect(html).toMatch(/<b data-count="">count 0<\/b>/)
+  }),
+)
+
+it.live("one that throws leaves the others that changed with it drawn, and is drawn again at its next change", () =>
+  Effect.gen(function* () {
+    const count = yield* SubscriptionRef.make(1)
+    const counter = (id: string, refused: number) =>
+      Page.component({ uses: {}, follows: () => ({ count }) }, (_: {}, _services, ui, now) => {
+        if (now.count === refused) throw new Error(`${id} cannot draw ${refused}`)
+        return ui.el("p", { id }, String(now.count))
+      })
+    const [Before, Broken, After] = [counter("before", 0), counter("broken", 2), counter("after", 0)]
+    const page = Page.define({
+      path: "/",
+      view: (_, ui) => ui.el("div", {}, Before(ui, {}), Broken(ui, {}), After(ui, {})),
+    })
+    const root = document.createElement("main")
+    yield* Effect.acquireRelease(
+      Effect.promise(() =>
+        start(App.define({ pages: [page] }), { root, navigation: Navigation.layerMemory("https://app.test/") }),
+      ),
+      (running) => Effect.promise(() => running.dispose()),
+    )
+    const shown = () => Array.from(root.querySelectorAll("p"), (one) => one.textContent)
+    yield* Effect.promise(() => expect.poll(shown).toEqual(["1", "1", "1"]))
+    yield* SubscriptionRef.set(count, 2)
+    yield* Effect.promise(() => expect.poll(shown).toEqual(["2", "1", "2"]))
+    yield* SubscriptionRef.set(count, 3)
+    yield* Effect.promise(() => expect.poll(shown).toEqual(["3", "3", "3"]))
   }),
 )

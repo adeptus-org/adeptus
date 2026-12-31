@@ -36,17 +36,18 @@ export const liveElements = <E>(host: LiveHost<E>): LiveElements<E> => {
   /** Those whose refs changed since they were drawn, until the next drawing. */
   const changed = new Set<E>()
 
-  const drawAll = (elements: ReadonlyArray<E>) => {
-    const failed = Result.getFailure(
-      Result.try(() => {
-        for (const element of elements) {
-          const followed = lives.get(element)
-          if (followed !== undefined) host.draw(element, followed.live)
-        }
-        host.drawn()
-      }),
-    )
+  const attempt = (work: () => void) => {
+    const failed = Result.getFailure(Result.try(work))
     if (Option.isSome(failed)) host.failed(failed.value)
+  }
+
+  /** Each by itself: one that throws keeps none of the others from being drawn. */
+  const drawAll = (elements: ReadonlyArray<E>) => {
+    for (const element of elements) {
+      const followed = lives.get(element)
+      if (followed !== undefined) attempt(() => host.draw(element, followed.live))
+    }
+    attempt(host.drawn)
   }
 
   const drawChanged = () => {
