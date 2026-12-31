@@ -185,7 +185,7 @@ const shell = App.layout({
 export const app = App.define({ pages: [shell] })
 ```
 
-Before you finish, delay a load by 800 ms and tap every kind of link, button and menu item that opens a page. Each must change visibly before the data arrives.
+Before you finish, delay a load by 800 ms and tap every kind of link, button and menu item that opens a page. Each must change visibly before the data arrives. With DevTools on, the console and the `vp dev` terminal warn of a load that shows nothing.
 
 Read [references/navigation.md](references/navigation.md) for the error screens, a function `onLoadError`, `RouterStatus` and a test.
 

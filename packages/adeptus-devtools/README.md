@@ -143,6 +143,14 @@ Use **Pick** in the drawer or pop-out and select an element in your app. The anc
 
 A `state` badge marks a component with private local state. **Mount identity** shows its explicit key or logical position among siblings. The renderer consumes the key separately from props. The inspector shows the presence of local state and the values of subscriptions declared in `follows`. The private value of `ui.state.value` stays in the app.
 
+## Loads that show nothing
+
+When a page that waits for its data (`commit: "when-ready"`) is still loading after 200 ms and nothing on screen shows it, DevTools writes a warning, once per address:
+
+> Adeptus: opening /orders is taking a while and nothing on screen shows it.
+
+It is in the browser console, in `get_console` and in the terminal of `vp dev`. Style `[data-navigation="pending"]` on the link, or draw a line that follows `RouterStatus.navigation`, which also covers a navigation from code. The check looks for a CSS rule that applies because of the mark, on the link or elsewhere as with `body:has([data-navigation="pending"])`, and at whether anything visible changed since the press. Another change during the wait, such as a live feed, hides a silent load, and so does a rule that another one overrides, one with `:not([data-navigation])` or one in `@scope`. Stylesheets from another site cannot be read. The check runs 100 ms after `pendingAfter`, which is 100 ms by default. The time a guard takes comes before both. A navigation that commits at once (`commit: "immediate"`) shows its loading screen instead and is not checked. Back and a reload wait for the data on those pages too, so they are.
+
 ## MCP and WebMCP
 
 With the bridge installed, Vite prints the endpoint under its own URLs, as in `➜  MCP:     http://localhost:5173/__adeptus/mcp`. It speaks Streamable HTTP. Add it to Claude Code with:
