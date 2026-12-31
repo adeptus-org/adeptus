@@ -390,7 +390,7 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
         const node = yield* Result.try(() =>
           planned.draw({
             dataKey,
-            tools: tools(screen.href, own),
+            tools: tools(screen.href, own, Option.some(screen.screenId)),
             adopt,
             reload,
             services: servicesOf,
@@ -478,6 +478,24 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
       },
     })
 
+  /** A failure whose own view could not be drawn, or its route's frame: the app's error
+   * view takes the outlet, or nothing does if it throws too. The page before is gone
+   * either way, and never stays as if it still worked. */
+  const lastResort = (stopped: Stopped<Rt>, screen: ScreenData<ErrorOf<Rt>>): Stopped<Rt> => {
+    const undrawn = Option.exists(stopped.shown.page, ({ own }) => own.lifetime.signal.aborted)
+    if (!undrawn || !Screen.guards.Failed(screen) || screen.layouts.length > 0) return stopped
+    end(viewsOn(stopped.shown))
+    MutableRef.set(adopting, Option.none())
+    const bare = plan<ErrorOf<Rt>>(nothing<Rt>(), screen, () => Option.none(), options, renderer)
+    return Result.match(apply(nothing<Rt>(), screen, bare), {
+      onSuccess: (shown) => ({ ...stopped, shown }),
+      onFailure: () => {
+        outlet.replaceChildren()
+        return { ...stopped, shown: { ...nothing<Rt>(), page: stopped.shown.page } }
+      },
+    })
+  }
+
   const draw = (
     state: RouterState<Rt>,
     screen: ScreenData<ErrorOf<Rt>> = state.screen,
@@ -491,7 +509,9 @@ export const mount = /*#__PURE__*/ Effect.fn("Outlet.mount")(function* <R extend
     )
     const priorRoot = Option.isSome(MutableRef.get(adopting)) ? outlet.firstElementChild : null
     const planned = plan<ErrorOf<Rt>>(on, screen, lookup, options, renderer)
-    const applied = Result.flatMap(updateViews(on, planned, screen), (updated) => apply(updated, screen, planned))
+    const applied = Result.flatMap(updateViews(on, planned, screen), (updated) => apply(updated, screen, planned)).pipe(
+      Result.mapError((stopped) => lastResort(stopped, screen)),
+    )
     MutableRef.set(adopting, Option.none())
     // What is on screen is known either way, and kept before anything is thrown.
     MutableRef.set(shown, Result.match(applied, { onSuccess: (next) => next, onFailure: (stopped) => stopped.shown }))

@@ -36,7 +36,8 @@ export const terminal = (
 ): Effect.Effect<Publication> => Effect.sync(() => ({ reason, patch: { screen: screen() }, after: Effect.void }))
 
 export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
-  const { now, publishScreen, publishWith, lastShown, claimScreen, endScreenWork } = yield* ScreenState
+  const { now, publishScreen, publishWith, lastShown, claimScreen, endScreenWork, dismissScreenWork } =
+    yield* ScreenState
   const { failed } = yield* ScreenNames
   const { settle, abortAttempt, breakOperation } = yield* NavigationOperations
   const { isOpen, branchesOf, mountBranches } = yield* BranchAccess
@@ -48,15 +49,22 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const releasing = release(publishWith)
 
   /** A defect of the drawing itself, drawn as the route's failure at its address while its
-   * navigation still has the screen. Without the layouts, one of which may be what threw. */
+   * navigation still has the screen. Without the layouts, one of which may be what threw.
+   * What still loads for the screen it replaces ends: it would hold the services of its
+   * levels. An error view that throws in its turn is said, and not drawn again. */
   const drawDefect: CommitService["drawDefect"] = (id, url, at, cause) =>
-    Effect.andThen(
-      publishScreen(id, "failed", () =>
-        Option.some({
-          screen: failed(url, at, new LoadDefect({ routeId: at.route.id, cause }), []),
-        }),
-      ).pipe(Effect.ignoreCause),
-      mountBranches([], id).pipe(Effect.ignoreCause),
+    Effect.when(
+      dismissScreenWork,
+      Effect.map(lastShown, (shown) => shown === id),
+    ).pipe(
+      Effect.andThen(
+        publishScreen(id, "failed", () =>
+          Option.some({
+            screen: failed(url, at, new LoadDefect({ routeId: at.route.id, cause }), []),
+          }),
+        ).pipe(Effect.ignoreCause({ log: "Error", message: "The failure of a screen could not be drawn" })),
+      ),
+      Effect.andThen(mountBranches([], id).pipe(Effect.ignoreCause)),
     )
 
   /** `page` is the route the address leads to, if it leads to one, and `branch` the

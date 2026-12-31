@@ -22,7 +22,7 @@ Read `AGENTS.md` beside the installed core manifest. Run `node -p "require.resol
 
 ## Keep typed text through a refresh
 
-Where the text lives decides what a refresh does to it. `refreshAll` or `refresh(args)` of a query reads the data again and leaves the page in place, so text and focus stay wherever they are. The `reload()` of what `start` returns draws the page anew:
+Where the text lives decides what a refresh does to it. `refreshAll` or `refresh(args)` of a query reads the data again and leaves the page in place: text and focus stay in every field the view still draws with the new data. The `reload()` of what `start` returns draws the page anew:
 
 | Where the text lives                                       | Text after `reload()` | Focus after `reload()`             |
 | ---------------------------------------------------------- | --------------------- | ---------------------------------- |

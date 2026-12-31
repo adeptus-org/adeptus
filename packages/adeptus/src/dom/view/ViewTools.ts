@@ -1,6 +1,7 @@
 import * as ActionState from "../../core/router/actions/ActionState"
 import { Boolean as Bool, Cause, Context, Effect, MutableRef, Option, Stream, SubscriptionRef } from "effect"
 import { redrawFailed } from "../../core/cache/CacheKey"
+import type { ScreenId } from "../../core/Ids"
 import { synchronously } from "../../core/effect/synchronous"
 import { hrefIn } from "../../core/route/Route"
 import type { AnyRoute } from "../../core/route/Route"
@@ -49,7 +50,14 @@ export const toolsFor = /*#__PURE__*/ Effect.fnUntraced(function* <Rt extends An
       ),
       options,
     )
-  const tools = (href: string, own: Listeners<Rt>, signal = own.lifetime.signal): ViewTools => {
+  /** `page`: the screen a page's view is drawn for. A layout or a frame has none: it stays
+   * from one screen to the next, and is part of the one on display. */
+  const tools = (
+    href: string,
+    own: Listeners<Rt>,
+    page = Option.none<ScreenId>(),
+    signal = own.lifetime.signal,
+  ): ViewTools => {
     /** Until the view ends, or the element these tools were handed to, or `until`. */
     const during = (until?: AbortSignal) =>
       lifetime(own.lifetime.signal, [signal, ...Option.toArray(Option.fromNullishOr(until))])
@@ -106,14 +114,17 @@ export const toolsFor = /*#__PURE__*/ Effect.fnUntraced(function* <Rt extends An
       }
     }
     return {
-      [withLifetime]: (until) => tools(href, own, until),
+      [withLifetime]: (until) => tools(href, own, page, until),
       [whenPlaced]: (run) => oncePlaced(own, run),
       [viewSwaps]: (swap) => {
         own.swaps.push(swap)
       },
       // After the step it threw in, which may be the router's own publication. The
       // outlet's: it ends the view that asked.
-      [redrawFailed]: (error) => run(Effect.andThen(Effect.yieldNow, router[redrawFailed](error))),
+      [redrawFailed]: (error) => {
+        const screenId = Option.getOrElse(page, () => router.snapshot().screen.screenId)
+        run(Effect.andThen(Effect.yieldNow, router[redrawFailed](error, screenId)))
+      },
       get url() {
         return here()
       },

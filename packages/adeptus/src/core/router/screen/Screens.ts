@@ -61,8 +61,9 @@ export interface Screens {
   readonly subscribeDrawer: (draw: Drawer, renders: boolean) => () => void
   /** Says how the failure of a screen that could not be drawn is drawn in its place. */
   readonly replaceUndrawnWith: (replace: ReplaceUndrawn) => Effect.Effect<void>
-  /** A part of the screen on display that is drawn by itself threw: draws the failure. */
-  readonly redrawFailed: (error: unknown) => Effect.Effect<void>
+  /** A part of this screen that is drawn by itself threw: draws the failure, if the
+   * screen is still the one on display. */
+  readonly redrawFailed: (error: unknown, screenId: ScreenId) => Effect.Effect<void>
   /** Runs the effect for the screen on display, until that screen's id ends (`router.forScreen`). */
   readonly forScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
   /** Runs background work behind the screen on display: interrupted when another
@@ -71,6 +72,9 @@ export interface Screens {
   readonly behindScreen: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<Fiber.Fiber<A, E>>
   /** Interrupts the background work behind the screen on display. */
   readonly endScreenWork: Effect.Effect<void>
+  /** Tells that work to end without waiting for it, for one of its own that failed: the
+   * fiber that asks goes on. */
+  readonly dismissScreenWork: Effect.Effect<void>
   /** The navigation that took the screen last. */
   readonly lastShown: Effect.Effect<number>
   /** Lets this navigation take the screen, unless a newer one took it already: says
@@ -337,10 +341,13 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* (
       return () => withDrawers((drawers) => drawers.delete(draw))
     },
     replaceUndrawnWith: (replace) => Effect.sync(() => MutableRef.set(replacing, replace)),
-    redrawFailed: (error) => replace(now().screen.screenId, Cause.die(error)),
+    redrawFailed: (error, screenId) => replace(screenId, Cause.die(error)),
     forScreen,
     behindScreen: (effect) => FiberSet.run(screenFibers, Effect.tapCause(effect, replaceUndrawn)),
     endScreenWork: FiberSet.clear(screenFibers),
+    dismissScreenWork: Effect.withFiberSucceed((asking) => {
+      for (const fiber of screenFibers) if (fiber !== asking) fiber.interruptUnsafe()
+    }),
     lastShown: Effect.sync(() => MutableRef.get(drawing).shown),
     claimScreen: (navigation) =>
       Effect.sync(() => {
