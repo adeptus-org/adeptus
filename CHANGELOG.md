@@ -18,6 +18,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 ## [Unreleased]
 
+## [0.11.0] - 2027-01-01
+
 ### Added
 
 - `NavigateOptions` of `@adeptus/core/navigation` takes `source`, the element that started a navigation in memory: `navigateOptions("auto", info, { source: link })`. A history in memory hears no links, so an app that catches them itself had no way to say which one was pressed, and it never got `data-navigation`. The mark follows redirects. The browser's history leaves `source` out, because it knows the element already.
@@ -464,7 +466,8 @@ Adeptus is pre-1.0. Until 1.0:
 
 0.1.0 was published from the same integration a few hours earlier. Its differences from 0.1.1 were not recorded.
 
-[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/adeptus-org/adeptus/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/adeptus-org/adeptus/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/adeptus-org/adeptus/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/adeptus-org/adeptus/compare/v0.8.7...v0.9.0
 [0.8.7]: https://github.com/adeptus-org/adeptus/compare/v0.8.6...v0.8.7
