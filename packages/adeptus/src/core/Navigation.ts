@@ -282,10 +282,15 @@ export interface NavigateOptions {
   /** The new entry's state: none leaves it without one. */
   readonly state: Option.Option<unknown>
   readonly onAbort: Effect.Effect<void>
+  /** What started it, as `NavigationRequest.source` has it: the link that was pressed, for
+   * code that hears it itself over a history in memory. The router marks it with
+   * `data-navigation`, through redirects too. The browser's history leaves it out: it tells
+   * the element of its own links and forms. */
+  readonly source?: unknown
 }
 
 /** `navigate`'s options with nothing but where the entry goes and the router's info:
- * no state, and nothing told of an abort.
+ * no state, no source, and nothing told of an abort. `more` gives any of them.
  *
  * @since 0.2.0
  * @category Navigation
@@ -293,7 +298,7 @@ export interface NavigateOptions {
 export const navigateOptions = (
   history: NavigateOptions["history"],
   info: RouterInfo,
-  more: Partial<Pick<NavigateOptions, "state" | "onAbort">> = {},
+  more: Partial<Pick<NavigateOptions, "state" | "onAbort" | "source">> = {},
 ): NavigateOptions => ({ history, info, state: Option.none(), onAbort: Effect.void, ...more })
 
 /** What a navigation started with `navigate` comes to: done once its entry is the
