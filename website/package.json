@@ -1,6 +1,6 @@
 {
   "name": "adeptus-website",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,9 +12,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@adeptus/core": "0.10.0",
-    "@adeptus/devtools": "0.10.0",
-    "@adeptus/ui": "0.10.0",
+    "@adeptus/core": "0.11.0",
+    "@adeptus/devtools": "0.11.0",
+    "@adeptus/ui": "0.11.0",
     "@fontsource-variable/inter": "^6.0.1",
     "effect": "4.2.2"
   },
