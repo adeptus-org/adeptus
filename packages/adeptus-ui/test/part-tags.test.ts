@@ -1,6 +1,6 @@
 import { Effect, Predicate } from "effect"
 import type { Page } from "@adeptus/core/web"
-import { describe, expect, it } from "@effect/vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "@effect/vitest"
 import * as UI from "../src/index"
 
 // An absent part draws an empty fragment, with no tag or attributes.
@@ -136,6 +136,10 @@ describe("part tags", () => {
 // Every part of every control, as the server draws it: its element and the
 // ARIA it carries before anyone interacts. A change here changes markup apps style.
 describe("part catalog", () => {
+  // Calendars open on the current month and name it.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 11, 15, 12) }))
+  afterEach(() => void vi.useRealTimers())
+
   const aria = (attrs: Readonly<Record<string, unknown>>) =>
     Object.entries(attrs)
       .filter(
