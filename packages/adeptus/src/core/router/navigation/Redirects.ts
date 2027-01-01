@@ -88,7 +88,7 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
           ),
           Matching.orElse(() =>
             Effect.andThen(
-              moves.navigateBackend(to, history, info),
+              moves.navigateBackend(to, history, info, request.source),
               // Not the router's: the browser loads it as a document.
               Effect.when(
                 settle(info, Result.succeed({ _tag: "DocumentLoad", href: address(to) })),

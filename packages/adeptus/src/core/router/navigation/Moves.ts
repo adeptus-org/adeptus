@@ -12,8 +12,14 @@ import * as Wiring from "../../effect/Wiring"
 
 /** What the router asks the history to move to. */
 export interface Moves {
-  /** Starts a navigation the history hands back to be decided. One it aborts is told. */
-  readonly navigateBackend: (url: URL, history: "auto" | "push" | "replace", info: RouterInfo) => Effect.Effect<Started>
+  /** Starts a navigation the history hands back to be decided, with what started it if
+   * that is known. One it aborts is told. */
+  readonly navigateBackend: (
+    url: URL,
+    history: "auto" | "push" | "replace",
+    info: RouterInfo,
+    source?: unknown,
+  ) => Effect.Effect<Started>
   /** Moves to a fragment of the screen on display: committed once the history has it. */
   readonly navigateFragment: (
     url: URL,
@@ -26,8 +32,8 @@ export const make = /*#__PURE__*/ Effect.fnUntraced(function* () {
   const backend = yield* Navigation
 
   /** Starts a navigation the history hands back to be decided. One it aborts is told. */
-  const navigateBackend = (url: URL, history: "auto" | "push" | "replace", info: RouterInfo) =>
-    backend.navigate(url.href, navigateOptions(history, info, { onAbort: abortAttempt(info, address(url)) }))
+  const navigateBackend = (url: URL, history: "auto" | "push" | "replace", info: RouterInfo, source?: unknown) =>
+    backend.navigate(url.href, navigateOptions(history, info, { onAbort: abortAttempt(info, address(url)), source }))
 
   /** Moves to a fragment of the screen on display: committed once the history has it. */
   const navigateFragment = (

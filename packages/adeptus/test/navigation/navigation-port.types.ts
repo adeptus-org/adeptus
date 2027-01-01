@@ -25,6 +25,11 @@ export const started: Effect.Effect<Navigation.Started> = history.navigate("/a",
   onAbort: Effect.void,
 })
 export const plain: Effect.Effect<Navigation.Started> = history.navigate("/a", Navigation.navigateOptions("auto", info))
+/** What started it is told only where it is known. */
+export const pressed: Effect.Effect<Navigation.Started> = history.navigate(
+  "/a",
+  Navigation.navigateOptions("auto", info, { source: document.body }),
+)
 
 // @ts-expect-error Where the entry goes is said, never left to a default.
 export const unsaid = history.navigate("/a", { info, state: Option.none(), onAbort: Effect.void })

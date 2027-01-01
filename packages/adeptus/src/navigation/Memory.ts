@@ -212,7 +212,7 @@ export const makeMemory = (
             ),
           )
         }),
-      navigate: (raw, { history: how, info, state: given, onAbort }) =>
+      navigate: (raw, { history: how, info, state: given, onAbort, source = null }) =>
         Effect.suspend((): Effect.Effect<Started> => {
           const from = at().url
           const url = new URL(raw, from)
@@ -245,7 +245,7 @@ export const makeMemory = (
                       formData: Option.none(),
                       info,
                       key: info.key,
-                      source: null,
+                      source,
                       entryState: state,
                       initial: false,
                     },
