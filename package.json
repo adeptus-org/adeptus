@@ -95,7 +95,8 @@
   },
   "overrides": {
     "vite": "$vite",
-    "vitest": "$vitest"
+    "vitest": "$vitest",
+    "ws": "8.23.4"
   },
   "engines": {
     "node": "^24.22.0 || ^26.15.1"
